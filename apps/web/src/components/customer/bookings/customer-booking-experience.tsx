@@ -293,7 +293,7 @@ function CustomerBookingExperience({initialPage}: CustomerBookingExperienceProps
   const showEmptyState = !isPending && !error && page.bookings.length === 0;
 
   return (
-    <div className="grid min-w-0 gap-5 lg:gap-4">
+    <div className="grid min-w-0 gap-4 sm:gap-5 lg:gap-4">
       <p className="sr-only" role="status" aria-live="polite">
         {isPending ?
           "Updating your booking history." :
@@ -303,7 +303,7 @@ function CustomerBookingExperience({initialPage}: CustomerBookingExperienceProps
         eyebrow="Your celebrations"
         title="My Bookings"
         description="Keep track of your events, provider responses, and payments."
-        className="pb-4"
+        className="pb-3 sm:pb-4 [&>div>h1]:text-2xl sm:[&>div>h1]:text-3xl lg:[&>div>h1]:text-4xl"
       />
       {realtime.unavailable ? (
         <p role="status" className="text-sm text-muted-foreground">Live updates unavailable.</p>

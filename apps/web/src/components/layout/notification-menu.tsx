@@ -329,12 +329,12 @@ export function NotificationMenu({
           id="feasta-notification-menu"
           role="dialog"
           aria-label="Notifications"
-          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 flex max-h-[min(38rem,calc(100dvh-7rem))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-floating"
+          className="fixed inset-x-3 z-50 flex max-h-[min(38rem,calc(100dvh-8.5rem))] w-auto flex-col overflow-hidden rounded-xl border border-border bg-card shadow-floating top-[calc(var(--feasta-marketplace-header-height,var(--feasta-header-height,4rem))+0.5rem)] md:absolute md:inset-x-auto md:right-0 md:top-[calc(100%+0.5rem)] md:max-h-[min(38rem,calc(100dvh-7rem))] md:w-[min(24rem,calc(100vw-2rem))]"
         >
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-3 sm:px-4">
             <div className="min-w-0">
-              <h2 className="font-black">Notifications</h2>
-              <p className="text-xs text-muted-foreground">
+              <h2 className="truncate font-black">Notifications</h2>
+              <p className="truncate text-xs text-muted-foreground">
                 {snapshot.unreadCount === 0 ? "No unread personal notifications" : unreadLabel(snapshot)}
               </p>
             </div>
@@ -406,17 +406,17 @@ export function NotificationMenu({
           </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1 border-t border-border bg-card p-2">
+          <div className="flex shrink-0 flex-col gap-1 border-t border-border bg-card p-2 sm:flex-row sm:items-center">
               {role !== "admin" ? <Link
                 href={`${roleActions[role].notificationsHref}#official-announcements`}
-                className="flex min-h-11 flex-1 items-center justify-center rounded-lg px-2 text-xs font-bold text-primary hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-lg px-2 text-center text-xs font-bold text-primary hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => setOpen(false)}
               >
                 Official announcements
               </Link> : null}
             <Link
               href={roleActions[role].notificationsHref}
-              className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-primary/10 px-2 text-xs font-bold text-primary hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-lg bg-primary/10 px-2 text-center text-xs font-bold text-primary hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => setOpen(false)}
             >
               View all notifications
@@ -447,7 +447,7 @@ function NotificationItem({
     <li>
       <button
         type="button"
-        className="grid w-full grid-cols-[2.5rem_minmax(0,1fr)] gap-3 px-4 py-3 text-left hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="grid w-full grid-cols-[2.5rem_minmax(0,1fr)] gap-2.5 px-3 py-3 text-left hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:gap-3 sm:px-4"
         onClick={() => {
           void onMarkRead(notification);
           if (destination) onNavigate(destination);

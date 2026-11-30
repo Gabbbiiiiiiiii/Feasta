@@ -375,11 +375,20 @@ export function CustomerMessagesClient({
   const previousRoomCursor = roomCursorHistory.at(-1) ?? null;
 
   return (
-    <div className="grid min-w-0 gap-6">
+    <div
+      className={cn(
+        "grid min-w-0 gap-4 sm:gap-6",
+        mobileConversationOpen && "max-lg:gap-3",
+      )}
+    >
       <PageHeading
         eyebrow="Your events"
         title="Messages"
         description="Communicate with providers connected to your FEASTA events."
+        className={cn(
+          "pb-3 sm:pb-4 [&>div>h1]:text-2xl sm:[&>div>h1]:text-3xl lg:[&>div>h1]:text-4xl",
+          mobileConversationOpen && "max-lg:hidden",
+        )}
       />
 
       {selectionError ? (
@@ -393,13 +402,21 @@ export function CustomerMessagesClient({
 
       <section
         aria-label="Customer messaging workspace"
-        className="grid min-h-[36rem] min-w-0 overflow-hidden rounded-card border border-border bg-card shadow-card lg:h-[calc(100dvh-13rem)] lg:grid-cols-[minmax(18rem,0.85fr)_minmax(0,1.65fr)]"
+        className={cn(
+          "grid min-w-0 overflow-hidden rounded-card border border-border bg-card shadow-card",
+          // Fill the usable viewport above the fixed mobile nav; keep a floor so
+          // short viewports still show header + thread + composer together.
+          "h-[calc(100dvh-var(--feasta-marketplace-header-height,7.25rem)-7.25rem)]",
+          "min-h-[28rem]",
+          "lg:h-[calc(100dvh-13rem)] lg:min-h-[36rem]",
+          "lg:grid-cols-[minmax(18rem,0.85fr)_minmax(0,1.65fr)]",
+        )}
       >
         <div className={cn(
           "min-h-0 min-w-0 flex-col border-border lg:flex lg:border-r",
           mobileConversationOpen ? "hidden" : "flex",
         )}>
-          <div className="border-b border-border px-4 py-4 sm:px-5">
+          <div className="border-b border-border px-4 py-3.5 sm:px-5 sm:py-4">
             <h2 className="font-black">Conversations</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Provider discussions connected to your event requests.
@@ -441,7 +458,7 @@ export function CustomerMessagesClient({
           </div>
 
           {roomPage.rooms.length > 0 ? (
-            <div className="border-t border-border p-4">
+            <div className="border-t border-border p-3 sm:p-4">
               <CursorPagination
                 previousCursor={previousRoomCursor}
                 nextCursor={roomPage.nextCursor}
@@ -485,9 +502,9 @@ export function CustomerMessagesClient({
               <div
                 ref={messageViewport}
                 aria-label={`Messages with ${selectedRoom.context.providerBusinessName}`}
-                className="min-h-0 flex-1 overflow-y-auto bg-muted/25 px-4 py-5 sm:px-6"
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/25 px-3 py-4 sm:px-6 sm:py-5"
               >
-                <div className="mx-auto grid max-w-3xl gap-4">
+                <div className="mx-auto grid max-w-3xl gap-3 sm:gap-4">
                   {messagePage?.nextCursor ? (
                     <Button
                       variant="secondary"
@@ -505,15 +522,15 @@ export function CustomerMessagesClient({
                     </p>
                   ) : null}
                   {messages.length === 0 ? (
-                    <div className="grid justify-items-center gap-2 py-16 text-center">
-                      <MessageSquareText aria-hidden="true" className="size-8 text-muted-foreground" />
+                    <div className="grid justify-items-center gap-2 px-2 py-10 text-center sm:py-16">
+                      <MessageSquareText aria-hidden="true" className="size-7 text-muted-foreground sm:size-8" />
                       <h3 className="font-black">No messages yet</h3>
-                      <p className="text-sm text-muted-foreground">
+                      <p className="max-w-xs text-sm text-muted-foreground">
                         Start the conversation when you need to clarify event details.
                       </p>
                     </div>
                   ) : (
-                    <ol className="grid gap-4" aria-label="Conversation messages">
+                    <ol className="grid gap-3 sm:gap-4" aria-label="Conversation messages">
                       {messages.map((message) => (
                         <MessageBubble
                           key={message.id}
@@ -526,13 +543,13 @@ export function CustomerMessagesClient({
                 </div>
               </div>
 
-              <div className="border-t border-border bg-card p-4 sm:p-5">
+              <div className="shrink-0 border-t border-border bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-5">
                 {realtimeError ? (
                   <div
                     role="status"
-                    className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-sm"
+                    className="mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-sm"
                   >
-                    <span>{realtimeError}</span>
+                    <span className="min-w-0 break-words">{realtimeError}</span>
                     <Button
                       variant="ghost"
                       size="compact"
@@ -657,24 +674,29 @@ function ConversationHeader({
   onBack: () => void;
 }) {
   return (
-    <header className="flex min-w-0 items-start gap-3 border-b border-border px-4 py-4 sm:px-5">
+    <header className="flex min-w-0 items-start gap-2 border-b border-border px-3 py-3 sm:gap-3 sm:px-5 sm:py-4">
       <Button
         variant="ghost"
         size="icon"
-        className="shrink-0 lg:hidden"
+        className="mt-0.5 size-9 shrink-0 lg:hidden"
         aria-label="Back to conversations"
         onClick={onBack}
       >
-        <ArrowLeft aria-hidden="true" />
+        <ArrowLeft aria-hidden="true" className="size-4" />
       </Button>
-      <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-secondary">
-        <Building2 aria-hidden="true" className="size-5 text-primary" />
+      <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary sm:size-11">
+        <Building2 aria-hidden="true" className="size-4 text-primary sm:size-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <h2 className="truncate font-black">{room.context.providerBusinessName}</h2>
-        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <h2 className="truncate text-sm font-black sm:text-base">{room.context.providerBusinessName}</h2>
+        <p className="mt-0.5 break-words text-xs leading-5 text-muted-foreground">
           <span>{eventSummary(room)}</span>
-          <span>{room.context.serviceSummary}</span>
+          {room.context.serviceSummary ? (
+            <>
+              <span aria-hidden="true" className="px-1.5">·</span>
+              <span>{room.context.serviceSummary}</span>
+            </>
+          ) : null}
         </p>
       </div>
       <Badge
@@ -754,8 +776,8 @@ function MessageComposer({
   const normalizedLength = value.trim().length;
   const disabled = !room.canSendMessages;
   return (
-    <form className="grid gap-2" onSubmit={onSubmit}>
-      <label htmlFor="customer-chat-message" className="font-bold">
+    <form className="grid min-w-0 gap-1.5 sm:gap-2" onSubmit={onSubmit}>
+      <label htmlFor="customer-chat-message" className="text-sm font-bold">
         Message provider
       </label>
       {disabled ? (
@@ -769,7 +791,7 @@ function MessageComposer({
           value={value}
           maxLength={CUSTOMER_CHAT_MESSAGE_MAX_LENGTH}
           rows={2}
-          className="min-h-20 resize-none"
+          className="min-h-[3.5rem] flex-1 resize-none sm:min-h-20"
           placeholder="Write a message about the event…"
           disabled={disabled || sending}
           aria-describedby={disabled
@@ -780,7 +802,7 @@ function MessageComposer({
         <Button
           type="submit"
           size="icon"
-          className="mb-1 shrink-0"
+          className="mb-0.5 size-10 shrink-0 sm:mb-1 sm:size-11"
           aria-label="Send message"
           disabled={
             disabled ||
@@ -789,10 +811,10 @@ function MessageComposer({
             normalizedLength > CUSTOMER_CHAT_MESSAGE_MAX_LENGTH
           }
         >
-          <Send aria-hidden="true" />
+          <Send aria-hidden="true" className="size-4" />
         </Button>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs">
         <p id="customer-chat-character-count" className="text-muted-foreground">
           {value.length.toLocaleString("en-PH")} / {CUSTOMER_CHAT_MESSAGE_MAX_LENGTH.toLocaleString("en-PH")} characters
         </p>

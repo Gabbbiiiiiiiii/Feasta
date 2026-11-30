@@ -103,7 +103,13 @@ export function PackagePaymentTermsBadge({source}: {source: PackagePaymentTermsS
 }
 
 /** Compact marketplace-card hint: policy chip + payment-info control with portal popover above the card. */
-export function PackagePaymentTermsCardHint({source}: {source: PackagePaymentTermsSource}) {
+export function PackagePaymentTermsCardHint({
+  source,
+  compact = false,
+}: {
+  source: PackagePaymentTermsSource;
+  compact?: boolean;
+}) {
   const model = paymentTermsModel(source);
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -186,7 +192,7 @@ export function PackagePaymentTermsCardHint({source}: {source: PackagePaymentTer
   return (
     <div
       ref={rootRef}
-      className="relative z-10 mt-2 flex max-w-full flex-wrap items-center gap-2"
+      className="relative z-10 mt-1.5 flex max-w-full flex-wrap items-center gap-1.5 sm:mt-2 sm:gap-2"
       onMouseEnter={() => {
         cancelClose();
         hoverOpenRef.current = true;
@@ -194,15 +200,24 @@ export function PackagePaymentTermsCardHint({source}: {source: PackagePaymentTer
       }}
       onMouseLeave={scheduleClose}
     >
-      <span className="inline-flex h-6 w-fit items-center rounded-full border border-border bg-muted px-2.5 text-xs font-semibold leading-none text-primary-strong">
+      <span
+        className={[
+          "inline-flex h-6 w-fit items-center rounded-full border border-border bg-muted px-2.5 text-xs font-semibold leading-none text-primary-strong",
+          compact ? "hidden sm:inline-flex" : "",
+        ].join(" ")}
+      >
         {model.bothAllowed ? "Down Payment & Full Payment" : model.deposit ? "Down Payment" : "Full payment"}
       </span>
       <button
         ref={buttonRef}
         type="button"
+        aria-label="Payment info"
         aria-expanded={open}
         aria-controls={panelId}
-        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-transparent bg-primary px-2.5 text-xs font-semibold leading-none text-primary-foreground shadow-[0_4px_10px_rgba(9,59,38,0.18)] transition-[transform,filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-[0.98]"
+        className={[
+          "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-transparent bg-primary px-2 text-xs font-semibold leading-none text-primary-foreground shadow-[0_4px_10px_rgba(9,59,38,0.18)] transition-[transform,filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-[0.98] sm:px-2.5",
+          compact ? "max-sm:px-2" : "",
+        ].join(" ")}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -215,7 +230,7 @@ export function PackagePaymentTermsCardHint({source}: {source: PackagePaymentTer
         }}
       >
         <CircleDollarSign aria-hidden="true" className="size-3" />
-        Payment info
+        <span className={compact ? "max-sm:sr-only" : undefined}>Payment info</span>
       </button>
       {mounted && open
         ? createPortal(

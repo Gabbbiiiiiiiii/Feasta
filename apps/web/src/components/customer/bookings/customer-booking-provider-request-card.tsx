@@ -146,7 +146,7 @@ function CustomerBookingProviderRequestCard({
       ) : null}
 
       {request.specialOffer && <h4 className="text-sm font-bold">Price breakdown</h4>}
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border">
+      <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2">
         {request.specialOffer ? <>
           {request.specialOffer.quantity !== undefined && (
             <FinancialMetric label="Packages ordered" value={String(request.specialOffer.quantity)} />
@@ -197,16 +197,16 @@ function CustomerBookingProviderRequestCard({
       >
         {request.serviceVat?.status === "available" ? (
           request.serviceVat.taxType === "vat_registered" ? (
-            <div className="grid gap-1">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium">{request.specialOffer ? "Included provider VAT" : "Included provider VAT (12%)"}</span>
-                <strong>{formatCurrency(request.serviceVat.includedInPriceInCentavos / 100)}</strong>
+            <div className="grid min-w-0 gap-1">
+              <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
+                <span className="min-w-0 font-medium">{request.specialOffer ? "Included provider VAT" : "Included provider VAT (12%)"}</span>
+                <strong className="min-w-0 break-words tabular-nums">{formatCurrency(request.serviceVat.includedInPriceInCentavos / 100)}</strong>
               </div>
               <details className="rounded-lg border border-border p-2">
                 <summary className="cursor-pointer font-semibold">Tax breakdown</summary>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                  <span>VAT-exclusive service amount</span>
-                  <strong>
+                <div className="mt-2 flex min-w-0 flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
+                  <span className="min-w-0">VAT-exclusive service amount</span>
+                  <strong className="min-w-0 break-words tabular-nums">
                     {formatCurrency(
                       ((request.platformCommissionModel === "customer_paid_flat_v1" &&
                         request.serviceSubtotalInCentavos != null
@@ -264,7 +264,7 @@ function CustomerBookingProviderRequestCard({
         </div>
       ) : paymentAction}
       {checkoutPresentation.showRemainingBalance ? (
-        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border">
+        <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2">
           <FinancialMetric label="Deposit paid" value={formatCurrency((request.grossSettledAmountInCentavos ?? 0) / 100)} />
           <FinancialMetric label="Remaining balance" value={formatCurrency((request.outstandingAmountInCentavos ?? 0) / 100)} />
           {request.remainingBalanceDueAt ? <FinancialMetric label="Balance due" value={formatCustomerBalanceDeadline(request.remainingBalanceDueAt)} /> : null}
@@ -275,7 +275,7 @@ function CustomerBookingProviderRequestCard({
           <summary className="cursor-pointer font-semibold">
             {request.arrangedPayment?.status === "accepted" ? "Arranged payment terms" : "Original payment terms"}
           </summary>
-          <dl className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border">
+          <dl className="mt-3 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2">
             <FinancialMetric
               label="Payment terms"
               value={request.arrangedPayment?.status === "accepted" ? "Arranged payment" : partialUpfront ? "Down Payment" : "Full payment"}
@@ -445,7 +445,7 @@ function RemainingBalanceLifecycle({
         </span>
       </div>
 
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border lg:grid-cols-4">
+      <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
         <FinancialMetric
           label="Balance status"
           value={remainingBalanceStatusLabel(
@@ -566,9 +566,9 @@ function PaymentDate({label, value}: {label: string; value: string}) {
 
 function ServiceItem({service}: {service: CustomerBookingService}) {
   return (
-    <li className="flex min-w-0 items-start justify-between gap-3 bg-card px-3 py-2.5 text-sm">
+    <li className="flex min-w-0 items-start justify-between gap-2 bg-card px-3 py-2.5 text-sm sm:gap-3">
       <div className="min-w-0">
-        <p className="break-words font-semibold">
+        <p className="break-words [overflow-wrap:anywhere] font-semibold">
           {boundedText(service.name, "Service", 120)}
         </p>
         {service.category ? (
@@ -577,7 +577,7 @@ function ServiceItem({service}: {service: CustomerBookingService}) {
           </p>
         ) : null}
       </div>
-      <span className="shrink-0 text-xs font-bold tabular-nums sm:text-sm">
+      <span className="max-w-[45%] shrink-0 break-words text-right text-xs font-bold tabular-nums sm:max-w-none sm:text-sm">
         {formatCurrency(service.price)}
       </span>
     </li>

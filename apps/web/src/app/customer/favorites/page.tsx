@@ -19,15 +19,15 @@ export default async function CustomerFavoritesPage() {
   const providers = await getCustomerFavoriteProviders(account.uid);
 
   return (
-    <div className="grid min-w-0 gap-6">
-      <header className="max-w-3xl">
-        <p className="text-xs font-black uppercase tracking-[0.16em] text-primary-strong">
+    <div className="grid min-w-0 gap-4 sm:gap-6">
+      <header className="min-w-0 max-w-3xl">
+        <p className="text-[0.6875rem] font-black uppercase tracking-[0.16em] text-primary-strong sm:text-xs">
           FEASTA Marketplace
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-[-0.035em] sm:text-4xl">
+        <h1 className="mt-2 break-words text-2xl font-black tracking-[-0.035em] sm:text-3xl lg:text-4xl">
           Your favorite providers
         </h1>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground sm:text-base">
+        <p className="mt-2 text-sm leading-6 text-muted-foreground sm:mt-3 sm:text-base">
           Keep the event-service providers you&apos;re considering in one place.
         </p>
       </header>

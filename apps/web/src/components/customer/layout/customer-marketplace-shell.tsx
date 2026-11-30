@@ -104,7 +104,8 @@ export function CustomerMarketplaceShell({
         className="
           mx-auto min-h-[calc(100dvh-7.25rem)]
           w-full max-w-[80rem]
-          px-4 py-6 pb-24
+          px-4 py-6
+          pb-[max(7.5rem,calc(5.75rem+env(safe-area-inset-bottom)))]
           sm:px-6
           md:pb-10
           lg:min-h-[calc(100dvh-4rem)]

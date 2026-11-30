@@ -1892,7 +1892,7 @@ function discardAndLeave() {
         aria-label="Booking progress"
         className="rounded-[22px] border border-feasta-border-soft bg-white p-2 shadow-[0_5px_20px_rgb(0_75_59/0.03)] sm:p-3"
       >
-        <ol className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <ol className="grid grid-cols-3 gap-1 sm:gap-1.5">
           {STEPS.map((item) => {
             const active =
               item.number === step;
@@ -1908,8 +1908,9 @@ function discardAndLeave() {
                     ? "step"
                     : undefined
                 }
+                title={item.label}
                 className={[
-                  "flex min-w-0 items-center gap-2 rounded-xl px-2 py-2",
+                  "flex min-w-0 items-center gap-1.5 rounded-xl px-1.5 py-2 sm:gap-2 sm:px-2",
                   active
                     ? "bg-secondary"
                     : "bg-feasta-canvas",
@@ -1917,7 +1918,7 @@ function discardAndLeave() {
               >
                 <span
                   className={[
-                    "grid size-8 shrink-0 place-items-center rounded-full",
+                    "grid size-7 shrink-0 place-items-center rounded-full sm:size-8",
                     "text-xs font-extrabold",
                     active
                       ? "bg-primary text-primary-foreground"
@@ -1938,7 +1939,7 @@ function discardAndLeave() {
 
                 <span
                   className={[
-                    "min-w-0 text-xs font-bold",
+                    "min-w-0 truncate text-[11px] font-bold leading-4 sm:text-xs",
                     active
                       ? "text-primary-strong"
                       : "text-feasta-text-secondary",

@@ -155,8 +155,8 @@ function CustomerBookingDetailContent({
   }
 
   return (
-    <div className="grid min-w-0 gap-5">
-      <div className="flex items-center gap-2 text-sm">
+    <div className="grid min-w-0 gap-4 sm:gap-5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
         {realtime.unavailable ? <span role="status">Live updates unavailable.</span> : null}
         <Button variant="ghost" size="compact" disabled={refreshPending || paymentRequestId !== null || realtime.refreshing}
           onClick={() => { if (realtime.unavailable) realtime.retry(); startRefresh(() => router.refresh()); }}>Refresh booking</Button>
@@ -179,9 +179,9 @@ function CustomerBookingDetailContent({
       </DetailSection>
 
       <DetailSection title="Event estimate" icon={<PhilippinePeso />}>
-        <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-muted/30 p-4 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+        <div className="flex min-w-0 flex-col gap-1 rounded-xl bg-muted/30 p-3.5 sm:flex-row sm:items-end sm:justify-between sm:gap-4 sm:p-4">
           <p className="text-sm font-semibold text-muted-foreground">Estimated event total</p>
-          <p className="break-words text-2xl font-black tabular-nums">
+          <p className="min-w-0 break-words text-xl font-black tabular-nums sm:text-2xl">
             {formatCurrency(booking.estimatedEventTotal)}
           </p>
         </div>
@@ -193,10 +193,10 @@ function CustomerBookingDetailContent({
 
       <DetailSection title={providerRequests.length === 1 ? "Booked service" : "Booked services"} icon={<Users />}>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <p className="text-sm leading-6 text-muted-foreground">
+          <p className="min-w-0 text-sm leading-6 text-muted-foreground">
             Review your services and their next steps.
           </p>
-          <span className="rounded-full bg-primary-tint px-2.5 py-1 text-xs font-bold text-primary">
+          <span className="shrink-0 rounded-full bg-primary-tint px-2.5 py-1 text-xs font-bold text-primary">
             {formatCount(providerRequests.length)} {providerRequests.length === 1 ? "service" : "services"}
           </span>
         </div>
@@ -495,12 +495,12 @@ function DetailSection({
   const headingId = `customer-booking-${title.toLowerCase().replaceAll(" ", "-")}`;
 
   return (
-    <section aria-labelledby={headingId} className="rounded-card border border-border bg-card p-4 shadow-none sm:p-5">
-      <div className="mb-4 flex items-center gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-tint text-primary [&_svg]:size-4">
+    <section aria-labelledby={headingId} className="min-w-0 overflow-hidden rounded-card border border-border bg-card p-3.5 shadow-none sm:p-5">
+      <div className="mb-3 flex min-w-0 items-center gap-2.5 sm:mb-4 sm:gap-3">
+        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary-tint text-primary sm:size-9 [&_svg]:size-4">
           {icon}
         </span>
-        <h2 id={headingId} className="text-lg font-black tracking-tight sm:text-xl">{title}</h2>
+        <h2 id={headingId} className="min-w-0 break-words text-base font-black tracking-tight sm:text-lg lg:text-xl">{title}</h2>
       </div>
       {children}
     </section>
@@ -517,10 +517,10 @@ function DetailField({
   secondary?: string;
 }) {
   return (
-    <div className="min-w-0 bg-card p-4">
+    <div className="min-w-0 bg-card p-3.5 sm:p-4">
       <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
-      <dd className="mt-2 break-words font-semibold">{value}</dd>
-      {secondary ? <dd className="mt-1 break-words text-sm text-muted-foreground">{secondary}</dd> : null}
+      <dd className="mt-2 break-words [overflow-wrap:anywhere] font-semibold">{value}</dd>
+      {secondary ? <dd className="mt-1 break-words [overflow-wrap:anywhere] text-sm leading-5 text-muted-foreground">{secondary}</dd> : null}
     </div>
   );
 }

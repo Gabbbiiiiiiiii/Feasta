@@ -6,8 +6,6 @@ import {
   PackageOpen,
   Pencil,
   Plus,
-  StickyNote,
-  Store,
   Trash2,
   X,
 } from "lucide-react";
@@ -431,26 +429,41 @@ export function CustomerEventListMenu({
 
       {mounted && authenticated
         ? createPortal(
-            <div
-              className={[
-                "pointer-events-none",
-                "fixed bottom-0 right-0",
-                "top-[72px] z-30",
-                "w-full max-w-[410px]",
-              ].join(" ")}
-              aria-hidden={!open}
-              inert={!open}
-            >
+            <>
+              <button
+                type="button"
+                tabIndex={open ? 0 : -1}
+                aria-label="Close Event List"
+                onClick={() => closeDrawer()}
+                className={cn(
+                  "fixed inset-0 z-40 bg-black/25 transition-opacity duration-300 motion-reduce:transition-none",
+                  open
+                    ? "pointer-events-auto opacity-100"
+                    : "pointer-events-none opacity-0",
+                )}
+                aria-hidden={!open}
+              />
+              <div
+                className={[
+                  "pointer-events-none",
+                  "fixed inset-x-0 bottom-0",
+                  "z-50 w-full",
+                  "top-[var(--feasta-marketplace-header-height,var(--feasta-header-height,4.5rem))]",
+                  "sm:left-auto sm:right-0 sm:max-w-[410px]",
+                ].join(" ")}
+                aria-hidden={!open}
+                inert={!open}
+              >
               <aside
                 id="customer-event-list-panel"
                 role="dialog"
-                aria-modal="false"
+                aria-modal="true"
                 aria-labelledby="customer-event-list-title"
                 className={cn(
                   [
                     "absolute inset-y-0 right-0",
                     "flex h-full w-full",
-                    "max-w-[410px] flex-col",
+                    "flex-col",
                     "overflow-hidden",
                     "border-l",
                     "border-feasta-border-soft",
@@ -468,13 +481,13 @@ export function CustomerEventListMenu({
                 )}
               >
                 {/* HEADER */}
-                <div className="shrink-0 border-b border-feasta-divider bg-white px-5 py-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-primary-tint text-primary-strong">
-                        <StickyNote
+                <div className="shrink-0 border-b border-feasta-divider bg-white px-4 py-3.5 sm:px-5 sm:py-4">
+                  <div className="flex items-center justify-between gap-3 sm:gap-4">
+                    <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                      <div className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-primary-tint text-primary-strong sm:size-11">
+                        <ListChecks
                           aria-hidden="true"
-                          strokeWidth={1.9}
+                          strokeWidth={2}
                           className="size-5"
                         />
                       </div>
@@ -486,7 +499,7 @@ export function CustomerEventListMenu({
 
                         <h2
                           id="customer-event-list-title"
-                          className="mt-1 truncate text-[22px] font-bold leading-none tracking-[-0.025em] text-foreground"
+                          className="mt-1 truncate text-xl font-bold leading-none tracking-[-0.025em] text-foreground sm:text-[22px]"
                         >
                           Event List
                         </h2>
@@ -524,7 +537,7 @@ export function CustomerEventListMenu({
                     <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 py-10">
                       <div className="mx-auto max-w-xs text-center">
                         <div className="mx-auto grid size-14 place-items-center rounded-[14px] bg-primary-tint text-primary-strong">
-                          <PackageOpen aria-hidden="true" className="size-6" />
+                          <ListChecks aria-hidden="true" strokeWidth={2} className="size-6" />
                         </div>
 
                         <h3 className="mt-4 text-base font-semibold text-foreground">
@@ -550,8 +563,8 @@ export function CustomerEventListMenu({
                   ) : (
                     <>
                       {/* PROVIDER CARDS */}
-                      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 [scrollbar-width:thin]">
-                        <div className="mb-3.5 flex items-center justify-between gap-3">
+                      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 [scrollbar-width:thin]">
+                        <div className="mb-3.5 flex min-w-0 items-start justify-between gap-2.5 sm:gap-3">
                           <div className="min-w-0">
                             <h3 className="text-sm font-semibold text-foreground">
                               {providerGroups.length}{" "}
@@ -559,7 +572,7 @@ export function CustomerEventListMenu({
                                 ? "provider saved"
                                 : "providers saved"}
                             </h3>
-                            <p className="mt-0.5 text-xs text-feasta-text-secondary">
+                            <p className="mt-0.5 break-words text-xs leading-4 text-feasta-text-secondary">
                               Request and pay each provider separately
                             </p>
                           </div>
@@ -656,14 +669,15 @@ export function CustomerEventListMenu({
                             return (
                               <article
                                 key={group.providerId}
-                                className="rounded-[18px] border border-feasta-border-soft bg-white p-3.5 shadow-[0_2px_10px_rgb(0_75_59/0.035)]"
+                                className="min-w-0 overflow-hidden rounded-[18px] border border-feasta-border-soft bg-white p-3.5 shadow-[0_2px_10px_rgb(0_75_59/0.035)]"
                               >
                                 {/* Provider Card Header */}
                                 <div className="flex items-start justify-between gap-2.5">
                                   <div className="flex min-w-0 items-center gap-2.5">
                                     <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-tint text-primary-strong">
-                                      <Store
+                                      <ListChecks
                                         aria-hidden="true"
+                                        strokeWidth={2}
                                         className="size-4"
                                       />
                                     </span>
@@ -1019,19 +1033,19 @@ export function CustomerEventListMenu({
                       </div>
 
                       {/* COMPACT PLANNING FOOTER */}
-                      <div className="shrink-0 border-t border-feasta-divider bg-white px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5">
+                      <div className="shrink-0 border-t border-feasta-divider bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 sm:px-5">
                         {providerGroups.length > 1 ? (
-                          <div className="mb-2.5 flex items-baseline justify-between gap-4">
+                          <div className="mb-2.5 flex min-w-0 flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                             <div className="min-w-0">
                               <p className="text-xs font-semibold text-feasta-text-secondary">
                                 Planning estimate ({providerGroups.length}{" "}
                                 providers)
                               </p>
-                              <p className="text-[11px] text-feasta-text-tertiary">
+                              <p className="text-[11px] leading-4 text-feasta-text-tertiary">
                                 Each provider is requested and paid separately.
                               </p>
                             </div>
-                            <p className="shrink-0 text-base font-bold text-foreground">
+                            <p className="min-w-0 break-words text-base font-bold tabular-nums text-foreground sm:shrink-0 sm:text-right">
                               {allPricesKnown
                                 ? formatPrice(knownTotal)
                                 : knownTotal > 0
@@ -1062,7 +1076,8 @@ export function CustomerEventListMenu({
                   )}
                 </CustomerEventListCloudDrawer>
               </aside>
-            </div>,
+              </div>
+            </>,
             document.body,
           )
         : null}

@@ -1820,8 +1820,8 @@ function CustomerEventListReviewSession({
                           ) : null}
                         </div>
 
-                        <div className="flex min-w-[8rem] flex-row items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-start">
-                          <p className="whitespace-nowrap text-sm font-extrabold text-primary-strong">
+                        <div className="flex min-w-0 flex-row items-center justify-between gap-3 sm:min-w-[8rem] sm:flex-col sm:items-end sm:justify-start">
+                          <p className="min-w-0 break-words text-sm font-extrabold tabular-nums text-primary-strong sm:whitespace-nowrap">
                             {money.format(item.price)}
                           </p>
 

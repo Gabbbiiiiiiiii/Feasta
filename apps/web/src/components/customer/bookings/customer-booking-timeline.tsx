@@ -23,14 +23,14 @@ function CustomerBookingTimeline({timeline}: CustomerBookingTimelineProps) {
   return (
     <section
       aria-labelledby="customer-booking-timeline-heading"
-      className="rounded-card border border-border bg-card p-4 shadow-none sm:p-5"
+      className="min-w-0 overflow-hidden rounded-card border border-border bg-card p-3.5 shadow-none sm:p-5"
     >
-      <div className="flex items-start gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-tint text-primary">
+      <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary-tint text-primary sm:size-9">
           <Clock3 aria-hidden="true" className="size-4" />
         </span>
         <div className="min-w-0">
-          <h2 id="customer-booking-timeline-heading" className="text-lg font-black tracking-tight sm:text-xl">
+          <h2 id="customer-booking-timeline-heading" className="break-words text-base font-black tracking-tight sm:text-lg lg:text-xl">
             Booking timeline
           </h2>
           <p className="mt-0.5 text-sm leading-6 text-muted-foreground">

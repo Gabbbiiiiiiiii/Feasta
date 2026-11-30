@@ -229,8 +229,8 @@ function MobileNavigationLink({
             : "text-muted-foreground active:bg-secondary",
         )}
       >
-        <Icon aria-hidden="true" className="size-5" />
-        <span className="w-full truncate text-center" aria-hidden="true">
+        <Icon aria-hidden="true" className="size-5 shrink-0" />
+        <span className="w-full truncate text-center text-[0.6875rem] leading-4" aria-hidden="true">
           {item.label}
         </span>
       </Link>

@@ -1,7 +1,7 @@
 import {Heart} from "lucide-react";
 import Link from "next/link";
 
-import {ProviderCard} from "@/components/customer/providers/provider-card";
+import {ProviderLogoCard} from "@/components/customer/providers/provider-logo-card";
 import {Button} from "@/components/ui/button";
 import type {PublicProvider} from "@/lib/customer/providers/provider-types";
 
@@ -14,14 +14,14 @@ export function FavoriteProviderList({
     return (
       <section
         aria-labelledby="favorites-empty-title"
-        className="grid min-h-72 place-items-center rounded-card border border-border bg-card px-5 py-10 text-center shadow-card"
+        className="grid min-h-64 place-items-center rounded-card border border-border bg-card px-4 py-8 text-center shadow-card sm:min-h-72 sm:px-5 sm:py-10"
       >
         <div className="grid max-w-md justify-items-center gap-3">
-          <span className="grid size-12 place-items-center rounded-[12px] bg-secondary text-primary-strong">
-            <Heart aria-hidden="true" className="size-6" />
+          <span className="grid size-11 place-items-center rounded-[12px] bg-secondary text-primary-strong sm:size-12">
+            <Heart aria-hidden="true" className="size-5 sm:size-6" />
           </span>
-          <div>
-            <h2 id="favorites-empty-title" className="text-xl font-black">
+          <div className="min-w-0">
+            <h2 id="favorites-empty-title" className="text-lg font-black sm:text-xl">
               No favorite providers yet
             </h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
@@ -38,13 +38,13 @@ export function FavoriteProviderList({
   }
 
   return (
-    <section aria-labelledby="favorite-provider-results" className="grid gap-4">
+    <section aria-labelledby="favorite-provider-results" className="grid min-w-0 gap-4">
       <h2 id="favorite-provider-results" className="sr-only">
         Saved provider results
       </h2>
-      <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4">
+      <div className="grid min-w-0 auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,12.5rem),1fr))] gap-3">
         {providers.map((provider) => (
-          <ProviderCard
+          <ProviderLogoCard
             key={provider.id}
             provider={provider}
             favoriteState={{authenticated: true, favorited: true}}

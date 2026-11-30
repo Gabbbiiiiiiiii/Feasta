@@ -38,8 +38,70 @@ import {
 } from "@/lib/customer/providers/provider-query";
 
 const controlClass =
-  "h-12 min-h-12 min-w-0 w-full rounded-xl border-feasta-border-soft bg-feasta-canvas px-4 py-2 text-sm font-semibold focus-visible:ring-primary/20";
+  "h-12 min-h-12 min-w-0 w-full rounded-xl border border-feasta-border-soft bg-feasta-canvas px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20";
 
+const budgetControlClass =
+  "h-11 min-h-11 w-full min-w-0 rounded-xl border border-feasta-border-soft bg-feasta-canvas px-3 py-2 text-sm font-medium text-primary-strong placeholder:text-feasta-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20";
+
+const fieldErrorClass = "mt-1.5 block text-xs font-medium text-destructive";
+
+function formatBudgetDisplay(digits: string): string {
+  if (!digits) return "";
+  const amount = Number(digits);
+  if (!Number.isSafeInteger(amount)) return digits;
+  return amount.toLocaleString("en-PH");
+}
+
+function parseBudgetDigits(raw: string): string {
+  return raw.replace(/\D/gu, "").slice(0, 7);
+}
+
+function guestCountValidationMessage(raw: string): string {
+  const value = raw.trim();
+  if (!value) return "";
+  const guests = Number(value);
+  if (
+    !/^\d{1,5}$/u.test(value) ||
+    !Number.isSafeInteger(guests) ||
+    guests < 1 ||
+    guests > MAX_EVENT_GUESTS
+  ) {
+    return `Enter a whole number from 1 to ${MAX_EVENT_GUESTS.toLocaleString("en-PH")}.`;
+  }
+  return "";
+}
+
+function budgetAmountValidationMessage(digits: string): string {
+  if (!digits) return "";
+  if (!/^\d{1,7}$/u.test(digits)) {
+    return "Enter a whole peso amount using digits only.";
+  }
+  const amount = Number(digits);
+  if (!Number.isSafeInteger(amount)) {
+    return "Enter a whole peso amount using digits only.";
+  }
+  if (amount < MIN_PLANNING_BUDGET) {
+    return `Amount entered is lower than the allowed budget (₱${MIN_PLANNING_BUDGET.toLocaleString("en-PH")}).`;
+  }
+  if (amount > MAX_PLANNING_BUDGET) {
+    return `Enter a budget of ₱${MAX_PLANNING_BUDGET.toLocaleString("en-PH")} or less.`;
+  }
+  return "";
+}
+
+function budgetRangeValidationMessage(minDigits: string, maxDigits: string): string {
+  if (!minDigits || !maxDigits) return "";
+  const minimum = Number(minDigits);
+  const maximum = Number(maxDigits);
+  if (
+    Number.isSafeInteger(minimum) &&
+    Number.isSafeInteger(maximum) &&
+    maximum < minimum
+  ) {
+    return "Maximum budget must be at least the starting budget.";
+  }
+  return "";
+}
 
 function FinderSection({
   number,
@@ -81,18 +143,18 @@ function FinderSection({
 
           <h3
             id={`event-finder-section-${number}`}
-            className="mt-0.5 text-sm font-extrabold tracking-tight text-foreground sm:text-base lg:mt-0 lg:text-xs"
+            className="mt-0.5 break-words text-sm font-extrabold tracking-tight text-foreground sm:text-base lg:mt-0 lg:text-xs"
           >
             {title}
           </h3>
 
-          <p className="mt-0.5 text-xs leading-5 text-feasta-text-secondary lg:hidden">
+          <p className="mt-0.5 line-clamp-3 text-xs leading-5 text-feasta-text-secondary sm:line-clamp-none lg:hidden">
             {description}
           </p>
         </div>
       </div>
 
-      <div className="min-w-0 sm:pl-[3.25rem] lg:pl-0">
+      <div className="min-w-0 max-w-full sm:pl-[3.25rem] lg:pl-0">
         {children}
       </div>
     </section>
@@ -157,8 +219,23 @@ export function EventFinder({
   const [eventDate, setEventDate] = useState(
     planning?.eventDate ?? "",
   );
+  const [guestCount, setGuestCount] = useState(
+    planning?.guestCount ? String(planning.guestCount) : "",
+  );
+  const [budgetMinDigits, setBudgetMinDigits] = useState(
+    planning?.budgetMin !== undefined ? String(planning.budgetMin) : "",
+  );
+  const [budgetMaxDigits, setBudgetMaxDigits] = useState(
+    planning?.budgetMax !== undefined ? String(planning.budgetMax) : "",
+  );
+  const [guestError, setGuestError] = useState("");
+  const [budgetMinError, setBudgetMinError] = useState("");
+  const [budgetMaxError, setBudgetMaxError] = useState("");
 
   const dateInput = useRef<HTMLInputElement>(null);
+  const guestInput = useRef<HTMLInputElement>(null);
+  const budgetMinInput = useRef<HTMLInputElement>(null);
+  const budgetMaxInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (dateInput.current) {
@@ -169,25 +246,29 @@ export function EventFinder({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (category === "none") return;
-    const data = new FormData(event.currentTarget);
-    const minimum = data.get("budgetMin");
-    const maximum = data.get("budgetMax");
-    const maximumInput = event.currentTarget.elements.namedItem("budgetMax") as HTMLInputElement;
-    maximumInput.setCustomValidity(
-      [minimum, maximum].some((value) => value && Number(value) < MIN_PLANNING_BUDGET)
-        ? "Amount entered is lower than the allowed budget."
-        : [minimum, maximum].some((value) => value && Number(value) > MAX_PLANNING_BUDGET)
-        ? "Enter a budget of ₱1,000,000 or less."
-        : minimum && maximum && Number(maximum) < Number(minimum)
-        ? "Maximum budget must be at least the starting budget."
-        : "",
-    );
+
+    const nextGuestError = guestCountValidationMessage(guestCount);
+    const nextBudgetMinError = budgetAmountValidationMessage(budgetMinDigits);
+    const nextBudgetMaxError =
+      budgetAmountValidationMessage(budgetMaxDigits) ||
+      budgetRangeValidationMessage(budgetMinDigits, budgetMaxDigits);
+
+    setGuestError(nextGuestError);
+    setBudgetMinError(nextBudgetMinError);
+    setBudgetMaxError(nextBudgetMaxError);
+
+    guestInput.current?.setCustomValidity(nextGuestError);
+    budgetMinInput.current?.setCustomValidity(nextBudgetMinError);
+    budgetMaxInput.current?.setCustomValidity(nextBudgetMaxError);
 
     if (dateInput.current) {
       dateInput.current.min = manilaDateValue();
     }
 
     if (!event.currentTarget.reportValidity()) {
+      if (nextGuestError) guestInput.current?.focus();
+      else if (nextBudgetMinError) budgetMinInput.current?.focus();
+      else if (nextBudgetMaxError) budgetMaxInput.current?.focus();
       return;
     }
 
@@ -226,11 +307,7 @@ export function EventFinder({
       method="get"
       aria-label="Event Finder"
       onSubmit={submit}
-      onInput={(event) => {
-        const input = event.currentTarget.elements.namedItem("budgetMax") as HTMLInputElement | null;
-        input?.setCustomValidity("");
-      }}
-      className="mx-auto grid w-full min-w-0 gap-x-5 rounded-[24px] border border-feasta-border-soft bg-white px-4 pb-4 pt-4 shadow-[0_12px_32px_rgba(4,53,39,0.07)] sm:px-6 lg:grid-cols-12 lg:px-6 lg:py-4"
+      className="mx-auto grid w-full min-w-0 max-w-full gap-x-5 overflow-x-clip rounded-[20px] border border-feasta-border-soft bg-white px-3 pb-4 pt-3.5 shadow-[0_12px_32px_rgba(4,53,39,0.07)] sm:rounded-[24px] sm:px-6 sm:pt-4 lg:grid-cols-12 lg:px-6 lg:py-4"
     >
       <div className="mb-2 flex flex-wrap items-center gap-3 sm:mb-3 lg:col-span-12 lg:mb-0">
         <span
@@ -297,16 +374,34 @@ export function EventFinder({
 
             <input
               id="event-finder-guests"
+              ref={guestInput}
               name="guestCount"
-              type="number"
+              type="text"
               inputMode="numeric"
-              min={1}
-              max={MAX_EVENT_GUESTS}
-              step={1}
-              defaultValue={planning?.guestCount ?? ""}
+              autoComplete="off"
+              spellCheck={false}
+              value={guestCount}
               placeholder="e.g. 100"
+              aria-invalid={guestError ? true : undefined}
+              aria-describedby={guestError ? "event-finder-guests-error" : undefined}
+              onChange={(event) => {
+                const next = event.currentTarget.value.replace(/\D/gu, "").slice(0, 5);
+                setGuestCount(next);
+                const message = guestCountValidationMessage(next);
+                setGuestError(message);
+                event.currentTarget.setCustomValidity(message);
+              }}
               className={controlClass}
             />
+            {guestError ? (
+              <p id="event-finder-guests-error" role="alert" className={fieldErrorClass}>
+                {guestError}
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-feasta-text-secondary">
+                Whole number from 1 to {MAX_EVENT_GUESTS.toLocaleString("en-PH")}.
+              </p>
+            )}
           </div>
         </div>
       </FinderSection>
@@ -413,17 +508,37 @@ export function EventFinder({
               Starting budget (&#8369;)
             </label>
 
+            <input type="hidden" name="budgetMin" value={budgetMinDigits} />
             <input
               id="event-finder-budget-min"
-              type="number"
-              min={MIN_PLANNING_BUDGET}
-              name="budgetMin"
-              defaultValue={planning?.budgetMin ?? ""}
-              max={MAX_PLANNING_BUDGET}
-              step={1}
-              placeholder="Minimum amount"
-              className="h-11 min-h-11 w-full min-w-0 rounded-xl border border-feasta-border-soft bg-feasta-canvas px-3 py-2 text-sm font-medium text-primary-strong placeholder:text-feasta-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+              ref={budgetMinInput}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              spellCheck={false}
+              value={formatBudgetDisplay(budgetMinDigits)}
+              placeholder={`e.g. ${MIN_PLANNING_BUDGET.toLocaleString("en-PH")}`}
+              aria-invalid={budgetMinError ? true : undefined}
+              aria-describedby={budgetMinError ? "event-finder-budget-min-error" : "event-finder-budget-hint"}
+              onChange={(event) => {
+                const next = parseBudgetDigits(event.currentTarget.value);
+                setBudgetMinDigits(next);
+                const minMessage = budgetAmountValidationMessage(next);
+                const maxMessage =
+                  budgetAmountValidationMessage(budgetMaxDigits) ||
+                  budgetRangeValidationMessage(next, budgetMaxDigits);
+                setBudgetMinError(minMessage);
+                setBudgetMaxError(maxMessage);
+                event.currentTarget.setCustomValidity(minMessage);
+                budgetMaxInput.current?.setCustomValidity(maxMessage);
+              }}
+              className={budgetControlClass}
             />
+            {budgetMinError ? (
+              <p id="event-finder-budget-min-error" role="alert" className={fieldErrorClass}>
+                {budgetMinError}
+              </p>
+            ) : null}
           </div>
 
           <div className="min-w-0">
@@ -434,19 +549,42 @@ export function EventFinder({
               Maximum budget (&#8369;)
             </label>
 
+            <input type="hidden" name="budgetMax" value={budgetMaxDigits} />
             <input
               id="event-finder-budget-max"
-              type="number"
-              min={MIN_PLANNING_BUDGET}
-              name="budgetMax"
-              defaultValue={planning?.budgetMax ?? ""}
-              max={MAX_PLANNING_BUDGET}
-              step={1}
-              placeholder="Maximum amount"
-              className="h-11 min-h-11 w-full min-w-0 rounded-xl border border-feasta-border-soft bg-feasta-canvas px-3 py-2 text-sm font-medium text-primary-strong placeholder:text-feasta-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+              ref={budgetMaxInput}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              spellCheck={false}
+              value={formatBudgetDisplay(budgetMaxDigits)}
+              placeholder={`e.g. ${MAX_PLANNING_BUDGET.toLocaleString("en-PH")}`}
+              aria-invalid={budgetMaxError ? true : undefined}
+              aria-describedby={budgetMaxError ? "event-finder-budget-max-error" : "event-finder-budget-hint"}
+              onChange={(event) => {
+                const next = parseBudgetDigits(event.currentTarget.value);
+                setBudgetMaxDigits(next);
+                const minMessage = budgetAmountValidationMessage(budgetMinDigits);
+                const maxMessage =
+                  budgetAmountValidationMessage(next) ||
+                  budgetRangeValidationMessage(budgetMinDigits, next);
+                setBudgetMinError(minMessage);
+                setBudgetMaxError(maxMessage);
+                budgetMinInput.current?.setCustomValidity(minMessage);
+                event.currentTarget.setCustomValidity(maxMessage);
+              }}
+              className={budgetControlClass}
             />
+            {budgetMaxError ? (
+              <p id="event-finder-budget-max-error" role="alert" className={fieldErrorClass}>
+                {budgetMaxError}
+              </p>
+            ) : null}
           </div>
         </div>
+        <p id="event-finder-budget-hint" className="mt-2 text-[11px] leading-4 text-feasta-text-secondary">
+          Enter whole pesos from ₱{MIN_PLANNING_BUDGET.toLocaleString("en-PH")} to ₱{MAX_PLANNING_BUDGET.toLocaleString("en-PH")}. Amounts are formatted as you type.
+        </p>
 
       </FinderSection>
 
@@ -469,14 +607,14 @@ export function EventFinder({
           />
         ) : null}
 
-        <fieldset className="min-w-0">
+        <fieldset className="w-full min-w-0 max-w-full">
             <legend className="sr-only">
               Choose service category
             </legend>
 
-            <div className="flex gap-2 overflow-x-auto pb-1">
+            <div className="flex w-full min-w-0 max-w-full flex-wrap gap-2">
               <label
-                className={`flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-within:ring-2 focus-within:ring-primary/25 ${
+                className={`flex min-h-9 cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-within:ring-2 focus-within:ring-primary/25 ${
                   allSelected
                     ? "border-primary/40 bg-primary-tint text-primary-strong"
                     : "border-feasta-border-soft bg-white text-foreground hover:border-primary/25 hover:bg-primary-tint/40"
@@ -493,7 +631,7 @@ export function EventFinder({
               {serviceCategoryOptions.map((option) => (
                 <label
                   key={option.code}
-                  className={`flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-within:ring-2 focus-within:ring-primary/25 ${
+                  className={`flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-within:ring-2 focus-within:ring-primary/25 ${
                     selectedCategories.includes(option.code)
                       ? "border-primary/40 bg-primary-tint text-primary-strong"
                       : "border-feasta-border-soft bg-white text-foreground hover:border-primary/25 hover:bg-primary-tint/40"
@@ -512,7 +650,7 @@ export function EventFinder({
                     className="size-4 shrink-0 accent-primary"
                   />
 
-                  <span>{option.name}</span>
+                  <span className="min-w-0 break-words">{option.name}</span>
                 </label>
               ))}
             </div>
@@ -536,11 +674,11 @@ export function EventFinder({
           type="submit"
           aria-label="Find Services"
           disabled={category === "none" || (!allSelected && (selectedCategories.length > 30 || categoriesValue.length > 1024))}
-          className="flex h-12 min-h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-extrabold shadow-brand-soft sm:h-14"
+          className="flex h-12 min-h-12 w-full max-w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold shadow-brand-soft sm:h-14 sm:px-5"
         >
-          <Search aria-hidden="true" className="size-4" />
-          Find matching services
-          <ArrowRight aria-hidden="true" className="size-4" />
+          <Search aria-hidden="true" className="size-4 shrink-0" />
+          <span className="min-w-0 truncate sm:whitespace-normal">Find matching services</span>
+          <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
         </Button>
       </div>
     </form>

@@ -85,7 +85,7 @@ export const roleLabels: Record<ShellRole, string> = {
 };
 
 const customerNavigation: readonly NavigationItem[] = [
-  {kind: "link", label: "Event Services", href: PUBLIC_PROVIDER_MARKETPLACE_PATH, icon: Store},
+  {kind: "link", label: "Services", href: PUBLIC_PROVIDER_MARKETPLACE_PATH, icon: Store},
   {kind: "link", label: "Packages", href: "/customer/packages", icon: PackageOpen},
   {kind: "link", label: "Bookings", href: "/customer/bookings", icon: CalendarDays},
   {kind: "link", label: "Favorites", href: "/customer/favorites", icon: Heart},

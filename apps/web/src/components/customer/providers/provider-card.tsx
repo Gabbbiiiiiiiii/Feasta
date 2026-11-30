@@ -88,7 +88,7 @@ export function ProviderCard({
         "shadow-[0_4px_18px_rgb(0_75_59/0.035)]",
         "transition-[transform,border-color,box-shadow,filter] duration-300 ease-in-out",
         "relative z-0 hover:z-20 focus-within:z-20",
-        "hover:border-primary/20 motion-safe:hover:scale-105 motion-safe:hover:-translate-y-[10px] motion-safe:focus-within:scale-105 motion-safe:focus-within:-translate-y-[10px]",
+        "hover:border-primary/20 md:motion-safe:hover:scale-105 md:motion-safe:hover:-translate-y-[10px] md:motion-safe:focus-within:scale-105 md:motion-safe:focus-within:-translate-y-[10px]",
         "hover:shadow-[0_20px_25px_rgba(0,0,0,0.3)] hover:brightness-110 focus-within:shadow-[0_20px_25px_rgba(0,0,0,0.3)] focus-within:brightness-110",
         "motion-reduce:transform-none",
       ].join(" ")}
@@ -97,7 +97,7 @@ export function ProviderCard({
           PROVIDER MEDIA
          ================================================================ */}
 
-      <div className="relative grid shrink-0 aspect-[2/1] place-items-center overflow-hidden bg-feasta-surface-muted">
+      <div className="relative grid aspect-[5/4] shrink-0 place-items-center overflow-hidden bg-feasta-surface-muted sm:aspect-[2/1]">
         {imageUrl ? (
           // Media URLs are restricted to verified FEASTA Cloudinary public IDs.
           // eslint-disable-next-line @next/next/no-img-element
@@ -111,7 +111,7 @@ export function ProviderCard({
             className={cn(
               "absolute inset-0 size-full transition-transform duration-slow motion-reduce:transform-none",
               isLogoOnly
-                ? "bg-feasta-canvas object-contain p-6"
+                ? "bg-feasta-canvas object-contain p-4 sm:p-6"
                 : "object-cover group-hover:scale-[1.035]",
             )}
           />
@@ -146,14 +146,14 @@ export function ProviderCard({
             initialFavorited={favoriteState.favorited}
             authenticated={favoriteState.authenticated}
             loginReturnTo={profileHref}
-            className="absolute left-3 top-3 z-20 size-11 border border-white/70 bg-white/95 p-0 shadow-sm backdrop-blur"
+            className="absolute left-2 top-2 z-20 size-9 border border-white/70 bg-white/95 p-0 shadow-sm backdrop-blur sm:left-3 sm:top-3 sm:size-11"
           />
         ) : null}
 
         {/* Approval */}
         <Badge
           tone="success"
-          className="absolute right-3 top-3 z-10 border border-white/80 bg-white/95 px-2.5 py-1 text-[11px] font-extrabold text-success shadow-sm backdrop-blur"
+          className="absolute right-2 top-2 z-10 border border-white/80 bg-white/95 px-2 py-0.5 text-[10px] font-extrabold text-success shadow-sm backdrop-blur sm:right-3 sm:top-3 sm:px-2.5 sm:py-1 sm:text-[11px]"
         >
           {provider.approvalLabel}
         </Badge>
@@ -163,7 +163,7 @@ export function ProviderCard({
           PROVIDER INFORMATION
          ================================================================ */}
 
-      <div className="flex min-w-0 flex-1 flex-col p-4">
+      <div className="flex min-w-0 flex-1 flex-col p-3.5 sm:p-4">
         {availabilityLoading ? (
           <div className="mb-3 flex items-start gap-2 rounded-xl border border-feasta-border-soft bg-feasta-canvas px-3 py-2.5 text-xs font-bold text-feasta-text-secondary" role="status">
             <LoaderCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 animate-spin motion-reduce:animate-none" />
@@ -193,9 +193,9 @@ export function ProviderCard({
           </div>
         ) : null}
         <div className="min-w-0">
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 items-start justify-between gap-3 sm:gap-4">
             <div className="min-w-0">
-              <p className="line-clamp-2 break-words text-xs font-extrabold uppercase tracking-[0.08em] text-primary-strong">
+              <p className="line-clamp-1 break-words text-[11px] font-extrabold uppercase tracking-[0.08em] text-primary-strong sm:line-clamp-2 sm:text-xs">
                 {category
                   ? serviceCategoryName(
                       category,
@@ -208,7 +208,7 @@ export function ProviderCard({
 
               <h3
                 aria-label={provider.businessName}
-                className="mt-1.5 min-h-10 line-clamp-2 break-words text-base font-extrabold leading-tight tracking-[-0.025em] text-primary transition-colors group-hover:text-primary-pressed"
+                className="mt-1 line-clamp-2 break-words text-sm font-extrabold leading-tight tracking-[-0.025em] text-primary transition-colors group-hover:text-primary-pressed sm:mt-1.5 sm:text-base"
               >
                 <Link
                   href={profileHref}

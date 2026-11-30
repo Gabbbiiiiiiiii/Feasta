@@ -96,9 +96,13 @@ export function CustomerMarketplaceHeader({
     // marketplace header also includes the section row and, when open, the
     // event-finder row, so consumers follow the measured border box instead.
     const publish = () => {
-      shell.style.setProperty(
+      const value = `${Math.ceil(header.getBoundingClientRect().height)}px`;
+      // Publish on the shell for in-tree sticky consumers, and on :root so
+      // portaled surfaces (Event List, notifications) resolve the same height.
+      shell.style.setProperty(MARKETPLACE_HEADER_HEIGHT, value);
+      document.documentElement.style.setProperty(
         MARKETPLACE_HEADER_HEIGHT,
-        `${Math.ceil(header.getBoundingClientRect().height)}px`,
+        value,
       );
     };
     publish();
@@ -109,6 +113,7 @@ export function CustomerMarketplaceHeader({
     return () => {
       observer?.disconnect();
       shell.style.removeProperty(MARKETPLACE_HEADER_HEIGHT);
+      document.documentElement.style.removeProperty(MARKETPLACE_HEADER_HEIGHT);
     };
   }, []);
 
@@ -299,24 +304,32 @@ function MarketplaceNavigationContent({
 
   return (
     <>
-      <div className="relative col-span-full row-start-2 flex min-w-0 items-center justify-end gap-2 border-t border-feasta-divider md:col-span-2 md:col-start-2 md:row-start-1 md:border-t-0">
+      <div className="relative col-span-full row-start-2 flex min-w-0 items-center gap-1.5 border-t border-feasta-divider py-1 sm:gap-2 md:col-span-2 md:col-start-2 md:row-start-1 md:border-t-0 md:py-0">
         <div inert={searchOpen} className={cn(
-          "mr-auto transition-opacity duration-150 motion-reduce:transition-none md:mx-auto",
-          searchOpen && "pointer-events-none opacity-0",
+          "min-w-0 flex-1 transition-opacity duration-150 motion-reduce:transition-none md:flex-none md:mx-auto",
+          searchOpen && "pointer-events-none absolute opacity-0 max-md:hidden",
         )}>
-          <nav aria-label="Marketplace sections" className="flex min-h-11 items-center justify-center gap-0 sm:gap-1">
+          <nav aria-label="Marketplace sections" className="flex min-h-11 min-w-0 items-center justify-start gap-0 sm:gap-1 md:justify-center">
             {items.map((item) => {
               const active = isNavigationItemActive(pathname, item.href);
+              const shortLabel = item.label === "Event Services" ? "Services" : item.label;
               return (
-                <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={marketplaceNavigationClass(active)}>
-                  {item.label}
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-label={item.label}
+                  aria-current={active ? "page" : undefined}
+                  className={marketplaceNavigationClass(active)}
+                >
+                  <span className="sm:hidden">{shortLabel}</span>
+                  <span className="hidden sm:inline">{item.label}</span>
                 </Link>
               );
             })}
             <button
               ref={plannerButton}
               type="button"
-              aria-label={open ? "Plan your event, close planner" : undefined}
+              aria-label={open ? "Plan your event, close planner" : "Plan your event"}
               aria-expanded={open}
               aria-controls="marketplace-event-finder"
               onClick={() => {
@@ -324,7 +337,7 @@ function MarketplaceNavigationContent({
                 setOpen((current) => !current);
               }}
               className={cn(
-                "group inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent bg-primary-strong px-2 text-white shadow-sm sm:px-4 transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transition-none",
+                "group inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent bg-primary-strong px-2.5 text-white shadow-sm sm:px-4 transition-[background-color,color,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transition-none",
                 open
                   ? "ring-2 ring-primary/30"
                   : "hover:bg-primary",
@@ -333,25 +346,13 @@ function MarketplaceNavigationContent({
               {open
                 ? <X aria-hidden="true" className="size-[18px]" />
                 : <Sparkles aria-hidden="true" className="size-[18px] motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:rotate-12 motion-safe:group-hover:scale-110 motion-safe:group-focus-visible:rotate-12 motion-safe:group-focus-visible:scale-110" />}
-              <span className="text-xs font-bold sm:text-sm">Plan your event</span>
+              <span className="text-xs font-bold sm:text-sm">
+                <span className="sm:hidden">Plan</span>
+                <span className="hidden sm:inline">Plan your event</span>
+              </span>
             </button>
           </nav>
         </div>
-          <button
-            ref={providerSearchButton}
-            type="button"
-            aria-label={searchOpen ? "Close provider search" : "Search providers"}
-            title={searchOpen ? "Close provider search" : "Search providers"}
-            aria-expanded={searchOpen}
-            aria-controls="marketplace-provider-search"
-            onClick={() => {
-              setOpen(false);
-              setSearchOpen((current) => !current);
-            }}
-            className="grid size-10 place-items-center rounded-xl bg-white text-feasta-text-secondary shadow-sm hover:bg-primary-tint hover:text-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {searchOpen ? <X aria-hidden="true" className="size-[18px]" /> : <Search aria-hidden="true" className="size-[18px]" />}
-          </button>
         <form
           id="marketplace-provider-search"
           role="search"
@@ -360,8 +361,10 @@ function MarketplaceNavigationContent({
           inert={!searchOpen}
           aria-hidden={!searchOpen}
           className={cn(
-            "absolute right-12 top-1/2 z-10 -translate-y-1/2 overflow-hidden transition-[width,opacity,visibility] duration-200 motion-reduce:transition-none",
-            searchOpen ? "visible w-[calc(100%-3rem)] opacity-100" : "invisible w-0 opacity-0",
+            "z-10 min-w-0 overflow-hidden transition-[width,opacity,visibility] duration-200 motion-reduce:transition-none",
+            searchOpen
+              ? "visible relative w-auto flex-1 opacity-100 md:absolute md:right-12 md:top-1/2 md:w-[calc(100%-3rem)] md:flex-none md:-translate-y-1/2"
+              : "invisible absolute w-0 opacity-0",
           )}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -373,7 +376,7 @@ function MarketplaceNavigationContent({
           {[...providerSearchParams].map(([name, value], index) => (
             <input key={index} type="hidden" name={name} value={value} />
           ))}
-          <div className="flex gap-2 p-0.5">
+          <div className="flex min-w-0 items-center gap-1.5 p-0.5 sm:gap-2">
             <input
               key={keyword}
               ref={providerSearchInput}
@@ -384,13 +387,28 @@ function MarketplaceNavigationContent({
               maxLength={80}
               aria-label="Search by provider or service name"
               placeholder="Provider or service name"
-              className="min-w-0 flex-1 rounded-xl border border-border bg-white px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-10 min-w-0 flex-1 rounded-xl border border-border bg-white px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
-            <button type="submit" className="min-h-10 rounded-xl bg-primary-strong px-4 text-sm font-bold text-white">
+            <button type="submit" className="min-h-10 shrink-0 rounded-xl bg-primary-strong px-3 text-sm font-bold text-white sm:px-4">
               Search
             </button>
           </div>
         </form>
+        <button
+          ref={providerSearchButton}
+          type="button"
+          aria-label={searchOpen ? "Close provider search" : "Search providers"}
+          title={searchOpen ? "Close provider search" : "Search providers"}
+          aria-expanded={searchOpen}
+          aria-controls="marketplace-provider-search"
+          onClick={() => {
+            setOpen(false);
+            setSearchOpen((current) => !current);
+          }}
+          className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-feasta-text-secondary shadow-sm hover:bg-primary-tint hover:text-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {searchOpen ? <X aria-hidden="true" className="size-[18px]" /> : <Search aria-hidden="true" className="size-[18px]" />}
+        </button>
       </div>
       <div
         id="marketplace-event-finder"
@@ -402,7 +420,7 @@ function MarketplaceNavigationContent({
         )}
       >
         <div className="min-h-0 overflow-hidden">
-          <div className="mx-auto max-h-[calc(100dvh-9rem)] max-w-6xl overflow-y-auto overscroll-contain px-1 pb-4 pt-2">
+          <div className="mx-auto max-h-[calc(100dvh-11rem)] w-full max-w-6xl overflow-x-clip overflow-y-auto overscroll-contain px-3 pb-6 pt-2 sm:max-h-[calc(100dvh-9rem)] sm:px-4 sm:pb-4 md:pb-4">
             {savedBestFitHref && <Link href={savedBestFitHref} onClick={close}
               className="mb-3 inline-flex min-h-11 items-center rounded-full border border-border px-4 text-sm font-semibold text-primary-strong">
               Resume Best Fit

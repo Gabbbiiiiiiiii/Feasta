@@ -1,6 +1,6 @@
 "use client";
 
-import {ArrowRight, ListChecks, Store} from "lucide-react";
+import {ArrowRight, ListChecks} from "lucide-react";
 import Link from "next/link";
 
 import {
@@ -52,7 +52,7 @@ export function NextEventListProviderCard() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-tint text-primary-strong">
-            <Store aria-hidden="true" className="size-5" />
+            <ListChecks aria-hidden="true" strokeWidth={2} className="size-5" />
           </span>
 
           <div className="min-w-0">

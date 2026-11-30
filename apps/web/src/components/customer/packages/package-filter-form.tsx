@@ -50,7 +50,7 @@ export function PackageFilterForm({
           action={PUBLIC_PACKAGE_MARKETPLACE_PATH}
           method="get"
           aria-label="Package event type filter"
-          className="grid min-w-0 gap-2 sm:grid-cols-[minmax(14rem,20rem)_auto_auto]"
+          className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]"
         >
           <label
             htmlFor="package-event-filter"

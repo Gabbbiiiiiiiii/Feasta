@@ -195,16 +195,33 @@ export function EventVenueInput({
     setShowMap((current) => !current);
   }
 
-  const field = (
-    <div className="relative min-w-0">
-      <label htmlFor={inputId} className="mb-2 block text-xs font-bold text-feasta-text-secondary">
-        {label}
-      </label>
+  const mapToggle = enableMap ? (
+    <button
+      type="button"
+      onClick={toggleMap}
+      aria-expanded={showMap}
+      className={compactMapAction
+        ? "inline-flex min-h-6 shrink-0 items-center gap-1 rounded-lg px-1 text-xs font-bold text-primary-strong hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        : "mt-1.5 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-1 text-xs font-bold text-primary-strong hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"}
+    >
+      <MapPin aria-hidden="true" className="size-3.5" />
+      {showMap ? "Close map" : selectedVenue ? "Adjust on map" : "Choose on map"}
+    </button>
+  ) : null;
 
-      <div className="relative">
+  const field = (
+    <div className="relative w-full min-w-0 max-w-full">
+      <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
+        <label htmlFor={inputId} className="min-w-0 text-xs font-bold text-feasta-text-secondary">
+          {label}
+        </label>
+        {compactMapAction ? mapToggle : null}
+      </div>
+
+      <div className="relative min-w-0">
         <MapPin
           aria-hidden="true"
-          className="pointer-events-none absolute left-3.5 top-1/2 size-[18px] -translate-y-1/2 text-feasta-text-tertiary"
+          className="pointer-events-none absolute left-3 top-1/2 size-[18px] -translate-y-1/2 text-feasta-text-tertiary sm:left-3.5"
         />
         <input
           id={inputId}
@@ -221,9 +238,9 @@ export function EventVenueInput({
           autoComplete="off"
           placeholder={placeholder}
           className={[
-            "h-12 w-full rounded-xl",
+            "h-12 w-full min-w-0 max-w-full rounded-xl",
             "border border-feasta-border-soft bg-feasta-canvas",
-            "pl-11 pr-11 text-sm font-semibold text-foreground",
+            "pl-10 pr-10 text-sm font-semibold text-foreground sm:pl-11 sm:pr-11",
             "outline-none placeholder:text-feasta-text-tertiary",
             "transition-[border-color,box-shadow,background-color]",
             "focus:border-primary/60 focus:bg-white focus:ring-4 focus:ring-primary/10",
@@ -233,14 +250,14 @@ export function EventVenueInput({
         {status !== "idle" ? (
           <LoaderCircle
             aria-hidden="true"
-            className="absolute right-3.5 top-1/2 size-[18px] -translate-y-1/2 animate-spin text-primary motion-reduce:animate-none"
+            className="absolute right-3 top-1/2 size-[18px] -translate-y-1/2 animate-spin text-primary motion-reduce:animate-none sm:right-3.5"
           />
         ) : query ? (
           <button
             type="button"
             onClick={() => updateQuery("")}
             aria-label="Clear event venue"
-            className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-feasta-text-tertiary transition-colors hover:bg-secondary hover:text-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-feasta-text-tertiary transition-colors hover:bg-secondary hover:text-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:right-2"
           >
             <X aria-hidden="true" className="size-4" />
           </button>
@@ -264,14 +281,14 @@ export function EventVenueInput({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => selectSuggestion(suggestion)}
                 className={[
-                  "grid min-h-12 w-full gap-0.5 rounded-xl px-3 py-2 text-left",
+                  "grid min-h-12 w-full min-w-0 gap-0.5 rounded-xl px-3 py-2 text-left",
                   "transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset",
                   index === activeIndex ? "bg-secondary" : "hover:bg-feasta-surface-soft",
                 ].join(" ")}
               >
-                <span className="text-sm font-bold text-foreground">{suggestion.mainText}</span>
+                <span className="break-words text-sm font-bold text-foreground">{suggestion.mainText}</span>
                 {suggestion.secondaryText ? (
-                  <span className="text-xs leading-5 text-feasta-text-secondary">{suggestion.secondaryText}</span>
+                  <span className="break-words text-xs leading-5 text-feasta-text-secondary">{suggestion.secondaryText}</span>
                 ) : null}
               </button>
             </li>
@@ -280,7 +297,7 @@ export function EventVenueInput({
       ) : null}
 
       {selectedVenue ? (
-        <p className="mt-1.5 text-xs leading-5 text-feasta-text-secondary">
+        <p className="mt-1.5 break-words text-xs leading-5 text-feasta-text-secondary">
           Event venue selected: <span className="font-bold text-foreground">{selectedVenue.label}</span>
         </p>
       ) : null}
@@ -305,19 +322,7 @@ export function EventVenueInput({
         </>
       ) : null}
 
-      {enableMap ? (
-        <button
-          type="button"
-          onClick={toggleMap}
-          aria-expanded={showMap}
-          className={compactMapAction
-            ? "absolute right-0 top-0 inline-flex min-h-6 items-center gap-1 rounded-lg px-1 text-xs font-bold text-primary-strong hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            : "mt-1.5 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-1 text-xs font-bold text-primary-strong hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"}
-        >
-          <MapPin aria-hidden="true" className="size-3.5" />
-          {showMap ? "Close map" : selectedVenue ? "Adjust on map" : "Choose on map"}
-        </button>
-      ) : null}
+      {!compactMapAction ? mapToggle : null}
     </div>
   );
 

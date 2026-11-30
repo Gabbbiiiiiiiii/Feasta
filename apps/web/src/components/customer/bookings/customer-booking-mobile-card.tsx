@@ -29,21 +29,23 @@ function CustomerBookingMobileCard({
   loading = false,
 }: CustomerBookingMobileCardProps) {
   return (
-    <article className="grid min-w-0 gap-3 rounded-card border border-border bg-card p-4 shadow-none">
-      <div className="flex min-w-0 items-start justify-between gap-3">
+    <article className="grid min-w-0 gap-3 overflow-hidden rounded-card border border-border bg-card p-3.5 shadow-none sm:p-4">
+      <div className="flex min-w-0 items-start justify-between gap-2.5">
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-primary-strong">
+          <p className="break-words text-sm font-bold text-primary-strong">
             {boundedText(booking.bookingCode, "Booking", 80)}
           </p>
-          <h2 className="mt-0.5 truncate text-lg font-black tracking-tight">
+          <h2 className="mt-0.5 break-words text-base font-black tracking-tight sm:text-lg">
             {boundedText(booking.eventType, "Unspecified event", 100)}
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {formatCount(booking.providerRequestCount)} provider {booking.providerRequestCount === 1 ? "request" : "requests"}
           </p>
         </div>
-        <BookingLifecycleStatus status={booking.status} evidence={booking.lifecycle} label={bookingStatusLabel(booking.status)}
-        />
+        <div className="shrink-0">
+          <BookingLifecycleStatus status={booking.status} evidence={booking.lifecycle} label={bookingStatusLabel(booking.status)}
+          />
+        </div>
       </div>
 
       <dl className="grid gap-2.5 rounded-xl bg-muted/35 p-3 text-sm">
@@ -69,9 +71,9 @@ function CustomerBookingMobileCard({
       </dl>
 
       <div className="border-t border-border pt-3">
-        <div className="flex min-w-0 items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <p className="text-xs font-semibold text-muted-foreground">Estimated event total</p>
-          <p className="shrink-0 truncate font-black">{formatCurrency(booking.estimatedEventTotal)}</p>
+          <p className="min-w-0 break-words [overflow-wrap:anywhere] font-black tabular-nums">{formatCurrency(booking.estimatedEventTotal)}</p>
         </div>
       </div>
 

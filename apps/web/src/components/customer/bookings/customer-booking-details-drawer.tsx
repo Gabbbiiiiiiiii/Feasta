@@ -249,14 +249,14 @@ function BookingDetailsContent({
       </section>
 
       <section
-        className="grid gap-3 rounded-xl border border-border bg-muted/25 p-4"
+        className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/25 p-3.5 sm:p-4"
         aria-labelledby="customer-booking-totals-heading"
       >
-        <div className="flex min-w-0 items-end justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
           <h2 id="customer-booking-totals-heading" className="text-sm font-bold">
             Estimated event total
           </h2>
-          <p className="break-words text-right text-xl font-black tabular-nums">
+          <p className="min-w-0 break-words [overflow-wrap:anywhere] text-xl font-black tabular-nums sm:text-right">
             {formatCurrency(booking.estimatedEventTotal)}
           </p>
         </div>
@@ -266,10 +266,10 @@ function BookingDetailsContent({
         </p>
       </section>
 
-      <section className="grid gap-3" aria-labelledby="customer-provider-requests-heading">
-        <div className="flex min-w-0 items-end justify-between gap-3">
-          <div>
-          <h2 id="customer-provider-requests-heading" className="text-lg font-black">
+      <section className="grid min-w-0 gap-3" aria-labelledby="customer-provider-requests-heading">
+        <div className="flex min-w-0 flex-wrap items-end justify-between gap-2 sm:gap-3">
+          <div className="min-w-0">
+          <h2 id="customer-provider-requests-heading" className="break-words text-base font-black sm:text-lg">
             {providerRequests.length === 1 ? "Booked service" : "Booked services"}
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
@@ -330,8 +330,8 @@ function DetailItem({
       <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-tint text-primary [&_svg]:size-4">{icon}</span>
       <div className="min-w-0">
         <dt className="text-[0.6875rem] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
-        <dd className="mt-0.5 break-words text-sm font-semibold">{value}</dd>
-        {secondary ? <dd className="mt-0.5 break-words text-xs leading-5 text-muted-foreground">{secondary}</dd> : null}
+        <dd className="mt-0.5 break-words [overflow-wrap:anywhere] text-sm font-semibold">{value}</dd>
+        {secondary ? <dd className="mt-0.5 break-words [overflow-wrap:anywhere] text-xs leading-5 text-muted-foreground">{secondary}</dd> : null}
       </div>
     </div>
   );

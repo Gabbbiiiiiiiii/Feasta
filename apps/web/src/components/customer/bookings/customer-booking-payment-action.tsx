@@ -65,9 +65,9 @@ export function CustomerBookingPaymentAction({
             : "Choose a deposit or pay the entire service price now."}
         </p>
       ) : null}
-      {request.checkoutOptions.map((option) => <section key={option.choice} aria-label={option.choice === "minimum" ? (arrangedAccepted ? "Pay arranged first payment" : "Pay deposit") : option.choice === "full" ? "Pay in full" : "Pay remaining balance"} className="grid gap-3 rounded-xl border border-border bg-muted/25 p-4">
-        <h4 className="text-sm font-bold">{option.choice === "minimum" ? (arrangedAccepted ? "Pay arranged first payment" : "Pay deposit") : option.choice === "full" ? "Pay in full" : "Pay remaining balance"}</h4>
-        <p className="text-lg font-bold">{formatCurrency(option.amount)}{option.choice === "minimum" ? " now" : ""}</p>
+      {request.checkoutOptions.map((option) => <section key={option.choice} aria-label={option.choice === "minimum" ? (arrangedAccepted ? "Pay arranged first payment" : "Pay deposit") : option.choice === "full" ? "Pay in full" : "Pay remaining balance"} className="grid min-w-0 gap-3 overflow-hidden rounded-xl border border-border bg-muted/25 p-3.5 sm:p-4">
+        <h4 className="break-words text-sm font-bold">{option.choice === "minimum" ? (arrangedAccepted ? "Pay arranged first payment" : "Pay deposit") : option.choice === "full" ? "Pay in full" : "Pay remaining balance"}</h4>
+        <p className="min-w-0 break-words [overflow-wrap:anywhere] text-lg font-bold tabular-nums">{formatCurrency(option.amount)}{option.choice === "minimum" ? " now" : ""}</p>
         {option.choice === "minimum" ? <div className="grid gap-1 text-xs text-muted-foreground">
           <p>{arrangedAccepted
             ? "Agreed first payment under your arranged payment terms."
