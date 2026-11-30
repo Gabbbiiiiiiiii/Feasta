@@ -7,6 +7,7 @@ import '../../core/services/device_permission_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_spacing.dart';
+import '../authentication/application/customer_auth_controller.dart';
 import '../authentication/application/customer_auth_scope.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
 import '../authentication/domain/auth_account_state.dart';
@@ -18,12 +19,16 @@ import 'customer_home_screen.dart';
 import 'customer_messages_screen.dart';
 import 'customer_plan_screen.dart';
 import 'event_list/event_list_count_badge.dart';
+import 'phone_verification_screen.dart';
 
 enum _MainDestination { home, messages, bookings, account }
 
 class CustomerMainScreen extends StatefulWidget {
-  const CustomerMainScreen({this.initialIndex = 0, super.key})
-    : assert(initialIndex >= 0 && initialIndex <= 4);
+  const CustomerMainScreen({
+    this.initialIndex = 0,
+    this.onPromptPhoneVerification,
+    super.key,
+  }) : assert(initialIndex >= 0 && initialIndex <= 4);
 
   /// Legacy-compatible initial index.
   ///
@@ -37,6 +42,8 @@ class CustomerMainScreen extends StatefulWidget {
   /// but keeping this compatibility prevents existing booking/auth flows
   /// from silently opening the wrong tab.
   final int initialIndex;
+
+  final Future<bool> Function(BuildContext context)? onPromptPhoneVerification;
 
   @override
   State<CustomerMainScreen> createState() => _CustomerMainScreenState();
@@ -58,6 +65,9 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
 
   bool _isPlanOpen = false;
   bool _showPlanLayer = false;
+  bool _startupChecksCompleted = false;
+  bool _phonePromptActive = false;
+  CustomerAuthenticationController? _authController;
 
   @override
   void initState() {
@@ -74,16 +84,71 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
       final controller = CustomerAuthenticationScope.maybeOf(context);
       final shouldOfferLogin = controller?.takeOpeningLoginOffer() ?? false;
       await DevicePermissionService.requestCorePermissionsIfNeeded(context);
-      if (!mounted ||
-          !shouldOfferLogin ||
-          controller == null ||
-          controller.currentIdentity != null ||
-          controller.modalSignInActive ||
-          ModalRoute.of(context)?.isCurrent != true) {
+      if (!mounted) {
         return;
       }
-      await showCustomerLoginModal(context);
+      _startupChecksCompleted = true;
+
+      if (shouldOfferLogin &&
+          controller != null &&
+          controller.currentIdentity == null &&
+          !controller.modalSignInActive &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        await showCustomerLoginModal(context);
+        return;
+      }
+
+      await _maybeShowPhoneVerificationModal();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    final controller = CustomerAuthenticationScope.maybeOf(context);
+    if (!identical(_authController, controller)) {
+      _authController?.removeListener(_handleAuthStateChanged);
+      _authController = controller;
+      _authController?.addListener(_handleAuthStateChanged);
+    }
+  }
+
+  void _handleAuthStateChanged() {
+    if (!mounted || !_startupChecksCompleted || _phonePromptActive) {
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _maybeShowPhoneVerificationModal();
+      }
+    });
+  }
+
+  Future<void> _maybeShowPhoneVerificationModal() async {
+    if (!mounted || _phonePromptActive) {
+      return;
+    }
+
+    final controller =
+        _authController ?? CustomerAuthenticationScope.maybeOf(context);
+    if (controller == null || ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+
+    if (!controller.takePhoneVerificationPrompt()) {
+      return;
+    }
+
+    _phonePromptActive = true;
+    try {
+      final prompt =
+          widget.onPromptPhoneVerification ?? showCustomerPhoneVerificationModal;
+      await prompt(context);
+    } finally {
+      _phonePromptActive = false;
+    }
   }
 
   @override
@@ -99,6 +164,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
 
   @override
   void dispose() {
+    _authController?.removeListener(_handleAuthStateChanged);
     _planFocusNode.dispose();
     super.dispose();
   }

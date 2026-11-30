@@ -1,4 +1,4 @@
-import {render, screen, waitFor, within} from "@testing-library/react";
+import {fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {beforeEach, expect, it, vi} from "vitest";
 import {ImageGallery} from "@/components/customer/discovery/image-gallery";
@@ -121,7 +121,10 @@ it.each([
   render(<ProviderProfile detail={{provider, packages: [], menuImages: [image]}} />);
   expect(screen.getByText("No public packages currently listed.")).toBeVisible();
   if (hasMenu) {
+    fireEvent.click(screen.getByRole("tab", {name: /Menu/}));
     expect(screen.getByRole("button", {name: "View Chicken menu"})).toBeVisible();
+  } else {
+    expect(screen.queryByRole("tab", {name: /Menu/})).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", {name: "Menu & catalog"})).not.toBeInTheDocument();
   }
-  else expect(screen.queryByRole("heading", {name: "Menu & catalog"})).not.toBeInTheDocument();
 });

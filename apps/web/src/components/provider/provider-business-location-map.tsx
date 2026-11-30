@@ -26,6 +26,23 @@ const ORMOC_CENTER: Coordinates = {
   longitude: 124.6075,
 };
 
+const TARGET_ACCURACY_METERS = 20;
+const REFINEMENT_WINDOW_MS = 5_000;
+const GEOLOCATION_TIMEOUT_MS = 15_000;
+
+function normalizeAccuracyMeters(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+}
+
+function zoomForAccuracy(accuracyMeters: number | null): number {
+  if (accuracyMeters === null || accuracyMeters <= 50) return 18;
+  if (accuracyMeters <= 200) return 17;
+  if (accuracyMeters <= 800) return 15;
+  return 14;
+}
+
 let mapsConfigured = false;
 
 export function ProviderBusinessLocationMap({
@@ -57,23 +74,48 @@ export function ProviderBusinessLocationMap({
   const mapRef = useRef<google.maps.Map | null>(null);
   const currentLocationMarkerRef =
     useRef<google.maps.Marker | null>(null);
+  const accuracyCircleRef =
+    useRef<google.maps.Circle | null>(null);
   const businessLocationMarkerRef =
     useRef<google.maps.Marker | null>(null);
+  const markerDragListenerRef =
+    useRef<google.maps.MapsEventListener | null>(null);
   const mapClickListenerRef =
     useRef<google.maps.MapsEventListener | null>(null);
   const reverseRequestId = useRef(0);
   const reverseTimerRef =
     useRef<number | null>(null);
+  const geoWatchIdRef = useRef<number | null>(null);
+  const geoRefineTimerRef = useRef<number | null>(null);
+  const geoHardTimeoutRef = useRef<number | null>(null);
+  const geoSessionRef = useRef(0);
 
   const [mapStatus, setMapStatus] =
     useState<"loading" | "ready" | "error">("loading");
   const [resolveStatus, setResolveStatus] =
     useState<"idle" | "resolving">("idle");
   const [locating, setLocating] = useState(false);
+  const [locatingPhase, setLocatingPhase] =
+    useState<"idle" | "searching" | "refining">("idle");
   const [expanded, setExpanded] = useState(false);
   const [resolvedLocation, setResolvedLocation] =
     useState<ResolvedLocation | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  function stopGeolocationWatch() {
+    if (geoWatchIdRef.current !== null && typeof navigator !== "undefined") {
+      navigator.geolocation?.clearWatch?.(geoWatchIdRef.current);
+      geoWatchIdRef.current = null;
+    }
+    if (geoRefineTimerRef.current !== null) {
+      window.clearTimeout(geoRefineTimerRef.current);
+      geoRefineTimerRef.current = null;
+    }
+    if (geoHardTimeoutRef.current !== null) {
+      window.clearTimeout(geoHardTimeoutRef.current);
+      geoHardTimeoutRef.current = null;
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -108,7 +150,11 @@ export function ProviderBusinessLocationMap({
           mapsConfigured = true;
         }
 
-        const {Map} = await importLibrary("maps");
+        const mapsLibrary = await importLibrary("maps");
+        const {Map} = mapsLibrary;
+        const CircleCtor =
+          (mapsLibrary as unknown as {Circle?: typeof google.maps.Circle}).Circle ??
+          (typeof google !== "undefined" ? google.maps?.Circle : undefined);
         const {Marker} = await importLibrary("marker");
 
         if (cancelled || !mapElementRef.current) {
@@ -147,8 +193,26 @@ export function ProviderBusinessLocationMap({
 
         const createCurrentLocationMarker = (
           position: google.maps.LatLngLiteral,
+          accuracyMeters: number | null = null,
         ) => {
           currentLocationMarkerRef.current?.setMap(null);
+          accuracyCircleRef.current?.setMap(null);
+          accuracyCircleRef.current = null;
+
+          if (typeof CircleCtor === "function" && accuracyMeters !== null) {
+            accuracyCircleRef.current = new CircleCtor({
+              map,
+              center: position,
+              radius: accuracyMeters,
+              fillColor: "#4285F4",
+              fillOpacity: 0.14,
+              strokeColor: "#4285F4",
+              strokeOpacity: 0.35,
+              strokeWeight: 1,
+              clickable: false,
+              zIndex: 1,
+            });
+          }
 
           currentLocationMarkerRef.current = new Marker({
             map,
@@ -233,12 +297,31 @@ export function ProviderBusinessLocationMap({
               position,
             );
           } else {
-            businessLocationMarkerRef.current = new Marker({
+            const marker = new Marker({
               map,
               position,
               title: markerTitle,
+              draggable: !disabled,
               zIndex: 3,
             });
+            businessLocationMarkerRef.current = marker;
+            if (typeof marker.addListener === "function") {
+              markerDragListenerRef.current?.remove();
+              markerDragListenerRef.current = marker.addListener(
+                "dragend",
+                (dragEvent: google.maps.MapMouseEvent) => {
+                  if (disabled || !dragEvent.latLng) return;
+                  geoSessionRef.current += 1;
+                  stopGeolocationWatch();
+                  setLocating(false);
+                  setLocatingPhase("idle");
+                  resolveBusinessLocation({
+                    lat: dragEvent.latLng.lat(),
+                    lng: dragEvent.latLng.lng(),
+                  });
+                },
+              );
+            }
           }
 
           resolveBusinessLocation(position);
@@ -248,6 +331,7 @@ export function ProviderBusinessLocationMap({
           map as google.maps.Map & {
             createFeastaCurrentLocationMarker?: (
               position: google.maps.LatLngLiteral,
+              accuracyMeters?: number | null,
             ) => void;
             setFeastaBusinessLocation?: (
               position: google.maps.LatLngLiteral,
@@ -283,6 +367,11 @@ export function ProviderBusinessLocationMap({
               return;
             }
 
+            geoSessionRef.current += 1;
+            stopGeolocationWatch();
+            setLocating(false);
+            setLocatingPhase("idle");
+
             setBusinessLocation({
               lat: event.latLng.lat(),
               lng: event.latLng.lng(),
@@ -305,6 +394,8 @@ export function ProviderBusinessLocationMap({
 
     return () => {
       cancelled = true;
+      geoSessionRef.current += 1;
+      stopGeolocationWatch();
       reverseRequestId.current += 1;
 
       if (reverseTimerRef.current !== null) {
@@ -316,6 +407,12 @@ export function ProviderBusinessLocationMap({
       mapClickListenerRef.current?.remove();
       mapClickListenerRef.current = null;
 
+      markerDragListenerRef.current?.remove();
+      markerDragListenerRef.current = null;
+
+      accuracyCircleRef.current?.setMap(null);
+      accuracyCircleRef.current = null;
+
       currentLocationMarkerRef.current?.setMap(null);
       currentLocationMarkerRef.current = null;
 
@@ -325,6 +422,78 @@ export function ProviderBusinessLocationMap({
       mapRef.current = null;
     };
   }, [compact, disabled, initialCoordinates, markerTitle, unavailableMessage]);
+
+  function applyDetectedPosition(position: GeolocationPosition) {
+    const map = mapRef.current;
+
+    if (!map) {
+      setError(
+        "The map is not ready yet. Wait a moment and try again.",
+      );
+      return;
+    }
+
+    const currentPosition = {
+      lat: position.coords.latitude,
+      lng: position.coords.longitude,
+    };
+    const accuracyMeters = normalizeAccuracyMeters(position.coords.accuracy);
+
+    map.setCenter(currentPosition);
+    map.setZoom(zoomForAccuracy(accuracyMeters));
+
+    (
+      map as google.maps.Map & {
+        createFeastaCurrentLocationMarker?: (
+          position: google.maps.LatLngLiteral,
+          accuracyMeters?: number | null,
+        ) => void;
+        setFeastaBusinessLocation?: (
+          position: google.maps.LatLngLiteral,
+        ) => void;
+      }
+    ).createFeastaCurrentLocationMarker?.(
+      currentPosition,
+      accuracyMeters,
+    );
+
+    (
+      map as google.maps.Map & {
+        setFeastaBusinessLocation?: (
+          position: google.maps.LatLngLiteral,
+        ) => void;
+      }
+    ).setFeastaBusinessLocation?.(
+      currentPosition,
+    );
+  }
+
+  function handleGeolocationFailure(geolocationError: {code?: number}) {
+    if (geolocationError.code === 1) {
+      setError(
+        "Location permission was denied. You can still move the map manually.",
+      );
+      return;
+    }
+
+    if (geolocationError.code === 2) {
+      setError(
+        "Your current location could not be determined. Move the map manually or try again.",
+      );
+      return;
+    }
+
+    if (geolocationError.code === 3) {
+      setError(
+        "Finding your current location took too long. Try again or move the map manually.",
+      );
+      return;
+    }
+
+    setError(
+      "FEASTA could not access your current location. Move the map manually instead.",
+    );
+  }
 
   function locateCurrentPosition() {
     if (disabled || locating) {
@@ -338,88 +507,110 @@ export function ProviderBusinessLocationMap({
       return;
     }
 
+    stopGeolocationWatch();
+    const session = ++geoSessionRef.current;
+
     setLocating(true);
+    setLocatingPhase("searching");
     setError(null);
     setResolvedLocation(null);
 
+    const options: PositionOptions = {
+      enableHighAccuracy: true,
+      timeout: GEOLOCATION_TIMEOUT_MS,
+      maximumAge: 0,
+    };
+
+    if (
+      typeof navigator.geolocation.watchPosition === "function" &&
+      typeof navigator.geolocation.clearWatch === "function"
+    ) {
+      let bestPosition: GeolocationPosition | null = null;
+      let bestAccuracy: number | null = null;
+
+      const finalize = (chosen: GeolocationPosition) => {
+        if (session !== geoSessionRef.current) return;
+        stopGeolocationWatch();
+        setLocating(false);
+        setLocatingPhase("idle");
+        applyDetectedPosition(chosen);
+      };
+
+      geoHardTimeoutRef.current = window.setTimeout(() => {
+        if (session !== geoSessionRef.current) return;
+        if (bestPosition) {
+          finalize(bestPosition);
+        } else {
+          stopGeolocationWatch();
+          setLocating(false);
+          setLocatingPhase("idle");
+          handleGeolocationFailure({code: 3});
+        }
+      }, GEOLOCATION_TIMEOUT_MS);
+
+      geoWatchIdRef.current = navigator.geolocation.watchPosition(
+        (position) => {
+          if (session !== geoSessionRef.current) return;
+          const accuracy = normalizeAccuracyMeters(position.coords.accuracy);
+          const isBetter =
+            bestPosition === null ||
+            (accuracy !== null &&
+              (bestAccuracy === null || accuracy < bestAccuracy));
+
+          if (isBetter) {
+            bestPosition = position;
+            bestAccuracy = accuracy;
+          }
+
+          if (accuracy !== null && accuracy <= TARGET_ACCURACY_METERS) {
+            finalize(position);
+            return;
+          }
+
+          if (isBetter) {
+            applyDetectedPosition(position);
+          }
+
+          setLocatingPhase("refining");
+          if (geoRefineTimerRef.current === null) {
+            geoRefineTimerRef.current = window.setTimeout(() => {
+              if (session !== geoSessionRef.current) return;
+              if (bestPosition) {
+                finalize(bestPosition);
+              }
+            }, REFINEMENT_WINDOW_MS);
+          }
+        },
+        (geolocationError) => {
+          if (session !== geoSessionRef.current) return;
+          if (bestPosition) {
+            finalize(bestPosition);
+            return;
+          }
+          stopGeolocationWatch();
+          setLocating(false);
+          setLocatingPhase("idle");
+          handleGeolocationFailure(geolocationError);
+        },
+        options,
+      );
+      return;
+    }
+
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const map = mapRef.current;
-
-        if (!map) {
-          setLocating(false);
-          setError(
-            "The map is not ready yet. Wait a moment and try again.",
-          );
-          return;
-        }
-
-        const currentPosition = {
-          lat: position.coords.latitude,
-          lng: position.coords.longitude,
-        };
-
-        map.setCenter(currentPosition);
-        map.setZoom(17);
-
-        (
-          map as google.maps.Map & {
-            createFeastaCurrentLocationMarker?: (
-              position: google.maps.LatLngLiteral,
-            ) => void;
-            setFeastaBusinessLocation?: (
-              position: google.maps.LatLngLiteral,
-            ) => void;
-          }
-        ).createFeastaCurrentLocationMarker?.(
-          currentPosition,
-        );
-
-        (
-          map as google.maps.Map & {
-            setFeastaBusinessLocation?: (
-              position: google.maps.LatLngLiteral,
-            ) => void;
-          }
-        ).setFeastaBusinessLocation?.(
-          currentPosition,
-        );
-
+        if (session !== geoSessionRef.current) return;
         setLocating(false);
+        setLocatingPhase("idle");
+        applyDetectedPosition(position);
       },
       (geolocationError) => {
+        if (session !== geoSessionRef.current) return;
         setLocating(false);
-
-        if (geolocationError.code === 1) {
-          setError(
-            "Location permission was denied. You can still move the map manually.",
-          );
-          return;
-        }
-
-        if (geolocationError.code === 2) {
-          setError(
-            "Your current location could not be determined. Move the map manually or try again.",
-          );
-          return;
-        }
-
-        if (geolocationError.code === 3) {
-          setError(
-            "Finding your current location took too long. Try again or move the map manually.",
-          );
-          return;
-        }
-
-        setError(
-          "FEASTA could not access your current location. Move the map manually instead.",
-        );
+        setLocatingPhase("idle");
+        handleGeolocationFailure(geolocationError);
       },
-      {
-        enableHighAccuracy: true,
-        timeout: 12_000,
-        maximumAge: 30_000,
-      },
+      options,
     );
   }
 
@@ -446,7 +637,11 @@ export function ProviderBusinessLocationMap({
             onClick={locateCurrentPosition}
             className="shrink-0"
           >
-            {locating ? "Locating..." : locateLabel}
+            {locating
+              ? locatingPhase === "refining"
+                ? "Refining location..."
+                : "Locating..."
+              : locateLabel}
           </Button>
         </div>
       )}
@@ -489,7 +684,11 @@ export function ProviderBusinessLocationMap({
               className="h-8 min-h-8 rounded-full px-3 text-xs shadow"
             >
               <LocateFixed aria-hidden="true" className="size-3.5" />
-              {locating ? "Locating..." : locateLabel}
+              {locating
+                ? locatingPhase === "refining"
+                  ? "Refining..."
+                  : "Locating..."
+                : locateLabel}
             </Button>
           </div>
         ) : null}

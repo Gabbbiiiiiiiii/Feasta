@@ -140,6 +140,51 @@ class _PackageDetailsScreenState extends State<PackageDetailsScreen> {
     }
   }
 
+  Future<void> _openSpecialRequest() async {
+    if (_checkingPackage || _checkingPhoneForBooking) return;
+    if (isGuestUser) {
+      final loggedIn = await requireLogin(
+        context,
+        message:
+            'Please log in or create an account to submit a special request.',
+      );
+      if (!loggedIn || !mounted) return;
+    }
+
+    setState(() => _checkingPhoneForBooking = true);
+
+    bool verifiedForBooking = false;
+    try {
+      final verify =
+          widget.bookingEligibilityCheck ?? requireVerifiedPhoneForBooking;
+      verifiedForBooking = await verify(context);
+    } catch (_) {
+      if (mounted) {
+        FeastaSnackbars.show(
+          context,
+          message: 'Could not verify your booking eligibility. Please retry.',
+          tone: FeastaSnackbarTone.error,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _checkingPhoneForBooking = false);
+      }
+    }
+
+    if (!mounted ||
+        !verifiedForBooking ||
+        !(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return;
+    }
+
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => SpecialRequestForm(package: eventPackage),
+      ),
+    );
+  }
+
   Future<void> _customizeEvent() async {
     if (_checkingPackage || _checkingPhoneForBooking) return;
     if (isGuestUser) {
@@ -431,18 +476,15 @@ class _PackageDetailsScreenState extends State<PackageDetailsScreen> {
       bottomNavigationBar: _PackageBottomAction(
         price: eventPackage.price,
         unitLabel: eventPackage.priceUnitLabel,
-        onPressed: _checkingPackage ? null : _customizeEvent,
+        onPressed: _checkingPackage || _checkingPhoneForBooking
+            ? null
+            : _customizeEvent,
         onSpecialRequest:
             {'catering', 'both'}.contains(provider.providerServiceType) &&
                 specialRequestDropOffPrice(eventPackage) != null
-            ? () async {
-                if (!await requireLogin(context) || !context.mounted) return;
-                await Navigator.of(context).push<void>(
-                  MaterialPageRoute(
-                    builder: (_) => SpecialRequestForm(package: eventPackage),
-                  ),
-                );
-              }
+            ? (_checkingPackage || _checkingPhoneForBooking
+                  ? null
+                  : _openSpecialRequest)
             : null,
       ),
     );

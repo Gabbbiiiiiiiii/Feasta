@@ -1,29 +1,71 @@
 "use client";
 
-import type {ReactNode} from "react";
+import {usePathname} from "next/navigation";
+import {useState, useSyncExternalStore, type ReactNode} from "react";
 
+import {CustomerPhoneVerificationModal} from "@/components/customer/auth/customer-phone-verification-modal";
 import {CustomerMarketplaceHeader} from "@/components/customer/layout/customer-marketplace-header";
 import type {ServiceCategoryOption} from "@/lib/service-categories/service-category-types";
 import type {ActiveOccasionOption} from "@/lib/customer/planning/active-occasion-options-service";
 import {MobileNavigation} from "@/components/layout/mobile-navigation";
+import {
+  dismissCustomerPhonePrompt,
+  isCustomerPhonePromptDismissed,
+  subscribeCustomerPhonePrompt,
+} from "@/lib/auth/customer-phone-prompt";
 
 export function CustomerMarketplaceShell({
+  accountUid = "",
   accountLabel,
   accountFirstName = "",
   accountLastName = "",
   accountEmail = "",
+  isPhoneVerified = true,
+  initialPhoneNumber = "",
   serviceCategoryOptions = [],
   occasionOptions = [],
   children,
 }: {
+  accountUid?: string;
   accountLabel: string;
   accountFirstName?: string;
   accountLastName?: string;
   accountEmail?: string;
+  isPhoneVerified?: boolean;
+  initialPhoneNumber?: string;
   serviceCategoryOptions?: readonly ServiceCategoryOption[];
   occasionOptions?: readonly ActiveOccasionOption[];
   children: ReactNode;
 }) {
+  const pathname = usePathname();
+  const promptKey = (accountUid || accountLabel).trim();
+  const onVerifyPhoneRoute =
+    pathname === "/customer/verify-phone" ||
+    pathname.startsWith("/customer/verify-phone/");
+  const [verifiedAccountKey, setVerifiedAccountKey] = useState<string | null>(
+    null,
+  );
+
+  // Return true on the server so SSR and initial hydration never render the
+  // dialog before browser sessionStorage is available.
+  const promptDismissed = useSyncExternalStore(
+    subscribeCustomerPhonePrompt,
+    () => isCustomerPhonePromptDismissed(promptKey),
+    () => true,
+  );
+
+  const needsPhoneVerification =
+    !isPhoneVerified &&
+    !onVerifyPhoneRoute &&
+    verifiedAccountKey !== promptKey;
+
+  const phonePromptOpen = needsPhoneVerification && !promptDismissed;
+
+  const safeReturnTo =
+    pathname && pathname.startsWith("/customer")
+      ? pathname
+      : "/customer/providers";
+
   return (
     <div
       data-customer-marketplace-shell
@@ -73,6 +115,21 @@ export function CustomerMarketplaceShell({
       </main>
 
       <MobileNavigation role="customer" />
+
+      {needsPhoneVerification ? (
+        <CustomerPhoneVerificationModal
+          key={promptKey}
+          open={phonePromptOpen}
+          initialPhoneNumber={initialPhoneNumber}
+          returnTo={safeReturnTo}
+          onDismiss={() => {
+            dismissCustomerPhonePrompt(promptKey);
+          }}
+          onVerified={() => {
+            setVerifiedAccountKey(promptKey);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

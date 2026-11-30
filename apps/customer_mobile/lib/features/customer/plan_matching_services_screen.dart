@@ -1,3 +1,4 @@
+import 'event_list/event_list_add_feedback.dart';
 import 'event_list/save_package_to_event_list.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
@@ -659,7 +660,10 @@ class _PlanMatchingServicesScreenState
       MaterialPageRoute(
         builder: (reviewContext) => Scaffold(
           backgroundColor: AppColors.background,
-          appBar: AppBar(title: const Text('Review selected services')),
+          appBar: AppBar(
+            title: const Text('Review selected services'),
+            actions: const [EventListAppBarAction()],
+          ),
           body: SafeArea(
             child: ListView(
               padding: const EdgeInsets.all(16),

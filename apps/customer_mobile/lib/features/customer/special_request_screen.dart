@@ -5,18 +5,23 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/helpers/verification_guard.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/widgets/widgets.dart';
 import '../../shared/models/booking_refund_policy.dart';
+import '../../shared/models/catering_schedule.dart';
 import '../../shared/models/customer_payment_request.dart';
 import '../../shared/models/feasta_models.dart';
 import '../../shared/models/provider_calendar_month.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
 import 'booking_details_screen.dart';
 import 'booking_refund_policy_terms.dart';
+import 'event_list/event_list_scope.dart';
+import 'event_list/shared_event_details.dart';
+import 'event_list/shared_event_details_card.dart';
 import 'widgets/provider_calendar.dart';
 
 FirebaseFunctions get _functions =>
@@ -90,6 +95,144 @@ class _SpecialRequestFormState extends State<SpecialRequestForm> {
   TimeOfDay? _start;
   bool _busy = false;
   String? _error;
+  bool _sharedDetailsDismissed = false;
+  String? _sharedDetailsBusySignature;
+  String? _sharedDetailsNotice;
+  int _sharedDetailsOp = 0;
+
+  TimeOfDay? _parseClock(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final parts = raw.trim().split(':');
+    if (parts.length < 2) return null;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null ||
+        minute == null ||
+        hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59) {
+      return null;
+    }
+    return TimeOfDay(hour: hour, minute: minute);
+  }
+
+  Widget _sharedEventOffer() {
+    final controller = EventListScope.maybeOf(context);
+    final list = controller?.list;
+    if (controller == null ||
+        list == null ||
+        _busy ||
+        _sharedDetailsDismissed ||
+        _date != null ||
+        _start != null ||
+        _address.text.trim().isNotEmpty ||
+        _instructions.text.trim().isNotEmpty) {
+      return const SizedBox.shrink();
+    }
+    final session = controller.authentication.session;
+    if (session.customerUid == null || list.ownerUid != session.customerUid) {
+      return const SizedBox.shrink();
+    }
+    final candidates = sharedEventCandidates(
+      list.entries,
+      widget.package.providerId,
+      includeSameProvider: true,
+    );
+    if (candidates.isEmpty) return const SizedBox.shrink();
+
+    return SharedEventDetailsCard(
+      compact: true,
+      candidates: candidates,
+      busySignature: _sharedDetailsBusySignature,
+      onDismiss: () {
+        _sharedDetailsOp++;
+        setState(() {
+          _sharedDetailsBusySignature = null;
+          _sharedDetailsDismissed = true;
+        });
+      },
+      onSelect: (entry) async {
+        final entrySignature = sharedEventSignature(entry.configuration!.event);
+        final current = sharedEventCandidates(
+          controller.list?.entries ?? const [],
+          widget.package.providerId,
+          includeSameProvider: true,
+        ).where((e) => sharedEventSignature(e.configuration!.event) == entrySignature);
+        if (current.isEmpty) return;
+        final chosen = current.first;
+        final operation = ++_sharedDetailsOp;
+        final now = DateTime.now();
+        final todayKey = calendarDateKey(manilaToday(now));
+        setState(() => _sharedDetailsBusySignature = entrySignature);
+        var dateUnavailable = false;
+        if (chosen.configuration!.event.eventDate.compareTo(todayKey) >= 0) {
+          try {
+            final date = DateTime.parse(chosen.configuration!.event.eventDate);
+            final month = await _repository.getProviderCalendarMonth(
+              widget.package.providerId,
+              calendarDateKey(date).substring(0, 7),
+            );
+            if (month.status(date) != CalendarAvailability.available) {
+              dateUnavailable = true;
+            }
+          } catch (_) {
+            dateUnavailable = true;
+          }
+        }
+        if (mounted && operation == _sharedDetailsOp) {
+          setState(() => _sharedDetailsBusySignature = null);
+        }
+        if (!mounted ||
+            _busy ||
+            operation != _sharedDetailsOp ||
+            _sharedDetailsDismissed ||
+            _date != null ||
+            _start != null ||
+            _address.text.trim().isNotEmpty ||
+            controller.authentication.session != session ||
+            controller.list?.ownerUid != session.customerUid ||
+            !sharedEventCandidates(
+              controller.list!.entries,
+              widget.package.providerId,
+              includeSameProvider: true,
+            ).any(
+              (e) =>
+                  sharedEventSignature(e.configuration!.event) ==
+                  entrySignature,
+            )) {
+          return;
+        }
+        final plan = planSharedEventPrefill(
+          chosen,
+          now: now,
+          allowToday: true,
+          dateUnavailable: dateUnavailable,
+          requireValidArea: false,
+          targetScheduleMode: CateringScheduleMode.dropOffTime,
+        );
+        final rawAddress = (plan.eventAddress?.trim().isNotEmpty == true
+                ? plan.eventAddress!.trim()
+                : plan.eventLocation?.trim() ?? '')
+            .trim();
+        final trimmedAddress = rawAddress.length > 500
+            ? rawAddress.substring(0, 500)
+            : rawAddress;
+        setState(() {
+          _date = plan.eventDate != null
+              ? DateTime.parse(plan.eventDate!)
+              : null;
+          _start = _parseClock(plan.eventTime);
+          if (trimmedAddress.isNotEmpty) {
+            _address.text = trimmedAddress;
+          }
+          _error = null;
+          _sharedDetailsNotice = plan.summary;
+          _sharedDetailsDismissed = true;
+        });
+      },
+    );
+  }
 
   @override
   void dispose() {
@@ -294,6 +437,29 @@ class _SpecialRequestFormState extends State<SpecialRequestForm> {
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
+              _sharedEventOffer(),
+              if (_sharedDetailsNotice != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                    padding: const EdgeInsets.all(AppSpacing.sm + 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySubtle,
+                      borderRadius: BorderRadius.circular(AppRadius.medium),
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.2),
+                      ),
+                    ),
+                    child: Text(
+                      _sharedDetailsNotice!,
+                      style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.mainText,
+                      ),
+                    ),
+                  ),
+                ),
               if (maxQuantity > 1) FeastaTextField(
                 label: 'Quantity',
                 controller: _quantity,
@@ -633,6 +799,8 @@ class _SpecialRequestTrackerState extends State<SpecialRequestTracker> {
     final id = summary['id'] as String;
     final offer = summary['priceOffer'];
     if (offer is! Map || offer['version'] is! int) return;
+    final verified = await requireVerifiedPhoneForBooking(context);
+    if (!mounted || !verified) return;
 
     Map<String, dynamic> detail = summary;
     List<BookingRefundPolicy> policies = const [];

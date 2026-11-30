@@ -185,9 +185,35 @@ export function AccountManagementPanel({
                     <TextField label="Address" field="address" values={profileValues} setValues={setProfileValues} disabled={busy != null} required={false} />
                     <TextField label="City" field="city" values={profileValues} setValues={setProfileValues} disabled={busy != null} required={false} />
                     <TextField label="Province" field="province" values={profileValues} setValues={setProfileValues} disabled={busy != null} required={false} />
-                    <FormField label="Verified phone" description="Change this through the trusted phone-verification workflow." disabled>
-                      <Input value={profile.customer?.phoneNumber ?? ""} readOnly disabled />
-                    </FormField>
+                    {profile.customer?.phoneVerified === false ? (
+                      <div className="grid gap-2">
+                        <FormField
+                          label="Mobile number"
+                          description="Verify a Philippine mobile number to submit booking requests and receive booking updates."
+                          disabled
+                        >
+                          <Input
+                            value={profile.customer.phoneNumber || "Not verified yet"}
+                            readOnly
+                            disabled
+                          />
+                        </FormField>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="justify-self-start"
+                          asChild
+                        >
+                          <Link href="/customer/verify-phone?returnTo=%2Fcustomer%2Faccount">
+                            Verify mobile number
+                          </Link>
+                        </Button>
+                      </div>
+                    ) : (
+                      <FormField label="Verified phone" description="Change this through the trusted phone-verification workflow." disabled>
+                        <Input value={profile.customer?.phoneNumber ?? ""} readOnly disabled />
+                      </FormField>
+                    )}
                   </>
                 ) : null}
               </>

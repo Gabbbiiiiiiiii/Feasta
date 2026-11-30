@@ -61,12 +61,14 @@ describe("actual header Event List drawer with cloud enabled", () => {
     emit({status: "ready", document: doc()});
     expect(screen.getByText(item.packageName)).toBeVisible();
     expect(screen.getByText(item.packageName).closest("article")).toHaveClass("rounded-[18px]", "p-3.5");
-    expect(screen.getByRole("link", {name: `${item.packageName} ${item.providerName}`})).toHaveAttribute("href", item.packageHref);
+    expect(screen.getByRole("link", {name: item.packageName})).toHaveAttribute("href", item.packageHref);
+    expect(screen.getByRole("link", {name: "Set Event Details"})).toHaveAttribute("href", "/customer/packages/package-one/book");
     expect(document.querySelector(`img[src="${item.imageUrl}"]`)).toHaveClass("size-full", "object-cover");
     expect(screen.getByRole("link", {name: "Browse More"})).toBeVisible();
-    expect(screen.getByRole("link", {name: "Review List"})).toBeVisible();
-    expect(screen.getByText("Estimated event total")).toBeVisible();
+    expect(screen.getByRole("link", {name: "Full List View"})).toHaveAttribute("href", "/customer/event-list/review");
+    expect(screen.getByText("Subtotal")).toBeVisible();
     expect(screen.getByText(item.providerName)).toBeVisible();
+    expect(screen.queryByText("Event List verified with server")).not.toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Open Event List, 1 selected service"})).toHaveTextContent("1");
     expect(screen.queryByText("Old local selection")).not.toBeInTheDocument();
     view.unmount();
@@ -117,7 +119,32 @@ describe("actual header Event List drawer with cloud enabled", () => {
     expect(screen.queryByText(item.packageName)).not.toBeInTheDocument();
     emit({status: "ready", document: doc(false, false, 5)});
     expect(screen.getByText(item.packageName)).toBeVisible();
-    expect(screen.getByText("Event List verified with server")).toBeVisible();
+    expect(screen.queryByText("Saving Event List. Waiting for server confirmation.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Event List verified with server")).not.toBeInTheDocument();
+  });
+
+  it("renders independent per-provider checkout links for multiple configured providers", () => {
+    const configA = {
+      event: {eventType: "birthday", eventDate: "2026-12-01", eventTime: "17:50", eventEndTime: "18:50",
+        guestCount: 20, eventLocation: "Ormoc City", eventAddress: "Brgy. Cogon", specialRequest: ""},
+      selectedFoods: [], selectedDecorations: [], selectedFurniture: [], selectedEventServices: [],
+      willArrangeOwnAddOns: false, customerArrangedAddOnsNote: "", estimatedTotal: 6000,
+    };
+    const multiDoc = {
+      ...fromWebList(mocks.user.uid, [
+        {...item, providerId: "provider-sb", providerName: "SB", packageId: "pkg-sb", packageName: "No Pork Package", price: 6000, packageHref: "/customer/packages/pkg-sb", configuration: configA},
+        {...item, providerId: "provider-bb", providerName: "bagong business", packageId: "pkg-bb", packageName: "Lechon Belly Package", price: 5100, packageHref: "/customer/packages/pkg-bb", configuration: {...configA, estimatedTotal: 5100}},
+      ], null),
+      revision: 6,
+    };
+    render(<CustomerEventListMenu authenticated />);
+    emit({status: "ready", document: multiDoc});
+    open();
+    const reviewLinks = screen.getAllByRole("link", {name: /Review & Request Booking/});
+    expect(reviewLinks).toHaveLength(2);
+    expect(reviewLinks[0]).toHaveAttribute("href", "/customer/packages/pkg-sb/book?eventListProvider=provider-sb&eventListIntent=review");
+    expect(reviewLinks[1]).toHaveAttribute("href", "/customer/packages/pkg-bb/book?eventListProvider=provider-bb&eventListIntent=review");
+    expect(screen.getByText("Planning estimate (2 providers)")).toBeVisible();
   });
 
   it("closes on account change and rejects late snapshots from the previous customer", () => {
@@ -133,5 +160,24 @@ describe("actual header Event List drawer with cloud enabled", () => {
     expect(screen.getByText("Your Event List is empty")).toBeVisible();
     view.rerender(<CustomerEventListMenu authenticated={false} />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("requires dialog confirmation before sending a cloud clear mutation", async () => {
+    render(<CustomerEventListMenu authenticated />);
+    emit({status: "ready", document: doc()});
+    open();
+
+    fireEvent.click(screen.getByRole("button", {name: "Clear"}));
+    expect(screen.getByRole("dialog", {name: "Clear Event List?"})).toBeVisible();
+    expect(mocks.send).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+    expect(screen.queryByRole("dialog", {name: "Clear Event List?"})).not.toBeInTheDocument();
+    expect(mocks.send).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", {name: "Clear"}));
+    fireEvent.click(screen.getByRole("button", {name: "Clear Event List"}));
+    await waitFor(() => expect(mocks.send).toHaveBeenCalledOnce());
+    expect(mocks.send.mock.calls[0][1]).toMatchObject({action: "clear", expectedRevision: 4});
   });
 });

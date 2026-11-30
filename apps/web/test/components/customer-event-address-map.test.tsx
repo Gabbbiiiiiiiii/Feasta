@@ -86,3 +86,73 @@ it("shows a manual fallback when the Maps SDK cannot load", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("The map could not be loaded. Enter your complete event address manually instead.");
   expect(screen.getByRole("button", {name: "Confirm this location"})).toBeDisabled();
 });
+
+it("refines progressive geolocation fixes with maximumAge 0 and picks the highest-accuracy reading", async () => {
+  vi.useFakeTimers({shouldAdvanceTime: true});
+  try {
+    let sampleCallback: ((pos: GeolocationPosition) => void) | null = null;
+    const clearWatch = vi.fn();
+    const watchPosition = vi.fn((success, _error, options) => {
+      expect(options).toEqual({
+        enableHighAccuracy: true,
+        timeout: 15_000,
+        maximumAge: 0,
+      });
+      sampleCallback = success;
+      return 7;
+    });
+    vi.stubGlobal("navigator", {
+      geolocation: {watchPosition, clearWatch, getCurrentPosition: vi.fn()},
+    });
+    mocks.reverse.mockImplementation(async (lat: number, lng: number) => ({
+      address: `Resolved ${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+      city: "Ormoc City",
+      province: "Leyte",
+      latitude: lat,
+      longitude: lng,
+    }));
+
+    const confirm = vi.fn();
+    render(<CustomerEventAddressMap coordinates={null} onConfirm={confirm} onCancel={vi.fn()} />);
+    const button = screen.getByRole("button", {name: "Use my location"});
+    await waitFor(() => expect(button).toBeEnabled());
+
+    fireEvent.click(button);
+    expect(watchPosition).toHaveBeenCalledOnce();
+
+    // First sample is a coarse 350m Wi-Fi/ISP fix; map keeps refining without showing technical jargon.
+    act(() => {
+      sampleCallback?.({
+        coords: {latitude: 11.01, longitude: 124.61, accuracy: 350},
+      } as GeolocationPosition);
+    });
+    expect(screen.queryByText(/Low device location accuracy/i)).not.toBeInTheDocument();
+    expect(clearWatch).not.toHaveBeenCalled();
+
+    // Second sample locks onto a tight 12m GPS fix; watcher stops immediately.
+    act(() => {
+      sampleCallback?.({
+        coords: {latitude: 11.0055, longitude: 124.6078, accuracy: 12},
+      } as GeolocationPosition);
+    });
+    expect(clearWatch).toHaveBeenCalledWith(7);
+    expect(screen.queryByText(/High-accuracy GPS fix/i)).not.toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(400);
+    });
+    await waitFor(() =>
+      expect(screen.getByText("Resolved 11.0055, 124.6078")).toBeVisible(),
+    );
+    fireEvent.click(screen.getByRole("button", {name: "Confirm this location"}));
+    expect(confirm).toHaveBeenCalledWith({
+      address: "Resolved 11.0055, 124.6078",
+      city: "Ormoc City",
+      province: "Leyte",
+      latitude: 11.0055,
+      longitude: 124.6078,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});

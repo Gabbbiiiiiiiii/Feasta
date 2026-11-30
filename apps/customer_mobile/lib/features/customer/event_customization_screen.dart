@@ -2,6 +2,7 @@ import 'best_fit_controller.dart';
 import 'booking_agreement_controller.dart';
 import 'event_list/event_list_scope.dart';
 import 'event_list/shared_event_details.dart';
+import 'event_list/shared_event_details_card.dart';
 import 'booking_refund_policy_controller.dart';
 import 'booking_submission_deadline_notice.dart';
 import '../../shared/models/food_choice_v2.dart';
@@ -126,6 +127,8 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
   bool _draftReady = false;
   String? _freshSharedSnapshot;
   bool _sharedDetailsDismissed = false;
+  String? _sharedDetailsBusySignature;
+  int _sharedDetailsOp = 0;
   bool _draftDirty = false;
   String? _savedSnapshot;
   Future<bool>? _pendingSave;
@@ -760,6 +763,23 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
     _applyingDraft = false;
   }
 
+  TimeOfDay? _parseSharedClock(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final parts = raw.trim().split(':');
+    if (parts.length < 2) return null;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null ||
+        minute == null ||
+        hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59) {
+      return null;
+    }
+    return TimeOfDay(hour: hour, minute: minute);
+  }
+
   Widget _sharedEventOffer() {
     final controller = EventListScope.maybeOf(context);
     if (controller == null ||
@@ -783,121 +803,129 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
     final candidates = sharedEventCandidates(entries, widget.provider.id);
     if (candidates.isEmpty) return const SizedBox.shrink();
     final session = controller.authentication.session;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          candidates.length > 1
-              ? 'Saved event details conflict. Choose the event plan to reuse, or enter new details.'
-              : 'Reuse your saved event details for this provider?',
-        ),
-        const Text(
-          'All details stay editable. Check availability for this provider. Unsupported values need your input.',
-        ),
-        for (final entry in candidates)
-          TextButton(
-            onPressed: () async {
-              if (!mounted ||
-                  !_canEditDraft ||
-                  controller.authentication.session != session ||
-                  controller.list?.ownerUid != _draftOwner) {
-                return;
-              }
-              final current =
-                  sharedEventCandidates(
-                    controller.list!.entries,
-                    widget.provider.id,
-                  ).where(
-                    (e) =>
-                        jsonEncode(
-                          sharedEventDetails(e.configuration!.event),
-                        ) ==
-                        jsonEncode(
-                          sharedEventDetails(entry.configuration!.event),
-                        ),
-                  );
-              if (current.isEmpty) return;
-              final values = compatibleSharedEvent(
-                current.first.configuration!.event,
-                eventTypes: _eventTypes,
-                minimum: preparationMinimumGuests(_eventPackage),
-                maximum: preparationMaximumGuests(_eventPackage),
-                now: DateTime.now(),
-              );
-              final snapshot = _snapshotIdentity;
-              if (values['eventDate'] != null) {
-                try {
-                  final date = DateTime.parse(values['eventDate'] as String);
-                  final month = await repository.getProviderCalendarMonth(
-                    widget.provider.id,
-                    calendarDateKey(date).substring(0, 7),
-                  );
-                  if (month.status(date) != CalendarAvailability.available) {
-                    values.remove('eventDate');
-                    values.remove('eventTime');
-                    values.remove('eventEndTime');
-                  }
-                } catch (_) {
-                  values.remove('eventDate');
-                  values.remove('eventTime');
-                  values.remove('eventEndTime');
-                }
-              }
-              if (!mounted ||
-                  !_canEditDraft ||
-                  _sharedDetailsDismissed ||
-                  _snapshotIdentity != snapshot ||
-                  controller.authentication.session != session ||
-                  controller.list?.ownerUid != _draftOwner ||
-                  !sharedEventCandidates(
-                    controller.list!.entries,
-                    widget.provider.id,
-                  ).any(
-                    (e) =>
-                        jsonEncode(
-                          sharedEventDetails(e.configuration!.event),
-                        ) ==
-                        jsonEncode(
-                          sharedEventDetails(entry.configuration!.event),
-                        ),
-                  )) {
-                return;
-              }
-              setState(() {
-                _sharedDetailsDismissed = true;
-                _draftMessage =
-                    'Shared event details applied where supported. Review the date, guest count and venue. Availability and current terms still require verification.';
-                if (values['eventType'] != null) {
-                  selectedEventType = values['eventType'] as String;
-                }
-                if (values['eventDate'] != null) {
-                  selectedDate = DateTime.parse(values['eventDate'] as String);
-                  TimeOfDay time(String value) => TimeOfDay(
-                    hour: int.parse(value.split(':')[0]),
-                    minute: int.parse(value.split(':')[1]),
-                  );
-                  selectedStartTime = time(values['eventTime'] as String);
-                  selectedEndTime = time(values['eventEndTime'] as String);
-                }
-                if (values['guestCount'] != null) {
-                  guestCount = values['guestCount'] as int;
-                  guestCountController.text = '$guestCount';
-                }
-                if (values['eventLocation'] != null) {
-                  locationController.text = values['eventLocation'] as String;
-                  addressController.text = values['eventAddress'] as String;
-                }
-              });
-            },
-            child: Text(
-              'Use ${entry.providerName}: ${entry.configuration!.event.eventType}, ${entry.configuration!.event.eventDate} ${entry.configuration!.event.eventTime}–${entry.configuration!.event.eventEndTime}, ${entry.configuration!.event.guestCount} guests, ${entry.configuration!.event.eventLocation}, ${entry.configuration!.event.eventAddress}',
-            ),
-          ),
-        TextButton(
-          onPressed: () => setState(() => _sharedDetailsDismissed = true),
-          child: const Text('Enter new details'),
-        ),
-      ],
+    return SharedEventDetailsCard(
+      candidates: candidates,
+      busySignature: _sharedDetailsBusySignature,
+      onDismiss: () {
+        _sharedDetailsOp++;
+        setState(() {
+          _sharedDetailsBusySignature = null;
+          _sharedDetailsDismissed = true;
+        });
+      },
+      onSelect: (entry) async {
+        if (!mounted ||
+            !_canEditDraft ||
+            controller.authentication.session != session ||
+            controller.list?.ownerUid != _draftOwner) {
+          return;
+        }
+        final entrySignature = sharedEventSignature(entry.configuration!.event);
+        final current = sharedEventCandidates(
+          controller.list!.entries,
+          widget.provider.id,
+        ).where((e) => sharedEventSignature(e.configuration!.event) == entrySignature);
+        if (current.isEmpty) return;
+        final chosen = current.first;
+        final operation = ++_sharedDetailsOp;
+        final snapshot = _snapshotIdentity;
+        final now = DateTime.now();
+        final todayKey = calendarDateKey(manilaToday(now));
+        if (mounted) {
+          super.setState(() => _sharedDetailsBusySignature = entrySignature);
+        }
+        var dateUnavailable = false;
+        if (chosen.configuration!.event.eventDate.compareTo(todayKey) > 0) {
+          try {
+            final date = DateTime.parse(chosen.configuration!.event.eventDate);
+            final month = await repository.getProviderCalendarMonth(
+              widget.provider.id,
+              calendarDateKey(date).substring(0, 7),
+            );
+            if (month.status(date) != CalendarAvailability.available) {
+              dateUnavailable = true;
+            }
+          } catch (_) {
+            dateUnavailable = true;
+          }
+        }
+        if (mounted && operation == _sharedDetailsOp) {
+          super.setState(() => _sharedDetailsBusySignature = null);
+        }
+        if (!mounted ||
+            !_canEditDraft ||
+            operation != _sharedDetailsOp ||
+            _sharedDetailsDismissed ||
+            _snapshotIdentity != snapshot ||
+            controller.authentication.session != session ||
+            controller.list?.ownerUid != _draftOwner ||
+            !sharedEventCandidates(
+              controller.list!.entries,
+              widget.provider.id,
+            ).any(
+              (e) =>
+                  sharedEventSignature(e.configuration!.event) ==
+                  entrySignature,
+            )) {
+          return;
+        }
+        final plan = planSharedEventPrefill(
+          chosen,
+          eventTypes: _eventTypes,
+          minimum: preparationMinimumGuests(_eventPackage),
+          maximum: preparationMaximumGuests(_eventPackage),
+          now: now,
+          dateUnavailable: dateUnavailable,
+          selectedServiceTier: selectedServiceTier,
+          availableTiers: preparationServices(_eventPackage).keys,
+        );
+        setState(() {
+          _sharedDetailsDismissed = true;
+          _draftMessage = plan.summary;
+          if (plan.matchedServiceTier != null) {
+            selectedServiceTier = plan.matchedServiceTier;
+            if (selectedServiceTier == 'drop_off') {
+              selectedThemeId = null;
+              themeChoice = null;
+              customThemeController.clear();
+            }
+            selectedDecorations = List<String>.from(
+              preparationInclusions(
+                _eventPackage,
+                'decorInclusions',
+                selectedServiceTier,
+              ),
+            );
+            selectedFurniture = List<String>.from(
+              preparationInclusions(
+                _eventPackage,
+                'furnitureInclusions',
+                selectedServiceTier,
+              ),
+            );
+          }
+          if (plan.eventType != null) {
+            selectedEventType = plan.eventType!;
+          }
+          if (plan.eventDate != null) {
+            selectedDate = DateTime.parse(plan.eventDate!);
+            selectedStartTime = _parseSharedClock(plan.eventTime);
+            selectedEndTime = _parseSharedClock(plan.eventEndTime);
+          } else {
+            selectedDate = null;
+            selectedStartTime = null;
+            selectedEndTime = null;
+          }
+          if (plan.guestCount != null) {
+            guestCount = plan.guestCount!;
+            guestCountController.text = '$guestCount';
+          }
+          if (plan.eventLocation != null) {
+            locationController.text = plan.eventLocation!;
+            addressController.text = plan.eventAddress ?? '';
+          }
+        });
+      },
     );
   }
 

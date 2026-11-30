@@ -61,7 +61,10 @@ export default async function CustomerLayout({
       const identity = await customerHeaderIdentity(account);
       return (
         <CustomerMarketplaceShell
+          accountUid={account.uid}
           accountLabel={account.email ?? account.uid}
+          isPhoneVerified={account.isPhoneVerified}
+          initialPhoneNumber={account.phoneNumber}
           serviceCategoryOptions={serviceCategoryOptions}
           occasionOptions={occasionOptions}
           {...identity}
@@ -92,7 +95,10 @@ export default async function CustomerLayout({
 
   return (
     <CustomerMarketplaceShell
+      accountUid={user.uid}
       accountLabel={user.email ?? user.uid}
+      isPhoneVerified={user.isPhoneVerified}
+      initialPhoneNumber={user.phoneNumber}
       serviceCategoryOptions={serviceCategoryOptions}
           occasionOptions={occasionOptions}
       {...identity}

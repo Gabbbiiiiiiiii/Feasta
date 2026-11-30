@@ -22,6 +22,7 @@ import {
 import {AddToEventListButton} from "@/components/customer/event-list/add-to-event-list-button";
 import {CustomerEventListMenu} from "@/components/customer/event-list/customer-event-list-menu";
 import {CustomerEventListReview} from "@/components/customer/event-list/customer-event-list-review";
+import {NextEventListProviderCard} from "@/components/customer/event-list/next-event-list-provider-card";
 import {PackageDetail} from "@/components/customer/packages/package-detail";
 import {CustomerMarketplaceHeader} from "@/components/customer/layout/customer-marketplace-header";
 import {normalizePublicProvider} from "@/lib/customer/providers/provider-normalization";
@@ -189,8 +190,47 @@ describe("customer event list storage", () => {
       willArrangeOwnAddOns: false, customerArrangedAddOnsNote: "", estimatedTotal: 45000,
     }});
     render(<CustomerEventListReview />);
-    expect(screen.getByRole("link", {name: "Review and submit booking request"})).toHaveAttribute("href",
+    expect(screen.getByRole("link", {name: /Review & Request Booking/})).toHaveAttribute("href",
       "/customer/packages/package-one/book?eventListProvider=provider-one&eventListIntent=review");
+    expect(screen.queryByText("Configuration details")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Add your event details before submitting/)).not.toBeInTheDocument();
+  });
+
+  it("allows independent per-provider booking review for multiple providers without Mobile dead end", () => {
+    const config = {
+      event: {eventType: "wedding", eventDate: "2026-12-12", eventTime: "10:00", eventEndTime: "14:00",
+        guestCount: 80, eventLocation: "Ormoc City", eventAddress: "Ormoc City Hall", specialRequest: ""},
+      selectedFoods: [], selectedDecorations: [], selectedFurniture: [], selectedEventServices: [],
+      willArrangeOwnAddOns: false, customerArrangedAddOnsNote: "", estimatedTotal: 6000,
+    };
+    addCustomerEventListItem({...packageItem, providerId: "provider-one", providerName: "SB", packageId: "package-one", packageName: "No Pork Package", price: 6000, configuration: config});
+    addCustomerEventListItem({...packageItem, providerId: "provider-two", providerName: "bagong business", packageId: "package-two", packageName: "Lechon Belly Package", packageHref: "/customer/packages/package-two", price: 5100, configuration: {...config, estimatedTotal: 5100}});
+    render(<CustomerEventListReview />);
+    const links = screen.getAllByRole("link", {name: /Review & Request Booking/});
+    expect(links).toHaveLength(2);
+    expect(links.map((link) => link.getAttribute("href"))).toContain(
+      "/customer/packages/package-one/book?eventListProvider=provider-one&eventListIntent=review",
+    );
+    expect(links.map((link) => link.getAttribute("href"))).toContain(
+      "/customer/packages/package-two/book?eventListProvider=provider-two&eventListIntent=review",
+    );
+    expect(screen.queryByText(/Open your Event List on Mobile/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Configuration details")).not.toBeInTheDocument();
+  });
+
+  it("shows next-provider handoff card when another provider remains in the Event List", () => {
+    addCustomerEventListItem({...packageItem, providerId: "provider-two", providerName: "bagong business", packageId: "package-two", packageName: "Lechon Belly Package", packageHref: "/customer/packages/package-two", price: 5100, configuration: {
+      event: {eventType: "birthday", eventDate: "2026-12-01", eventTime: "17:50", eventEndTime: "18:50",
+        guestCount: 20, eventLocation: "Ormoc City", eventAddress: "Brgy. Cogon", specialRequest: ""},
+      selectedFoods: [], selectedDecorations: [], selectedFurniture: [], selectedEventServices: [],
+      willArrangeOwnAddOns: false, customerArrangedAddOnsNote: "", estimatedTotal: 5100,
+    }});
+    render(<NextEventListProviderCard />);
+    expect(screen.getByText(/1 more provider waiting in your Event List/)).toBeVisible();
+    expect(screen.getByRole("link", {name: /Review & Request bagong business/})).toHaveAttribute(
+      "href",
+      "/customer/packages/package-two/book?eventListProvider=provider-two&eventListIntent=review",
+    );
   });
 
   it("removes items and services, and clears schedule context with the last item", () => {
@@ -359,7 +399,7 @@ describe("customer event list planning UI", () => {
   it("reviews saved packages and removes them from the list", async () => {
     addCustomerEventListItem(packageItem);
     render(<CustomerEventListReview />);
-    expect(screen.getByRole("heading", {name: "Review List"})).toBeVisible();
+    expect(screen.getByRole("heading", {name: "Event List"})).toBeVisible();
     expect(screen.getByRole("link", {name: "Garden Celebration"})).toHaveAttribute(
       "href",
       "/customer/packages/package-one",
@@ -407,6 +447,25 @@ describe("customer event list planning UI", () => {
     expect(reviewSource).not.toMatch(/createPaymentSession/u);
     expect(otherSources).not.toMatch(/submitBookingRequest|submitCustomerBookingRequest|createPaymentSession/u);
     expect(sources).toContain("Event List");
+  });
+
+  it("asks for confirmation before clearing the Event List and keeps items when canceled", async () => {
+    addCustomerEventListItem(packageItem);
+    render(<CustomerEventListMenu authenticated={true} />);
+    fireEvent.click(screen.getByRole("button", {name: /Open Event List/}));
+
+    fireEvent.click(screen.getByRole("button", {name: "Clear"}));
+    expect(screen.getByRole("dialog", {name: "Clear Event List?"})).toBeVisible();
+    expect(readCustomerEventList()).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+    expect(screen.queryByRole("dialog", {name: "Clear Event List?"})).not.toBeInTheDocument();
+    expect(readCustomerEventList()).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", {name: "Clear"}));
+    fireEvent.click(screen.getByRole("button", {name: "Clear Event List"}));
+    await waitFor(() => expect(readCustomerEventList()).toEqual([]));
+    expect(screen.queryByRole("dialog", {name: "Clear Event List?"})).not.toBeInTheDocument();
   });
 
   it("removes a planned item from the menu", async () => {

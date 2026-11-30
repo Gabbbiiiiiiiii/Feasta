@@ -237,6 +237,26 @@ class PhoneVerificationController extends ChangeNotifier {
     }
   }
 
+  void resetToPhoneEntry() {
+    if (_disposed || state.isSending || state.isConfirming) {
+      return;
+    }
+
+    _timer?.cancel();
+    _confirmationAttempts = 0;
+
+    _updateState(
+      state.copyWith(
+        codeRequested: false,
+        cooldownSeconds: 0,
+        clearErrors: true,
+        clearVerificationId: true,
+        clearResendToken: true,
+        clearNotice: true,
+      ),
+    );
+  }
+
   void _handleFailure(PhoneVerificationException exception) {
     if (_disposed) return;
 

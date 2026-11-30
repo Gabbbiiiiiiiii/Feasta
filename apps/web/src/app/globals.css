@@ -1211,3 +1211,32 @@ textarea::placeholder {
     box-shadow: none !important;
   }
 }
+
+/* ==========================================================================
+   EVENT LIST ADD-TO-ICON TRANSITION
+   ========================================================================== */
+
+@keyframes feasta-event-list-icon-arrive {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgb(8 113 89 / 0.36);
+  }
+  45% {
+    transform: scale(1.16);
+    box-shadow: 0 0 0 9px rgb(8 113 89 / 0.14);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 14px rgb(8 113 89 / 0);
+  }
+}
+
+.feasta-event-list-icon-arrive {
+  animation: feasta-event-list-icon-arrive 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feasta-event-list-icon-arrive {
+    animation: none !important;
+  }
+}

@@ -4,20 +4,60 @@ import {FirebaseError} from "firebase/app";
 import {httpsCallable} from "firebase/functions";
 import {ArrowRight} from "lucide-react";
 import Link from "next/link";
-import {useId, useRef, useState, type FormEvent} from "react";
+import {useEffect, useId, useMemo, useRef, useState, type FormEvent} from "react";
 
 import {BookingPaymentAgreementReview} from "@/components/customer/bookings/booking-payment-agreement-review";
 import {PreBookingCancellationCutoffNotice} from "@/components/customer/bookings/cancellation-cutoff-notice";
 import {CustomerEventAddressMap, type EventMapCoordinates} from "@/components/customer/bookings/customer-event-address-map";
 import {ProviderDatePicker} from "@/components/customer/bookings/provider-date-picker";
+import {SharedEventDetailsCard} from "@/components/customer/event-list/shared-event-details-card";
 import {CustomerAuthLink} from "@/components/customer/layout/customer-auth-provider";
 import {Button} from "@/components/ui/button";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from "@/components/ui/dialog";
 import {Textarea} from "@/components/ui/textarea";
 import {Input} from "@/components/ui/input";
 import {parseBookingPaymentAgreements, type BookingAgreementDisclosure} from "@/lib/customer/bookings/customer-booking-agreement";
+import {getCustomerProviderCalendarAvailability} from "@/lib/customer/bookings/customer-provider-availability-client";
 import type {CustomerRefundPolicyDisclosureResult} from "@/lib/customer/bookings/customer-refund-policy-client";
+import {
+  planSharedEventPrefill,
+  sharedEventCandidates,
+} from "@/lib/customer/event-list/shared-event-details";
+import {useSharedEventListItems} from "@/lib/customer/event-list/use-shared-event-list-items";
 import type {ActiveOccasionOption} from "@/lib/customer/planning/active-occasion-options-service";
+
+function manilaTomorrowKey(): string {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+}
+
+function parseGuestCapacityRange(guestCapacity: string | null): {
+  minimum: number;
+  maximum: number;
+} {
+  if (!guestCapacity) return {minimum: 1, maximum: 10000};
+  const range = /(\d+)\s*[–-]\s*(\d+)/u.exec(guestCapacity);
+  if (range) {
+    const min = Math.max(1, Number(range[1]));
+    const max = Math.max(min, Number(range[2]));
+    return {minimum: min, maximum: max};
+  }
+  const upTo = /up to\s*(\d+)/iu.exec(guestCapacity);
+  if (upTo) {
+    return {minimum: 1, maximum: Math.max(1, Number(upTo[1]))};
+  }
+  const minOnly = /(\d+)\s*\+/u.exec(guestCapacity);
+  if (minOnly) {
+    return {minimum: Math.max(1, Number(minOnly[1])), maximum: 10000};
+  }
+  return {minimum: 1, maximum: 10000};
+}
 
 type Review = {
   agreements: BookingAgreementDisclosure[];
@@ -43,10 +83,16 @@ export function MediaPackageBooking({
   const addressId = useId();
   const locationHintId = useId();
   const addressCountId = useId();
+  const initialEventType = occasions.length === 1 ? occasions[0].id : "";
+  const [eventType, setEventType] = useState(initialEventType);
   const [eventLocation, setEventLocation] = useState(defaultLocation);
   const [dialogContainer, setDialogContainer] = useState<HTMLDivElement | null>(null);
   const [eventDate, setEventDate] = useState("");
+  const [eventTime, setEventTime] = useState("");
+  const [eventEndTime, setEventEndTime] = useState("");
+  const [guestCount, setGuestCount] = useState("");
   const [eventAddress, setEventAddress] = useState("");
+  const [specialRequest, setSpecialRequest] = useState("");
   const [mapOpen, setMapOpen] = useState(false);
   const [coordinates, setCoordinates] = useState<EventMapCoordinates | null>(null);
   const [open, setOpen] = useState(false);
@@ -56,8 +102,39 @@ export function MediaPackageBooking({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [bookingId, setBookingId] = useState("");
+  const [sharedDetailsDismissed, setSharedDetailsDismissed] = useState(false);
+  const [sharedDetailsBusySignature, setSharedDetailsBusySignature] = useState<string | null>(null);
+  const [sharedDetailsNotice, setSharedDetailsNotice] = useState<string | null>(null);
+  const sharedDetailsOperation = useRef(0);
   const attempt = useRef<{eventKey: string; id: string} | null>(null);
   const inFlight = useRef(false);
+
+  const {items: eventListItems, readCurrentItems} = useSharedEventListItems();
+  const sharedCandidates = useMemo(
+    () => sharedEventCandidates(eventListItems, providerId),
+    [eventListItems, providerId],
+  );
+  const detailsSignature = JSON.stringify({
+    eventType,
+    eventDate,
+    eventTime,
+    eventEndTime,
+    guestCount,
+    eventLocation,
+    eventAddress,
+    specialRequest,
+  });
+  const detailsSignatureRef = useRef(detailsSignature);
+  useEffect(() => {
+    detailsSignatureRef.current = detailsSignature;
+  }, [detailsSignature]);
+  const hasEnteredDetails = Boolean(
+    eventDate || eventTime || eventEndTime || guestCount || eventAddress || specialRequest,
+  );
+  const guestCapacityRange = useMemo(
+    () => parseGuestCapacityRange(guestCapacity),
+    [guestCapacity],
+  );
 
   const accepted = review !== null && agreementKey === review.agreements[0].agreementKey &&
     (!review.refundPolicies.acknowledgementsRequired || refundAccepted);
@@ -171,13 +248,22 @@ export function MediaPackageBooking({
       if (inFlight.current) return;
       setOpen(nextOpen);
       if (!nextOpen && !bookingId) {
+        sharedDetailsOperation.current += 1;
         clearReview();
         setError("");
         setMapOpen(false);
+        setEventType(initialEventType);
         setEventLocation(defaultLocation);
         setEventAddress("");
         setEventDate("");
+        setEventTime("");
+        setEventEndTime("");
+        setGuestCount("");
+        setSpecialRequest("");
         setCoordinates(null);
+        setSharedDetailsDismissed(false);
+        setSharedDetailsBusySignature(null);
+        setSharedDetailsNotice(null);
       }
     }}>
       <DialogTrigger asChild><button type="button" className={requestClassName}>{requestLabel}</button></DialogTrigger>
@@ -207,9 +293,88 @@ export function MediaPackageBooking({
                   </p>
                 </div>
 
+                {open && !review && !sharedDetailsDismissed && !hasEnteredDetails && sharedCandidates.length > 0 ? (
+                  <SharedEventDetailsCard
+                    candidates={sharedCandidates}
+                    busySignature={sharedDetailsBusySignature}
+                    onSelect={async (candidate) => {
+                      const operation = ++sharedDetailsOperation.current;
+                      const signature = detailsSignature;
+                      const current = sharedEventCandidates(
+                        readCurrentItems(),
+                        providerId,
+                      ).find((item) => item.signature === candidate.signature);
+                      if (!current) return;
+                      setSharedDetailsBusySignature(candidate.signature);
+                      const earliestDate = manilaTomorrowKey();
+                      let dateUnavailable = false;
+                      if (current.event.eventDate >= earliestDate) {
+                        try {
+                          const calendar = await getCustomerProviderCalendarAvailability(
+                            providerId,
+                            current.event.eventDate.slice(0, 7),
+                          );
+                          if (calendar.dates.some((row) => row.date === current.event.eventDate)) {
+                            dateUnavailable = true;
+                          }
+                        } catch {
+                          dateUnavailable = true;
+                        }
+                      }
+                      if (operation === sharedDetailsOperation.current) {
+                        setSharedDetailsBusySignature(null);
+                      }
+                      if (
+                        operation !== sharedDetailsOperation.current ||
+                        signature !== detailsSignatureRef.current ||
+                        !sharedEventCandidates(readCurrentItems(), providerId).some(
+                          (item) => item.signature === candidate.signature,
+                        )
+                      ) {
+                        return;
+                      }
+                      const plan = planSharedEventPrefill(current, {
+                        eventTypes: occasions.map((option) => option.id),
+                        minimum: guestCapacityRange.minimum,
+                        maximum: guestCapacityRange.maximum,
+                        earliestDate,
+                        dateUnavailable,
+                        targetScheduleMode: "event_range",
+                      });
+                      if (plan.values.eventType) setEventType(plan.values.eventType);
+                      setEventDate(plan.values.eventDate ?? "");
+                      setEventTime(plan.values.eventTime ?? "");
+                      setEventEndTime(plan.values.eventEndTime ?? "");
+                      if (plan.values.guestCount) setGuestCount(plan.values.guestCount);
+                      if (plan.values.eventLocation) {
+                        setEventLocation(plan.values.eventLocation.slice(0, 180));
+                      }
+                      setEventAddress(plan.values.eventAddress.slice(0, 500));
+                      setError("");
+                      setSharedDetailsNotice(plan.summary);
+                      setSharedDetailsDismissed(true);
+                    }}
+                    onDismiss={() => {
+                      sharedDetailsOperation.current += 1;
+                      setSharedDetailsBusySignature(null);
+                      setSharedDetailsDismissed(true);
+                    }}
+                  />
+                ) : null}
+
+                {sharedDetailsNotice ? (
+                  <p
+                    role="status"
+                    className="rounded-xl border border-primary/20 bg-primary-tint/50 px-3.5 py-2.5 text-sm text-foreground"
+                  >
+                    {sharedDetailsNotice}
+                  </p>
+                ) : null}
+
                 <label className="flex flex-wrap items-center gap-3 text-sm">
                   Event type
-                  <select name="eventType" required defaultValue={occasions.length === 1 ? occasions[0].id : ""}
+                  <select name="eventType" required value={eventType}
+                    onChange={(change) => setEventType(change.target.value)}
                     className="min-h-10 max-w-full rounded-md bg-card px-2 font-bold focus-visible:ring-2 focus-visible:ring-ring">
                     <option value="" disabled>Select an event type</option>
                     {occasions.map(({id, label}) => <option key={id} value={id}>{label}</option>)}
@@ -229,15 +394,18 @@ export function MediaPackageBooking({
                       {guestCapacity && <span aria-hidden="true" className="font-normal text-feasta-text-secondary">{guestCapacity}</span>}
                     </span>
                     <Input name="guestCount" type="number" inputMode="numeric" className="font-normal" min={1} max={10000}
+                      value={guestCount} onChange={(change) => setGuestCount(change.target.value)}
                       placeholder="Enter guest count" required />
                   </label>
                   <label className="grid min-w-0 gap-2 text-sm font-bold">
                     Start time
-                    <Input name="eventTime" type="time" className="font-normal" required />
+                    <Input name="eventTime" type="time" className="font-normal" value={eventTime}
+                      onChange={(change) => setEventTime(change.target.value)} required />
                   </label>
                   <label className="grid min-w-0 gap-2 text-sm font-bold">
                     End time
-                    <Input name="eventEndTime" type="time" className="font-normal" required />
+                    <Input name="eventEndTime" type="time" className="font-normal" value={eventEndTime}
+                      onChange={(change) => setEventEndTime(change.target.value)} required />
                   </label>
                 </div>
 
@@ -283,7 +451,7 @@ export function MediaPackageBooking({
 
                 <label className="grid gap-2 text-sm font-bold">
                   Special requests (optional)
-                  <Textarea name="specialRequest" maxLength={1000} rows={2} className="min-h-20 font-normal" />
+                  <Textarea name="specialRequest" value={specialRequest} onChange={(change) => setSpecialRequest(change.target.value)} maxLength={1000} rows={2} className="min-h-20 font-normal" />
                 </label>
               </div>
               {review && (

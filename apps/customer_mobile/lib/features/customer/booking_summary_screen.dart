@@ -1,3 +1,4 @@
+import 'event_list/event_list_add_feedback.dart';
 import 'event_list/event_list_controller.dart';
 import 'event_list/event_list_scope.dart';
 import 'booking_payment_requirement.dart';
@@ -1033,6 +1034,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(submissionEnabled ? 'Review Booking' : 'Review Event'),
+        actions: const [EventListAppBarAction()],
       ),
       backgroundColor: AppColors.background,
       body: ListView(

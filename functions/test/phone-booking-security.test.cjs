@@ -57,6 +57,14 @@ test("booking and phone callables retain trusted security controls", () => {
     path.join(root, "auth/sync-phone-verification.ts"),
     "utf8",
   );
+  const specialRequests = readFileSync(
+    path.join(root, "bookings/special-requests.ts"),
+    "utf8",
+  );
+  const convertSpecialOffer = readFileSync(
+    path.join(root, "bookings/convert-special-offer.ts"),
+    "utf8",
+  );
   for (const control of [
     "requireAuth(request)",
     "requireRole(actor.uid, [\"customer\"])",
@@ -65,6 +73,18 @@ test("booking and phone callables retain trusted security controls", () => {
     "assertBookingSubmissionAllowed",
     "runTransaction",
   ]) assert.ok(booking.includes(control), `booking missing ${control}`);
+  for (const control of [
+    "requireAuth(request)",
+    "requireRole(uid, [\"customer\"])",
+    "getAuth().getUser(uid)",
+    "email_verified === true",
+    "assertBookingSubmissionAllowed",
+    "assertNoCustomerBookingRestriction",
+  ]) assert.ok(specialRequests.includes(control), `special-requests missing ${control}`);
+  for (const control of [
+    "assertBookingSubmissionAllowed",
+    "assertNoCustomerBookingRestriction",
+  ]) assert.ok(convertSpecialOffer.includes(control), `convert-special-offer missing ${control}`);
   assert.ok(phone.includes("getAuth().getUser(actor.uid)"));
   assert.ok(phone.includes("requireGlobalPhoneIdentityOwnership(authUser)"));
   assert.ok(phone.includes("isPhoneVerified: true"));

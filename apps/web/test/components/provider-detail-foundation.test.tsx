@@ -1,7 +1,7 @@
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {render, screen, within} from "@testing-library/react";
+import {fireEvent, render, screen, within} from "@testing-library/react";
 import {describe, expect, it, vi} from "vitest";
 
 import PublicProviderDetailError from "@/app/customer/providers/[providerId]/error";
@@ -69,6 +69,7 @@ describe("public provider profile presentation", () => {
     ];
     render(<ProviderProfile detail={{...detail, services}} />);
 
+    fireEvent.click(screen.getByRole("tab", {name: /Services/}));
     const section = within(screen.getByRole("region", {name: "Service offerings"}));
     expect(section.getByRole("heading", {level: 2, name: "Service offerings"})).toBeVisible();
     const cards = section.getAllByRole("article");
@@ -185,7 +186,9 @@ describe("public provider profile presentation", () => {
       level: 3,
       name: "No public packages currently listed.",
     })).toBeVisible();
-    expect(screen.getByRole("link", {name: "Read reviews"})).toHaveAttribute("href", "#provider-reviews");
+    const reviewsLink = screen.getByRole("link", {name: "Read reviews"});
+    expect(reviewsLink).toHaveAttribute("href", "#provider-reviews");
+    fireEvent.click(reviewsLink);
     expect(screen.getByText("No customer reviews yet.")).toBeVisible();
     expect(screen.queryByText(/starting at|available today/iu))
       .not.toBeInTheDocument();
@@ -262,6 +265,15 @@ describe("public provider profile presentation", () => {
     };
     render(<ProviderProfile detail={optionalDetail} />);
 
+    expect(screen.queryByText(
+      "No public package description is available.",
+    )).not.toBeInTheDocument();
+    expect(screen.getByText("Price unavailable")).toBeVisible();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByText(/\b0 guests|available now|starting at/iu))
+      .not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", {name: "About"}));
     expect(screen.getByText(
       "This provider has not added a public description yet.",
     )).toBeVisible();
@@ -271,13 +283,58 @@ describe("public provider profile presentation", () => {
     expect(screen.getByText(
       "This provider has not added public planning information yet.",
     )).toBeVisible();
-    expect(screen.queryByText(
-      "No public package description is available.",
-    )).not.toBeInTheDocument();
-    expect(screen.getByText("Price unavailable")).toBeVisible();
-    expect(screen.queryByRole("img")).not.toBeInTheDocument();
-    expect(screen.queryByText(/\b0 guests|available now|starting at/iu))
-      .not.toBeInTheDocument();
+  });
+
+  it("defaults to the Packages tab, hides unused Menu/Setups tabs, and supports keyboard tab switching", () => {
+    render(<ProviderProfile detail={detail} />);
+
+    const tablist = screen.getByRole("tablist", {
+      name: "Provider storefront sections",
+    });
+    const tabs = within(tablist).getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Packages1",
+      "Reviews0",
+      "About",
+    ]);
+
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", {level: 3, name: "Wedding Coordination"})).toBeVisible();
+    expect(screen.queryByRole("heading", {name: "Plan with confidence"})).not.toBeInTheDocument();
+
+    tabs[0]!.focus();
+    fireEvent.keyDown(tabs[0]!, {key: "ArrowRight"});
+    expect(tabs[1]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[1]).toHaveFocus();
+    expect(screen.getByRole("heading", {level: 2, name: "Ratings & Reviews"})).toBeVisible();
+
+    fireEvent.keyDown(tabs[1]!, {key: "End"});
+    expect(tabs[2]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[2]).toHaveFocus();
+    expect(screen.getByRole("heading", {level: 2, name: "Plan with confidence"})).toBeVisible();
+
+    fireEvent.keyDown(tabs[2]!, {key: "Home"});
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[0]).toHaveFocus();
+    expect(screen.getByRole("heading", {level: 3, name: "Wedding Coordination"})).toBeVisible();
+  });
+
+  it("honors initialTab and falls back to Services when a provider only lists non-media service offerings", () => {
+    const {rerender} = render(<ProviderProfile detail={detail} initialTab="about" />);
+    expect(screen.getByRole("tab", {name: "About"})).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", {level: 2, name: "Plan with confidence"})).toBeVisible();
+
+    rerender(
+      <ProviderProfile
+        detail={{
+          provider: {...provider, id: "provider-services-only"},
+          packages: [],
+          services: [{id: "svc-1", name: "Sound system rental", description: "Full PA setup."}],
+        }}
+      />,
+    );
+    expect(screen.getByRole("tab", {name: /Services/})).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", {level: 3, name: "Sound system rental"})).toBeVisible();
   });
 
   it("uses real cover/logo media and preserves long identity text", () => {
@@ -472,12 +529,16 @@ describe("public provider detail security contracts", () => {
       root,
       "src/components/customer/providers/provider-profile.tsx",
     ), "utf8");
+    const storefrontTabs = readFileSync(join(
+      root,
+      "src/components/customer/providers/provider-storefront-tabs.tsx",
+    ), "utf8");
     const loading = readFileSync(join(
       root,
       "src/app/customer/providers/[providerId]/loading.tsx",
     ), "utf8");
 
-    expect(profile).toContain("h-[clamp(13rem,30vw,22rem)]");
+    expect(profile).toContain("h-[clamp(9.5rem,20vw,15rem)]");
     expect(profile).toContain("sm:flex-row");
     expect(profile).toContain(
       "sm:grid-cols-[auto_minmax(0,1fr)]",
@@ -492,7 +553,14 @@ describe("public provider detail security contracts", () => {
     expect(profile).toContain("min-w-0");
     expect(profile).toContain("break-words");
     expect(profile).not.toMatch(/min-h-screen|w-screen|overflow-x-hidden/u);
-    expect(profile).toContain('href="#provider-reviews"');
+    expect(profile).toContain("ProviderReviewsJumpLink");
+    expect(storefrontTabs).toContain('href="#provider-reviews"');
+    const detailPage = readFileSync(join(
+      root,
+      "src/app/customer/providers/[providerId]/page.tsx",
+    ), "utf8");
+    expect(detailPage).toContain("@/lib/customer/providers/provider-storefront-tab");
+    expect(detailPage).not.toContain("provider-storefront-tabs");
     expect(profile).not.toMatch(/response time|most popular/iu);
     expect(loading).toContain("motion-reduce:animate-none");
   });

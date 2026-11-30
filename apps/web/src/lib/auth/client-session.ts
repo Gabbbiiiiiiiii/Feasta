@@ -22,6 +22,7 @@ import type {UserRole} from "@feasta/shared-types";
 
 import {auth, functions} from "@/lib/firebase/client";
 import {authDiagnostic} from "./auth-diagnostics";
+import {resetCustomerPhonePromptDismissal} from "./customer-phone-prompt";
 
 export type WebUserRole = UserRole;
 export type WebAuthenticationAttemptAction =
@@ -329,6 +330,7 @@ export async function logoutWebSession(): Promise<void> {
     );
   }
   await signOut(auth);
+  resetCustomerPhonePromptDismissal();
 }
 
 export async function authorizeWebAuthenticationAttempt(
@@ -394,6 +396,9 @@ async function exchangeCredentialForSession(
       body.error ?? "Unable to create a secure session.",
       signal && response.status >= 500 ? "google_unavailable" : body.reason,
     );
+  }
+  if (body.role === "customer") {
+    resetCustomerPhonePromptDismissal();
   }
   return {role: body.role, destination: body.destination};
 }

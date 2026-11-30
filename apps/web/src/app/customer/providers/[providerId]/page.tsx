@@ -2,6 +2,7 @@ import {getPublicReviewPage} from "@/lib/customer/providers/public-review-servic
 import {notFound} from "next/navigation";
 
 import {ProviderProfile} from "@/components/customer/providers/provider-profile";
+import {parseProviderStorefrontTab} from "@/lib/customer/providers/provider-storefront-tab";
 import {getOptionalAccountContext} from "@/lib/auth/session";
 import {getCustomerFavoriteProviderIds} from "@/lib/customer/favorites/customer-favorite-service";
 import {getPublicProviderDetail} from "@/lib/customer/providers/provider-detail-service";
@@ -34,6 +35,9 @@ export default async function PublicProviderDetailPage({
   if (!detail) notFound();
   const reviewPage = await getPublicReviewPage(providerId).catch(() => null);
   const backHref = parseMarketplaceReturnHref(query.returnTo);
+  const initialTab = parseProviderStorefrontTab(
+    typeof query.tab === "string" ? query.tab : undefined,
+  );
   const authenticatedCustomer = account?.role === "customer" &&
     account.emailVerified;
   const favoriteProviderIds = authenticatedCustomer
@@ -45,6 +49,7 @@ export default async function PublicProviderDetailPage({
       detail={detail}
       reviewPage={reviewPage}
       backHref={backHref}
+      initialTab={initialTab}
       serviceCategoryOptions={serviceCategoryOptions}
       favoriteState={{
         authenticated: authenticatedCustomer,

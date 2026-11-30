@@ -15,7 +15,7 @@ const {createPayMongoCheckout} = require("../lib/payments/paymongo-client.js");
 const {buildSuccessfulPaymentFinancialAllocation, DEFAULT_PROVIDER_VAT_RATE_BPS, inclusiveTaxComponent} =
   require("../lib/payments/financial-ledger-domain.js");
 
-async function convertFixture(maintenance, deliveryIncluded = false, quotedPricing, refund = {}) {
+async function convertFixture(maintenance, deliveryIncluded = false, quotedPricing, refund = {}, account = {}) {
   const now = Date.now();
   const eventDate = new Date(now + 10 * 86400000).toISOString().slice(0, 10);
   const eventStart = Date.parse(eventDate + "T11:30:00+08:00");
@@ -25,12 +25,26 @@ async function convertFixture(maintenance, deliveryIncluded = false, quotedPrici
     ...(deliveryIncluded ? {deliveryIncluded: true, totalInCentavos: 750000} :
       {feeInCentavos: 50000, totalInCentavos: 800000}), expiresAtMs: now + 3600000};
   if (quotedPricing) offer.pricing = quotedPricing;
+  const customerUser = {
+    role: "customer",
+    accountStatus: "active",
+    isActive: true,
+    isBlocked: false,
+    isPhoneVerified: true,
+    phoneNumber: "+639171234567",
+    firstName: "Maria",
+    lastName: "Santos",
+    email: "maria@example.com",
+    ...(account.user ?? {}),
+  };
   const records = {
     "packages/package_test": {providerId: providerRef.id, isActive: true, isPublished: true,
       serviceCategoryCode: "catering_service", paymentTermsSchemaVersion: 2,
       paymentPolicy: "deposit_then_balance", depositPercentage: 30, downPaymentPercentage: 30,
       balanceDueDaysBeforeEvent: null, balanceDueHoursBeforeEvent: 24},
     "users/provider_owner": {role: "provider", providerId: providerRef.id, accountStatus: "active", isActive: true},
+    ...(account.missingUser ? {} : {"users/customer_test": customerUser}),
+    ...(account.violationState ? {"customerViolationStates/customer_test": account.violationState} : {}),
     "providerPaymentAccounts/provider_test": {schemaVersion: 1, providerId: providerRef.id,
       ownerId: "provider_owner", linkedAccountType: "merchant", paymongoAccountId: "org_test",
       setupStatus: "ready", payoutReady: true},
@@ -48,6 +62,10 @@ async function convertFixture(maintenance, deliveryIncluded = false, quotedPrici
   const conversion = convertSpecialOfferToBooking({
     tx, reference, providerRef, now, eventStart,
     policyAcknowledgements: refund.acknowledgements,
+    customerAuth: {
+      emailVerified: account.emailVerified ?? true,
+      phoneNumber: "authPhoneNumber" in account ? account.authPhoneNumber : "+639171234567",
+    },
     provider: {ownerId: "provider_owner", verificationStatus: "approved", isActive: true,
       refundPolicy: refund.policy,
       providerServiceType: "catering", providerCategory: "catering_service", bookingLeadTimeDays: 0,
@@ -177,4 +195,38 @@ test("a new all-inclusive offer converts at the package subtotal without a separ
   assert.equal(booking.acceptedSpecialOffer.deliveryIncluded, true);
   assert.equal(Object.hasOwn(booking.acceptedSpecialOffer, "feeInCentavos"), false);
   assert.equal(booking.status, "waiting_for_down_payment");
+});
+
+test("unverified email, unverified phone, and restricted customers cannot convert a special offer into a booking", async () => {
+  const maintenance = {schemaVersion: 1, revision: 1, intake: false, publication: false};
+  for (const [label, account, expected] of [
+    ["unverified email", {emailVerified: false}, /Email verification is required/u],
+    ["unverified phone flag", {user: {isPhoneVerified: false}}, /Phone verification is required/u],
+    ["mismatched auth phone", {authPhoneNumber: undefined}, /Phone verification is required/u],
+    ["blocked account", {user: {isBlocked: true}}, /Account is unavailable/u],
+    ["active restriction", (() => {
+      const startedAtMs = Date.now() - 60_000;
+      return {
+        violationState: {
+          schemaVersion: 1,
+          revision: 3,
+          pending: [],
+          restriction: {
+            id: "strike_00000003",
+            basis: [
+              {id: "strike_00000001", occurredAtMs: startedAtMs - 120_000},
+              {id: "strike_00000002", occurredAtMs: startedAtMs - 60_000},
+              {id: "strike_00000003", occurredAtMs: startedAtMs},
+            ],
+            startedAtMs,
+            untilMs: startedAtMs + 7 * 24 * 60 * 60 * 1000,
+          },
+        },
+      };
+    })(), /New bookings are restricted/u],
+  ]) {
+    const {conversion, writes} = await convertFixture(maintenance, true, undefined, {}, account);
+    await assert.rejects(conversion, expected, `expected rejection for ${label}`);
+    assert.equal(writes.size, 0, `expected zero writes for ${label}`);
+  }
 });

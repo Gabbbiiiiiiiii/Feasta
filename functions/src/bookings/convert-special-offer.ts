@@ -14,7 +14,9 @@ import {db} from "../shared/firestore.js";
 import {serverTimestamp} from "../shared/timestamps.js";
 import {writeAuditLogInTransaction} from "../shared/audit.js";
 import {createNotificationInTransaction} from "../shared/notifications.js";
+import {assertBookingSubmissionAllowed} from "./booking-authorization.js";
 import {requireNewBookingCanonicalPaymentTerms} from "./canonical-booking-payment-policy.js";
+import {assertNoCustomerBookingRestriction} from "./customer-booking-restriction.js";
 import {loadBookingPaymentPolicySnapshot} from "./load-booking-payment-policy.js";
 import {bookingPolicyTimingV3, bookingPolicyV3Evidence} from "./booking-policy-v3.js";
 import {buildBookingPaymentAgreement} from "./booking-payment-agreement.js";
@@ -38,6 +40,10 @@ export async function convertSpecialOfferToBooking(input: {
   eventStart: number;
   now: number;
   policyAcknowledgements?: unknown;
+  customerAuth: {
+    emailVerified: boolean;
+    phoneNumber: string | undefined;
+  };
 }) {
   const {tx, reference, row, providerRef, provider, holds, eventStart, now} = input;
   const offer = row.priceOffer;
@@ -68,6 +74,15 @@ export async function convertSpecialOfferToBooking(input: {
       .where("eventDate", ">=", Timestamp.fromDate(date))
       .where("eventDate", "<", Timestamp.fromMillis(date.getTime() + 86_400_000))),
   ]);
+  if (!customerDoc.exists) {
+    throw new HttpsError("permission-denied", "Account is unavailable.");
+  }
+  await assertNoCustomerBookingRestriction(tx, db, row.customerId);
+  assertBookingSubmissionAllowed(
+    customerDoc.data() ?? {},
+    input.customerAuth.emailVerified,
+    input.customerAuth.phoneNumber,
+  );
   if (providerOperationalReason(row.providerId, provider, ownerDoc.data() ?? {}) ||
       providerPayoutReadinessReason({payoutSetupRequired: true, providerId: row.providerId,
         account: payoutDoc.data() ?? null})) {

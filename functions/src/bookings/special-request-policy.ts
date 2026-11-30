@@ -1,3 +1,5 @@
+import {isCanonicalClockTime} from "./catering-schedule.js";
+
 /** Internal workflow statuses. Booking and payment states are tracked separately. */
 export type SpecialRequestStatus =
   | "pending_review"
@@ -80,7 +82,14 @@ export function specialRequestPackageSubtotal(
 
 /** Older delivery requests remain eligible for a new all-inclusive quote. */
 export function isDropOffSpecialRequest(request: Readonly<Record<string, unknown>>): boolean {
-  return request.serviceTier === "drop_off" && request.eventEndTime == null &&
+  const hasValidEndTime =
+    request.eventEndTime == null ||
+    (typeof request.eventEndTime === "string" &&
+      typeof request.eventTime === "string" &&
+      isCanonicalClockTime(request.eventTime) &&
+      isCanonicalClockTime(request.eventEndTime) &&
+      request.eventEndTime.trim().slice(0, 5) > request.eventTime.trim().slice(0, 5));
+  return request.serviceTier === "drop_off" && hasValidEndTime &&
     (request.fulfillment == null || request.fulfillment === "delivery") &&
     typeof request.address === "string" && request.address.trim().length > 0;
 }

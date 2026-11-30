@@ -329,6 +329,23 @@ void main() {
       controller.state.gate.kind,
       AuthenticationGateKind.customerPhoneVerificationRequired,
     );
+    expect(controller.takePhoneVerificationPrompt(), isTrue);
+    expect(controller.takePhoneVerificationPrompt(), isFalse);
+
+    await controller.signOut();
+    await settleController();
+
+    repository.result = CustomerAccountLoadResult(
+      identity: identity,
+      userProfile: activeProfile(isPhoneVerified: false),
+    );
+    repository.emitAuth(identity);
+    await settleController();
+    expect(
+      controller.state.gate.kind,
+      AuthenticationGateKind.customerPhoneVerificationRequired,
+    );
+    expect(controller.takePhoneVerificationPrompt(), isTrue);
     await repository.close();
     controller.dispose();
   });

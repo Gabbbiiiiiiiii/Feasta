@@ -53,6 +53,7 @@ class CustomerAuthenticationController extends ChangeNotifier {
   CustomerAuthIdentity? get currentIdentity => repository.currentIdentity;
   bool modalSignInActive = false;
   bool _openingLoginHandled = false;
+  String? _phoneVerificationPromptedUid;
 
   /// Consumed once after restoration, for the lifetime of this app controller.
   bool takeOpeningLoginOffer() {
@@ -65,6 +66,23 @@ class CustomerAuthenticationController extends ChangeNotifier {
         state.gate.kind == AuthenticationGateKind.unauthenticated &&
         intendedLocation == CustomerAppLocations.browse &&
         !modalSignInActive;
+  }
+
+  /// Consumed once per signed-in customer identity when phone verification is
+  /// still incomplete. Resets on sign-out or account switch so a new login
+  /// prompts again.
+  bool takePhoneVerificationPrompt() {
+    final uid = currentIdentity?.uid;
+    if (uid == null ||
+        state.gate.kind !=
+            AuthenticationGateKind.customerPhoneVerificationRequired ||
+        modalSignInActive ||
+        _signingOut ||
+        _phoneVerificationPromptedUid == uid) {
+      return false;
+    }
+    _phoneVerificationPromptedUid = uid;
+    return true;
   }
 
   void endModalSignIn() {
@@ -177,6 +195,7 @@ class CustomerAuthenticationController extends ChangeNotifier {
       if (_preserveTerminalState) return;
       _consentRequired = false;
       _identity = null;
+      _phoneVerificationPromptedUid = null;
 
       _setState(
         const CustomerAuthenticationState(
@@ -197,6 +216,7 @@ class CustomerAuthenticationController extends ChangeNotifier {
     if (identityChanged) {
       _recoveryExhausted = false;
       _consentRequired = false;
+      _phoneVerificationPromptedUid = null;
       _identityGeneration++;
       unawaited(_accountSubscription?.cancel());
       _accountSubscription = null;
@@ -230,6 +250,7 @@ class CustomerAuthenticationController extends ChangeNotifier {
     _accountSubscription = null;
 
     _identity = null;
+    _phoneVerificationPromptedUid = null;
     _intendedLocation = CustomerAppLocations.browse;
     _reloadQueued = false;
     _forceRefreshQueued = false;
@@ -291,6 +312,7 @@ class CustomerAuthenticationController extends ChangeNotifier {
     if (identity == null) {
       _consentRequired = false;
       _identity = null;
+      _phoneVerificationPromptedUid = null;
       _initialAuthSeen = false;
       _initialTokenSeen = false;
 
@@ -345,6 +367,7 @@ class CustomerAuthenticationController extends ChangeNotifier {
     if (identityChanged) {
       _recoveryExhausted = false;
       _consentRequired = false;
+      _phoneVerificationPromptedUid = null;
       _identityGeneration++;
 
       unawaited(_accountSubscription?.cancel());

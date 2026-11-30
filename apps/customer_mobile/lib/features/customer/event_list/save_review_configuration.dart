@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import '../../../shared/models/booking_agreement.dart' show agreementMoney;
 import '../../../core/helpers/booking_preparation.dart';
 import '../../../shared/models/booking_contract.dart' show bookingTime;
 import '../../../shared/models/customer_event_list.dart';
 import '../../../shared/models/event_customization_data.dart';
 import '../../../shared/models/feasta_models.dart';
 import '../../../shared/models/food_choice_v2.dart';
+import 'event_list_add_feedback.dart';
 import 'event_list_controller.dart';
 import 'event_list_scope.dart';
 import 'event_list_store.dart';
@@ -152,6 +152,7 @@ class SaveReviewConfiguration extends StatefulWidget {
 }
 
 class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
+  final GlobalKey _addButtonKey = GlobalKey();
   EventListController? _controller;
   EventListAuthSession? _session;
   bool _busy = false, _saved = false;
@@ -242,6 +243,7 @@ class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
       );
       if (!_current) return;
       setState(() {
+        _busy = false;
         _saved = result == EventListResult.saved;
         _stale = _controller!.error is EventListStaleException;
         _message = _saved
@@ -280,127 +282,22 @@ class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
 
   Future<void> _showSavedSheet(CustomerEventListEntry entry) async {
     final navigator = Navigator.of(context);
-    final price = entry.configuration?.estimatedTotal;
-    final guests = widget.data.guestCount;
-    final details = [
-      if (price != null) agreementMoney((price * 100).round()),
-      '$guests guests',
-    ].join(' • ');
-    final viewList = await showModalBottomSheet<bool>(
+    await showEventListAddedFeedback(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) {
-        final theme = Theme.of(sheetContext);
-        final colors = theme.colorScheme;
-        return SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.pop(sheetContext),
-                    icon: const Icon(Icons.close),
-                  ),
-                ),
-                Icon(
-                  Icons.check_circle_outline,
-                  size: 56,
-                  color: colors.primary,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Saved to your Event List!',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${entry.packageName} has been saved. You can combine it with other services in your Event List.',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    border: Border.all(color: colors.outlineVariant),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: entry.imageUrl == null
-                            ? const SizedBox.square(
-                                dimension: 64,
-                                child: Icon(Icons.restaurant),
-                              )
-                            : Image.network(
-                                entry.imageUrl!,
-                                width: 64,
-                                height: 64,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) =>
-                                    const SizedBox.square(
-                                      dimension: 64,
-                                      child: Icon(Icons.restaurant),
-                                    ),
-                              ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              entry.packageName,
-                              style: theme.textTheme.titleSmall,
-                            ),
-                            Text(details),
-                            Text(
-                              'Catering Service',
-                              style: theme.textTheme.labelMedium,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: () => Navigator.pop(sheetContext, false),
-                  child: const Text('Browse other services →'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () => Navigator.pop(sheetContext, true),
-                  child: const Text('Go to Event List'),
-                ),
-              ],
-            ),
-          ),
+      sourceKey: _addButtonKey,
+      entry: entry,
+      displayPrice: entry.configuration?.estimatedTotal ?? entry.estimatedPrice,
+      selectionCount: _controller?.selectionCount ?? 1,
+      isCurrent: () => _current,
+      onViewEventList: () async {
+        await navigator.push<void>(
+          MaterialPageRoute(builder: (_) => const CustomerEventListScreen()),
         );
       },
+      onBrowseMore: () async {
+        await returnToCustomerRoot(navigator);
+      },
     );
-    if (!_current || viewList == null) return;
-    if (viewList) {
-      await navigator.push<void>(
-        MaterialPageRoute(builder: (_) => const CustomerEventListScreen()),
-      );
-    } else {
-      await returnToCustomerRoot(navigator);
-    }
   }
 
   @override
@@ -434,6 +331,7 @@ class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             OutlinedButton.icon(
+              key: _addButtonKey,
               onPressed:
                   _busy ||
                       _saved ||

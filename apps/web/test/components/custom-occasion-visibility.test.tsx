@@ -154,8 +154,11 @@ describe("custom occasion visibility & editor UX", () => {
       />,
     );
 
-    // Visible both in Supported event types and on the storefront package card.
-    expect(screen.getAllByText("Barangay Fiesta").length).toBeGreaterThanOrEqual(2);
+    // Visible on the storefront package card in the default Packages tab,
+    // and in Supported event types inside the About tab.
+    expect(screen.getByText("Barangay Fiesta")).toBeVisible();
+    fireEvent.click(screen.getByRole("tab", {name: "About"}));
+    expect(screen.getByText("Barangay Fiesta")).toBeVisible();
 
     render(
       <PackageDetail

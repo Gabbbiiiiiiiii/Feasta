@@ -182,11 +182,12 @@ describe("public ratings presentation", () => {
     render(<ProviderLogoCard provider={normalizePublicProvider("provider", {...provider, canonicalReviewCount: null}, owner)!} />);
     expect(screen.getByText("Ratings unavailable")).toBeVisible();
   });
-  it("places the profile anchor before location and the review section before planning", () => {
+  it("places the profile anchor before location and opens the review section before planning", () => {
     render(<ProviderProfile detail={{provider: {...normalizePublicProvider("provider", {...provider, ...counters}, owner)!, location: "Ormoc"}, packages: []}} />);
     const anchor = screen.getByRole("link", {name: "Read reviews"});
     expect(anchor).toHaveAttribute("href", "#provider-reviews");
     expect(anchor.compareDocumentPosition(screen.getByText("Ormoc")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(anchor);
     const section = screen.getByRole("region", {name: "Ratings & Reviews"});
     expect(section.id).toBe("provider-reviews");
     expect(section.compareDocumentPosition(screen.getByRole("heading", {name: "Found something that fits your celebration?"})) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

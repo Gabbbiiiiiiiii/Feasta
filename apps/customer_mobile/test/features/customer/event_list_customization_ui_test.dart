@@ -99,8 +99,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Customize Package').first, 100);
-    await tester.ensureVisible(find.text('Customize Package').first);
+    await tester.scrollUntilVisible(find.text('Set Event Details').first, 100);
+    await tester.ensureVisible(find.text('Set Event Details').first);
     await tester.pumpAndSettle();
   }
 
@@ -110,11 +110,11 @@ void main() {
 
     final before = Map<String, String>.from(memory.values);
 
-    await tester.tap(find.text('Customize Package'));
+    await tester.tap(find.text('Set Event Details'));
     await tester.pumpAndSettle();
 
     expect(find.byType(EventCustomizationScreen), findsNothing);
-    expect(find.text('Customize Package'), findsWidgets);
+    expect(find.text('Set Event Details'), findsWidgets);
     expect(memory.values, before);
   });
 
@@ -126,7 +126,7 @@ void main() {
 
     await show(tester);
 
-    await tester.tap(find.text('Customize Package'));
+    await tester.tap(find.text('Set Event Details'));
     await tester.pump();
 
     auth.switchTo('customer-other');
@@ -143,7 +143,7 @@ void main() {
   ) async {
     await show(tester);
     final before = Map<String, String>.from(memory.values);
-    await tester.tap(find.text('Customize Package'));
+    await tester.tap(find.text('Set Event Details'));
     await tester.pumpAndSettle();
     final destination = tester.widget<EventCustomizationScreen>(
       find.byType(EventCustomizationScreen),
@@ -160,7 +160,7 @@ void main() {
     expect(
       tester
           .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Customize Package'),
+            find.widgetWithText(FilledButton, 'Set Event Details'),
           )
           .onPressed,
       isNotNull,
@@ -179,7 +179,7 @@ void main() {
       final gate = Completer<PackageModel?>();
       repo.gate = gate;
       await show(tester);
-      await tester.tap(find.text('Customize Package'));
+      await tester.tap(find.text('Set Event Details'));
       await tester.pump();
       expect(find.text('Checking current package\u2026'), findsOneWidget);
       if (action == 'parent route') {
@@ -235,8 +235,8 @@ void main() {
         expect(await list.load(), EventListResult.loaded);
         await tester.pumpAndSettle();
         repo.gate = null;
-        await tester.ensureVisible(find.text('Customize Package'));
-        await tester.tap(find.text('Customize Package'));
+        await tester.ensureVisible(find.text('Set Event Details'));
+        await tester.tap(find.text('Set Event Details'));
         await tester.pumpAndSettle();
         expect(find.byType(EventCustomizationScreen), findsOneWidget);
       }
@@ -245,7 +245,7 @@ void main() {
 
   Future<void> openCustomization(WidgetTester tester) async {
     await show(tester);
-    await tester.tap(find.text('Customize Package'));
+    await tester.tap(find.text('Set Event Details'));
     await tester.pumpAndSettle();
   }
 
@@ -375,8 +375,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(EventCustomizationScreen), findsNothing);
       expect(drafts.writes, 1);
-      await tester.ensureVisible(find.text('Customize Package').first);
-      await tester.tap(find.text('Customize Package'));
+      await tester.ensureVisible(find.text('Set Event Details').first);
+      await tester.tap(find.text('Set Event Details'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         cityField(),
@@ -535,7 +535,7 @@ void main() {
       final gate = Completer<PackageModel?>();
       repo.gate = gate;
       await show(tester);
-      await tester.tap(find.text('Customize Package'));
+      await tester.tap(find.text('Set Event Details'));
       await tester.pump();
       await tester.ensureVisible(find.byTooltip('Clear list'));
       await tester.tap(find.byTooltip('Clear list'));
@@ -596,7 +596,7 @@ void main() {
     tester,
   ) async {
     await show(tester, platform: TargetPlatform.iOS);
-    await tester.tap(find.text('Customize Package'));
+    await tester.tap(find.text('Set Event Details'));
     await tester.pumpAndSettle();
     await edit(tester, 'Ormoc gesture');
     final gate = Completer<void>();
@@ -617,7 +617,7 @@ void main() {
     tester,
   ) async {
     await show(tester, platform: TargetPlatform.iOS);
-    await tester.tap(find.text('Customize Package'));
+    await tester.tap(find.text('Set Event Details'));
     await tester.pumpAndSettle();
     final gate = Completer<void>();
     drafts.gate = gate;
@@ -735,7 +735,7 @@ void main() {
     final gate = Completer<PackageModel?>();
     repo.gate = gate;
     await show(tester);
-    final action = find.bySemanticsLabel('Customize Package: Saved package');
+    final action = find.bySemanticsLabel('Set Event Details: Saved package');
     final enabled = tester.getSemantics(action).getSemanticsData();
     expect(enabled.flagsCollection.isButton, isTrue);
     expect(enabled.flagsCollection.isEnabled, Tristate.isTrue);
@@ -751,7 +751,7 @@ void main() {
     expect(progress.flagsCollection.isLiveRegion, isTrue);
     for (final label in ['Saved package', 'Other package']) {
       final disabled = tester
-          .getSemantics(find.bySemanticsLabel('Customize Package: $label'))
+          .getSemantics(find.bySemanticsLabel('Set Event Details: $label'))
           .getSemanticsData();
       expect(disabled.flagsCollection.isButton, isTrue);
       expect(disabled.flagsCollection.isEnabled, Tristate.isFalse);
@@ -787,7 +787,7 @@ void main() {
       if (outcome == 'price unavailable') {
         repo.current = preparationPackage({'price': -1});
       }
-      await tester.tap(find.text('Customize Package'));
+      await tester.tap(find.text('Set Event Details'));
       await tester.pumpAndSettle();
       final label = outcome == 'unavailable'
           ? 'This package is currently unavailable. Your saved selection has been kept.'
@@ -801,7 +801,7 @@ void main() {
       expect(feedback.flagsCollection.isLiveRegion, isTrue);
       final gate = Completer<PackageModel?>();
       repo.gate = gate;
-      await tester.tap(find.text('Customize Package'));
+      await tester.tap(find.text('Set Event Details'));
       await tester.pump();
       expect(find.bySemanticsLabel(label), findsNothing);
       gate.complete(preparationPackage());

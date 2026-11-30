@@ -49,6 +49,9 @@ test("special requests require a priced Drop-Off catering option and a delivery 
   assert.equal(dropOffSpecialRequestUnitPrice({serviceOptions: {drop_off: {price: 1500, enabled: false}}}, "catering"), null);
   const request = {serviceTier: "drop_off", eventEndTime: null, address: "Ormoc City"};
   assert.ok(isDropOffSpecialRequest(request));
+  assert.ok(isDropOffSpecialRequest({...request, eventTime: "10:30", eventEndTime: "11:00"}));
+  assert.ok(!isDropOffSpecialRequest({...request, eventTime: "11:00", eventEndTime: "10:30"}));
+  assert.ok(!isDropOffSpecialRequest({...request, eventTime: "11:00", eventEndTime: "11:00"}));
   assert.ok(isDropOffSpecialRequest({...request, fulfillment: "delivery"}));
   assert.ok(!isDropOffSpecialRequest({...request, fulfillment: "pickup"}));
   assert.ok(!isDropOffSpecialRequest({...request, serviceTier: "buffet_setup"}));

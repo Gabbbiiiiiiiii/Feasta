@@ -1245,9 +1245,21 @@ export default function CustomerPhoneVerificationForm({
                     )
                   }
                   className="rounded-[10px]"
-                  onClick={() =>
-                    void sendCode()
-                  }
+                  onClick={() => {
+                    const normalizedInitial =
+                      normalizePhilippineMobile(
+                        initialPhoneNumber,
+                      );
+                    const resendTarget =
+                      session?.phoneNumber &&
+                      session.phoneNumber !==
+                        normalizedInitial
+                        ? session.phoneNumber
+                        : undefined;
+                    void sendCode(
+                      resendTarget,
+                    );
+                  }}
                 >
                   <RefreshCw
                     aria-hidden="true"
@@ -1442,7 +1454,7 @@ function customerLoginDestination(
 ): string {
   const parameters =
     new URLSearchParams({
-      returnTo,
+      next: returnTo,
     });
 
   return `/login?${parameters.toString()}`;

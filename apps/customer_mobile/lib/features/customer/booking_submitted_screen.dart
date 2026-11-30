@@ -6,7 +6,11 @@ import '../../core/theme/app_sizes.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/widgets/widgets.dart';
+import '../../shared/models/customer_event_list.dart';
 import 'customer_main_screen.dart';
+import 'event_list/customer_event_list_screen.dart';
+import 'event_list/event_list_scope.dart';
+import 'event_list/shared_event_details.dart';
 
 class BookingSubmittedScreen extends StatelessWidget {
   const BookingSubmittedScreen({
@@ -36,8 +40,24 @@ class BookingSubmittedScreen extends StatelessWidget {
     );
   }
 
+  void _openEventList(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CustomerEventListScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final eventList = EventListScope.maybeOf(context)?.list;
+    final remainingProviders = <CustomerEventListEntry>[];
+    final seenProviderIds = <String>{};
+    for (final entry in eventList?.entries ?? const <CustomerEventListEntry>[]) {
+      if (seenProviderIds.add(entry.providerId)) {
+        remainingProviders.add(entry);
+      }
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -101,6 +121,14 @@ class BookingSubmittedScreen extends StatelessWidget {
               const SizedBox(height: AppSpacing.md),
 
               const _ImportantNotice(),
+
+              if (remainingProviders.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                _NextEventListProviderCard(
+                  remainingProviders: remainingProviders,
+                  onOpenEventList: () => _openEventList(context),
+                ),
+              ],
 
               const SizedBox(height: AppSpacing.xl),
 
@@ -618,6 +646,131 @@ class _ImportantNotice extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NextEventListProviderCard extends StatelessWidget {
+  const _NextEventListProviderCard({
+    required this.remainingProviders,
+    required this.onOpenEventList,
+  });
+
+  final List<CustomerEventListEntry> remainingProviders;
+  final VoidCallback onOpenEventList;
+
+  @override
+  Widget build(BuildContext context) {
+    final next = remainingProviders.first;
+    final count = remainingProviders.length;
+    final config = next.configuration;
+    final price = config == null ? next.estimatedPrice : config.estimatedTotal;
+
+    final scheduleText = config == null
+        ? 'Ready to set your event details'
+        : '${formatSharedEventDate(config.event.eventDate)} · '
+              '${formatSharedEventClock(config.event.eventTime) ?? config.event.eventTime}–'
+              '${formatSharedEventClock(config.event.eventEndTime) ?? config.event.eventEndTime} · '
+              '${config.event.guestCount} guests';
+
+    final detailsLine = price != null
+        ? '$scheduleText · ${FeastaPriceFormatter.format(price)}'
+        : scheduleText;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.large),
+        border: Border.all(
+          color: AppColors.primary.withValues(alpha: 0.25),
+          width: 1.2,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.primarySubtle,
+                  borderRadius: BorderRadius.circular(AppRadius.medium),
+                ),
+                child: const Icon(
+                  Icons.storefront_outlined,
+                  color: AppColors.primaryStrong,
+                  size: AppSizes.iconMedium,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      count == 1
+                          ? '1 MORE PROVIDER IN YOUR EVENT LIST'
+                          : '$count MORE PROVIDERS IN YOUR EVENT LIST',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.primaryStrong,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${next.providerName} · ${next.packageName}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.label.copyWith(
+                        color: AppColors.mainText,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      detailsLine,
+                      style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.secondaryTextAccessible,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(double.infinity, 44),
+                shape: const StadiumBorder(),
+              ),
+              onPressed: onOpenEventList,
+              icon: const Icon(Icons.checklist_rounded, size: 18),
+              label: Text(
+                count == 1
+                    ? 'Continue to ${next.providerName}'
+                    : 'Open Event List ($count left)',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
         ],

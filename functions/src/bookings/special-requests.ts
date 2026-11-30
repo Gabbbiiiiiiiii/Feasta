@@ -14,6 +14,7 @@ import {
   PLATFORM_COMMISSION_MODEL_CUSTOMER_PAID_FLAT_V1,
   resolvePlatformCommissionRateBps,
 } from "../payments/platform-commission-policy.js";
+import {getAuth} from "firebase-admin/auth";
 import {Timestamp} from "firebase-admin/firestore";
 import {AVAILABILITY_COUNTED_REQUEST_STATUSES, manilaDateFromKey, validateProviderAvailability} from "../provider-availability/validate-provider-availability.js";
 import {createHash} from "node:crypto";
@@ -28,8 +29,10 @@ import {enforceCallableRateLimit} from "../shared/rate-limit.js";
 import {serverTimestamp} from "../shared/timestamps.js";
 import {requireActiveServiceCategoryInTransaction} from "../shared/service-category-policy.js";
 import {requireCustomerPackageV2} from "../packages/customer-package-v2.js";
-import {isCanonicalClockTime} from "./catering-schedule.js";
+import {assertBookingSubmissionAllowed} from "./booking-authorization.js";
+import {isCanonicalClockTime, normalizeCateringSchedule} from "./catering-schedule.js";
 import {bookingPolicyTimingV3} from "./booking-policy-v3.js";
+import {assertNoCustomerBookingRestriction} from "./customer-booking-restriction.js";
 import {dropOffSpecialRequestUnitPrice, isDropOffSpecialRequest, nextSpecialRequestStatus, specialRequestPackageSubtotal} from "./special-request-policy.js";
 
 const requests = db.collection("specialRequests");
@@ -53,6 +56,12 @@ export const submitSpecialRequest = onCall(appCheckCallableOptions, async reques
   const {uid} = requireAuth(request);
   await requireRole(uid, ["customer"]);
   await enforceCallableRateLimit(request, {scope: "specialRequests.submit", limit: 12, windowSeconds: 600});
+  const authUser = await getAuth().getUser(uid);
+  if (authUser.disabled) {
+    throw new HttpsError("permission-denied", "Account is unavailable.");
+  }
+  const emailVerified = request.auth?.token.email_verified === true;
+  const authPhoneNumber = authUser.phoneNumber;
 
   const input = request.data ?? {};
   const packageId = documentId(input.packageId);
@@ -63,7 +72,7 @@ export const submitSpecialRequest = onCall(appCheckCallableOptions, async reques
   }
   if ((input.serviceTier != null && input.serviceTier !== "drop_off") ||
       (input.fulfillment != null && input.fulfillment !== "delivery") ||
-      input.eventEndTime != null || input.feeInCentavos != null) {
+      input.feeInCentavos != null) {
     throw new HttpsError("invalid-argument", "Special requests only support Drop-Off catering with delivery included.");
   }
   const serviceTier = "drop_off";
@@ -73,13 +82,31 @@ export const submitSpecialRequest = onCall(appCheckCallableOptions, async reques
       !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== eventDate) {
     throw new HttpsError("invalid-argument", "Select a valid event date.");
   }
-  if (!isCanonicalClockTime(input.eventTime)) {
-    throw new HttpsError("invalid-argument", "Enter a valid Drop-Off Time.");
+  const hasEndTime =
+    input.eventEndTime != null &&
+    !(typeof input.eventEndTime === "string" && input.eventEndTime.trim() === "");
+  let eventTime: string;
+  let eventEndTime: string | null = null;
+  if (hasEndTime) {
+    const schedule = normalizeCateringSchedule({
+      serviceTier,
+      eventTime: input.eventTime,
+      eventEndTime: input.eventEndTime,
+    });
+    if (!schedule.ok) {
+      throw new HttpsError("invalid-argument", schedule.message);
+    }
+    eventTime = schedule.value.eventTime;
+    eventEndTime = schedule.value.eventEndTime;
+  } else {
+    if (!isCanonicalClockTime(input.eventTime)) {
+      throw new HttpsError("invalid-argument", "Enter a valid Drop-Off Time.");
+    }
+    eventTime = input.eventTime.trim().slice(0, 5);
   }
-  const eventTime = input.eventTime.trim().slice(0, 5);
   const details = {
     packageId, quantity, serviceTier, eventDate, eventTime,
-    eventEndTime: null,
+    eventEndTime,
     address: boundedText(input.address, "delivery address", 500),
     instructions: boundedText(input.instructions, "special instructions", 2000, false),
     deliveryInstructions: boundedText(input.deliveryInstructions, "delivery instructions", 1000, false),
@@ -94,7 +121,7 @@ export const submitSpecialRequest = onCall(appCheckCallableOptions, async reques
     ]);
     if (existing.exists) {
       const legacyDetails = {packageId, quantity, fulfillment: "delivery", serviceTier, eventDate, eventTime,
-        eventEndTime: null, address: details.address, instructions: details.instructions,
+        eventEndTime, address: details.address, instructions: details.instructions,
         deliveryInstructions: details.deliveryInstructions};
       const legacyFingerprint = createHash("sha256").update(JSON.stringify(legacyDetails)).digest("hex");
       if (![fingerprint, legacyFingerprint].includes(existing.get("fingerprint"))) {
@@ -102,6 +129,15 @@ export const submitSpecialRequest = onCall(appCheckCallableOptions, async reques
       }
       return {id};
     }
+    if (!customerSnapshot.exists) {
+      throw new HttpsError("permission-denied", "Account is unavailable.");
+    }
+    await assertNoCustomerBookingRestriction(tx, db, uid);
+    assertBookingSubmissionAllowed(
+      customerSnapshot.data() ?? {},
+      emailVerified,
+      authPhoneNumber,
+    );
     if (Date.parse(`${eventDate}T${eventTime}:00+08:00`) <= Date.now()) {
       throw new HttpsError("invalid-argument", "Choose a future event date and time.");
     }
@@ -251,6 +287,17 @@ export const updateSpecialRequest = onCall(appCheckCallableOptions, async reques
   }
   await requireRole(uid, [providerView ? "provider" : "customer"]);
   await enforceCallableRateLimit(request, {scope: "specialRequests.update", limit: 30, windowSeconds: 600});
+  let customerAuth: {emailVerified: boolean; phoneNumber: string | undefined} | undefined;
+  if (acceptingOffer) {
+    const authUser = await getAuth().getUser(uid);
+    if (authUser.disabled) {
+      throw new HttpsError("permission-denied", "Account is unavailable.");
+    }
+    customerAuth = {
+      emailVerified: request.auth?.token.email_verified === true,
+      phoneNumber: authUser.phoneNumber,
+    };
+  }
   const id = documentId(request.data?.id);
   const message = boundedText(request.data?.message, "message", 2000, action !== "cancel" && action !== "declineOffer" && !sendingOffer && !acceptingOffer);
   return db.runTransaction(async tx => {
@@ -403,7 +450,8 @@ export const updateSpecialRequest = onCall(appCheckCallableOptions, async reques
       }
       if (!provider) throw new HttpsError("failed-precondition", "The provider is unavailable.");
       return convertSpecialOfferToBooking({tx, reference, row, providerRef, provider, holds, eventStart, now,
-        policyAcknowledgements: request.data?.policyAcknowledgements});
+        policyAcknowledgements: request.data?.policyAcknowledgements,
+        customerAuth: customerAuth ?? {emailVerified: false, phoneNumber: undefined}});
     }
     if (provider && Object.hasOwn(provider.specialOfferHolds ?? {}, id)) {
       delete holds[id];

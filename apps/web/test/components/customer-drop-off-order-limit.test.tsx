@@ -25,10 +25,16 @@ it("shows the subtotal at the limit and blocks quantities above it", () => {
   }
 });
 
-it("uses a single unit when the package has a limit of one", () => {
+it("shows a fixed single-unit quantity when the package has a limit of one", () => {
   render(<SpecialRequestForm packageId="lechon" providerId="provider" price={3000} maxQuantity={1} />);
   fireEvent.click(screen.getByRole("button", {name: "Special Request"}));
   const dialog = within(screen.getByRole("dialog", {name: "Special Request"}));
-  expect(dialog.queryByLabelText(/Quantity/)).not.toBeInTheDocument();
+  const quantity = dialog.getByLabelText(/Quantity/);
+  expect(quantity).toBeVisible();
+  expect(quantity).toHaveValue("1");
+  expect(quantity).toHaveAttribute("readonly");
+  expect(dialog.getByText("This package is limited to 1 per order by the provider.")).toBeVisible();
+  fireEvent.change(quantity, {target: {value: "3"}});
+  expect(quantity).toHaveValue("1");
   expect(dialog.getByText(/Estimated subtotal.*3,000/)).toBeVisible();
 });

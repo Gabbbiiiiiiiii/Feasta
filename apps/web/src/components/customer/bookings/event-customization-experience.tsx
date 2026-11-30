@@ -1,11 +1,17 @@
 "use client";
 import {cloudEventListSaveFeedback} from "@/lib/customer/event-list/customer-event-list-save-feedback";
+import {
+  captureEventListSourceRect,
+  dispatchEventListItemAdded,
+  type EventListItemAddedPayload,
+} from "@/lib/customer/event-list/event-list-add-feedback";
 import type {CloudSaveOutcome} from "@/lib/customer/event-list/use-customer-event-list-cloud-async";
 import {clearBestFitSession} from "@/lib/customer/providers/clear-best-fit-session";
 
 import {ServicePortfolioGallery} from "@/components/shared/service-portfolio-gallery";
 import {FreelanceServiceSummary} from "@/components/shared/freelance-service-summary";
-import {sharedEventCandidates, compatibleSharedEvent} from "@/lib/customer/event-list/shared-event-details";
+import {SharedEventDetailsCard} from "@/components/customer/event-list/shared-event-details-card";
+import {planSharedEventPrefill, sharedEventCandidates} from "@/lib/customer/event-list/shared-event-details";
 
 import type {ComponentProps} from "react";
 import {useCustomerEventListSession} from "@/lib/customer/event-list/customer-event-list";
@@ -220,8 +226,12 @@ function EventCustomizationExperienceSession({
     const projection = toWebItem(entry);
     return projection.status === "supported" ? [projection.item] : [];
   }) ?? [];
+  const cloudItemsRef = useRef(cloudItems);
+  useEffect(() => {
+    cloudItemsRef.current = cloudItems;
+  }, [cloudItems]);
   const readEventListItems = () => CUSTOMER_EVENT_LIST_CLOUD_ENABLED
-    ? cloudItems : readItems();
+    ? cloudItemsRef.current : readItems();
   const {
     packageRecord,
     provider,
@@ -232,6 +242,7 @@ function EventCustomizationExperienceSession({
     item.type !== "custom_menu" && item.packageId === packageRecord.id && item.providerId === provider.id));
 
   const [sharedDetailsDismissed, setSharedDetailsDismissed] = useState(false);
+  const [sharedDetailsBusySignature, setSharedDetailsBusySignature] = useState<string | null>(null);
   const sharedDetailsOperation = useRef(0);
   const [sharedDetailsNotice, setSharedDetailsNotice] = useState<string | null>(null);
   const [step, setStep] = useState(1);
@@ -289,6 +300,10 @@ function EventCustomizationExperienceSession({
   const canSaveEventList = draftOwner.startsWith("customer:");
   const eventListSaveBusy = useRef(false);
   const eventListSaveGeneration = useRef(0);
+  const pendingEventListAddFeedback = useRef<{
+    generation: number;
+    payload: EventListItemAddedPayload;
+  } | null>(null);
   const [savingEventList, setSavingEventList] = useState(false);
   const [storedEventListFeedback, setEventListFeedback] = useState<{
     signature: string; message: string; success: boolean; cloudOutcome?: CloudSaveOutcome;
@@ -298,7 +313,22 @@ function EventCustomizationExperienceSession({
         storedEventListFeedback.cloudOutcome, cloudList.state, cloudList.recovery,
       )}
     : storedEventListFeedback;
-  useEffect(() => () => {eventListSaveGeneration.current += 1;}, [draftOwner]);
+  useEffect(() => () => {
+    eventListSaveGeneration.current += 1;
+    pendingEventListAddFeedback.current = null;
+  }, [draftOwner]);
+  useEffect(() => {
+    const pending = pendingEventListAddFeedback.current;
+    if (!pending) return;
+    if (pending.generation !== eventListSaveGeneration.current) {
+      pendingEventListAddFeedback.current = null;
+      return;
+    }
+    if (eventListFeedback?.success === true && hasSavedConfiguration) {
+      pendingEventListAddFeedback.current = null;
+      dispatchEventListItemAdded(pending.payload);
+    }
+  }, [eventListFeedback?.success, hasSavedConfiguration]);
   const [freshAttempt, setFreshAttempt] = useState(false);
   const [unresolvedRequest, setUnresolvedRequest] = useState(false);
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
@@ -456,8 +486,13 @@ const submissionIdentityRef =
     themeInspiration: offerSelection.themeInspiration,
   });
 
-  const sharedDetailsSignature = useRef(currentCustomizationSignature);
-  useEffect(() => {sharedDetailsSignature.current = currentCustomizationSignature;}, [currentCustomizationSignature]);
+  const currentEventDetailsSignature = JSON.stringify(draft);
+  const sharedDetailsSignature = useRef(currentEventDetailsSignature);
+  useEffect(() => {sharedDetailsSignature.current = currentEventDetailsSignature;}, [currentEventDetailsSignature]);
+
+  const [initialEventDetailsSignature] = useState(currentEventDetailsSignature);
+  const hasEventDetailsEntered =
+    currentEventDetailsSignature !== initialEventDetailsSignature;
 
   const [initialCustomizationSignature] =
     useState(currentCustomizationSignature);
@@ -774,13 +809,21 @@ const submissionIdentityRef =
     setOfferSelectionError(null);
   }
 
-  async function saveConfigurationToEventList({updateExisting = false} = {}) {
+  async function saveConfigurationToEventList({
+    updateExisting = false,
+    sourceElement = null,
+  }: {
+    updateExisting?: boolean;
+    sourceElement?: HTMLElement | null;
+  } = {}) {
     if (!canSaveEventList || eventListRestoreBlocked || restoredOptionsNeedReview) return;
     if (eventListSaveBusy.current || isSubmitting || step !== 3 ||
         (hasSavedConfiguration && eventListFeedback?.success && eventListFeedback.signature === eventListSaveSignature)) return;
     eventListSaveBusy.current = true;
     setSavingEventList(true);
     const generation = eventListSaveGeneration.current;
+    const isNewAdd = !updateExisting && !eventListEditProviderId;
+    const sourceRect = isNewAdd ? captureEventListSourceRect(sourceElement) : null;
     const feedback = (message: string, success = false, cloudOutcome?: CloudSaveOutcome) => {
       if (generation === eventListSaveGeneration.current) {
         setEventListFeedback({signature: eventListSaveSignature, message, success, cloudOutcome});
@@ -841,6 +884,14 @@ const submissionIdentityRef =
       const item = {providerId: provider.id, packageId: packageRecord.id,
         providerName: provider.businessName, packageName: packageRecord.name, price: packageRecord.price,
         imageUrl: packageRecord.imageUrl, packageHref, configuration};
+      const addFeedbackPayload: EventListItemAddedPayload = {
+        packageId: item.packageId,
+        packageName: item.packageName,
+        providerName: item.providerName,
+        price: configuration.estimatedTotal ?? item.price,
+        imageUrl: item.imageUrl,
+        sourceRect,
+      };
       if (CUSTOMER_EVENT_LIST_CLOUD_ENABLED) {
         const original = canonicalEditOriginal.current;
         const patch: Record<string, unknown> = {...configuration};
@@ -866,12 +917,24 @@ const submissionIdentityRef =
           ? "Cloud Event List confirmed. Revalidation required; nothing is reserved."
           : "Cloud save accepted. Waiting for Firestore confirmation; nothing is reserved.",
         result.status === "confirmed", result);
+        if (isNewAdd && generation === eventListSaveGeneration.current) {
+          if (result.status === "confirmed") {
+            pendingEventListAddFeedback.current = null;
+            dispatchEventListItemAdded(addFeedbackPayload);
+          } else {
+            pendingEventListAddFeedback.current = {generation, payload: addFeedbackPayload};
+          }
+        }
       } else {
         const saved = addItem(item);
         feedback(saved ? "Saved to Event List. Configured — revalidation required. Nothing is reserved."
           : "Could not verify your Event List in browser storage. Check storage access and retry.", saved);
+        if (saved && isNewAdd && generation === eventListSaveGeneration.current) {
+          dispatchEventListItemAdded(addFeedbackPayload);
+        }
       }
     } catch (error) {
+      pendingEventListAddFeedback.current = null;
       feedback(CUSTOMER_EVENT_LIST_CLOUD_ENABLED
         ? (error instanceof Error ? error.message : "Cloud save not confirmed; review recovery state.")
         : "Could not verify your Event List in browser storage. Check storage access and retry.");
@@ -1723,34 +1786,87 @@ function discardAndLeave() {
         {step === 1 && initialPlanningContext && !eventListEditProviderId && !hasSavedConfiguration && <p className="text-sm text-muted-foreground">
           Filled from your event plan. You can update these details before continuing.
         </p>}
-        {savedDraft.isReady && savedDraft.isFresh && canSaveEventList && !eventListEditProviderId && !initialEventContext && !hasSavedConfiguration && !hasMeaningfulChanges && !sharedDetailsDismissed && sharedEventCandidates(eventListItems, provider.id).length > 0 ? <section aria-label="Reuse event details" className="rounded-xl border p-4 space-y-2">
-          <p>{sharedEventCandidates(eventListItems, provider.id).length > 1 ? "Saved event details conflict. Choose the event plan to reuse, or enter new details." : "Reuse your saved event details for this provider?"}</p>
-          <p className="text-sm">All details stay editable. Check availability for this provider. Unsupported values need your input.</p>
-          {sharedEventCandidates(eventListItems, provider.id).map(candidate => <Button key={candidate.signature} variant="secondary" className="h-auto w-full whitespace-normal text-left" onClick={async () => {
-            const operation = ++sharedDetailsOperation.current;
-            const generation = eventListSaveGeneration.current;
-            const signature = currentCustomizationSignature;
-            const current = sharedEventCandidates(readEventListItems(), provider.id).find(item => item.signature === candidate.signature);
-            if (!current) return;
-            const values = compatibleSharedEvent(current.event, {eventTypes: packageRecord.occasionMatchIds ?? [packageRecord.eventType], minimum: Math.max(packageRecord.minimumGuests ?? 1, provider.minimumGuests ?? 1), maximum: Math.min(packageRecord.maximumGuests ?? 10000, provider.maximumGuests ?? 10000), earliestDate: tomorrowDateValue()});
-            if (values.eventDate) {
-              try {
-                const calendar = await getCustomerProviderCalendarAvailability(provider.id, values.eventDate.slice(0, 7));
-                if (calendar.dates.some(row => row.date === values.eventDate)) {
-                  delete values.eventDate; delete values.eventTime; delete values.eventEndTime;
+        {savedDraft.isReady && savedDraft.isFresh && canSaveEventList && !eventListEditProviderId && !initialEventContext && !hasSavedConfiguration && !hasEventDetailsEntered && !sharedDetailsDismissed ? (
+          <SharedEventDetailsCard
+            candidates={sharedEventCandidates(eventListItems, provider.id)}
+            busySignature={sharedDetailsBusySignature}
+            onSelect={async (candidate) => {
+              const operation = ++sharedDetailsOperation.current;
+              const generation = eventListSaveGeneration.current;
+              const signature = currentEventDetailsSignature;
+              const current = sharedEventCandidates(readEventListItems(), provider.id).find(
+                (item) => item.signature === candidate.signature,
+              );
+              if (!current) return;
+              setSharedDetailsBusySignature(candidate.signature);
+              let dateUnavailable = false;
+              const earliestDate = tomorrowDateValue();
+              if (current.event.eventDate >= earliestDate) {
+                try {
+                  const calendar = await getCustomerProviderCalendarAvailability(
+                    provider.id,
+                    current.event.eventDate.slice(0, 7),
+                  );
+                  if (calendar.dates.some((row) => row.date === current.event.eventDate)) {
+                    dateUnavailable = true;
+                  }
+                } catch {
+                  dateUnavailable = true;
                 }
-              } catch {
-                delete values.eventDate; delete values.eventTime; delete values.eventEndTime;
               }
-            }
-            if (operation !== sharedDetailsOperation.current || generation !== eventListSaveGeneration.current || signature !== sharedDetailsSignature.current || !sharedEventCandidates(readEventListItems(), provider.id).some(item => item.signature === candidate.signature)) return;
-            setDraft(value => ({...value, ...values}));
-            setSharedDetailsNotice("Shared event details applied where supported. Review the date, guest count and venue; availability and current terms still require verification.");
-            setSharedDetailsDismissed(true);
-          }}>Use {candidate.providerName}: {candidate.event.eventType}, {candidate.event.eventDate} {candidate.event.eventTime} to {candidate.event.eventEndTime}, {candidate.event.guestCount} guests, {candidate.event.eventLocation}, {candidate.event.eventAddress}</Button>)}
-          <Button variant="secondary" onClick={() => {sharedDetailsOperation.current += 1; setSharedDetailsDismissed(true);}}>Enter new details</Button>
-        </section> : null}
-        {sharedDetailsNotice ? <p role="status">{sharedDetailsNotice}</p> : null}
+              if (operation === sharedDetailsOperation.current) {
+                setSharedDetailsBusySignature(null);
+              }
+              if (
+                operation !== sharedDetailsOperation.current ||
+                generation !== eventListSaveGeneration.current ||
+                signature !== sharedDetailsSignature.current ||
+                !sharedEventCandidates(readEventListItems(), provider.id).some(
+                  (item) => item.signature === candidate.signature,
+                )
+              ) {
+                return;
+              }
+              const plan = planSharedEventPrefill(current, {
+                eventTypes: packageRecord.occasionMatchIds ?? [packageRecord.eventType],
+                minimum: Math.max(packageRecord.minimumGuests ?? 1, provider.minimumGuests ?? 1),
+                maximum: Math.min(packageRecord.maximumGuests ?? 10000, provider.maximumGuests ?? 10000),
+                earliestDate,
+                dateUnavailable,
+                selectedServiceTier: offerSelection.serviceTier,
+                availableTiers: offerSelection.availableTiers,
+              });
+              if (plan.matchedServiceTier) {
+                selectServiceTier(plan.matchedServiceTier);
+              }
+              setDraft((value) => ({
+                ...value,
+                ...(plan.values.eventType ? {eventType: plan.values.eventType} : {}),
+                eventDate: plan.values.eventDate ?? "",
+                eventTime: plan.values.eventTime ?? "",
+                eventEndTime: plan.values.eventEndTime ?? "",
+                ...(plan.values.guestCount ? {guestCount: plan.values.guestCount} : {}),
+                eventLocation: plan.values.eventLocation || value.eventLocation,
+                eventAddress: plan.values.eventAddress,
+              }));
+              setSharedDetailsNotice(plan.summary);
+              setSharedDetailsDismissed(true);
+            }}
+            onDismiss={() => {
+              sharedDetailsOperation.current += 1;
+              setSharedDetailsBusySignature(null);
+              setSharedDetailsDismissed(true);
+            }}
+          />
+        ) : null}
+        {sharedDetailsNotice ? (
+          <p
+            role="status"
+            className="rounded-xl border border-primary/20 bg-primary-tint/50 px-3.5 py-2.5 text-sm text-foreground"
+          >
+            {sharedDetailsNotice}
+          </p>
+        ) : null}
 
         {planningOnly ? <p className="text-xs leading-5 text-muted-foreground">Plan your event here. Sign in to check availability, review refund policies, and submit a booking. Nothing is reserved yet.</p> : null}
               <p role="status" aria-live="polite" aria-atomic="true"
@@ -2505,7 +2621,7 @@ function discardAndLeave() {
               }
               themeNotes={offerSelection.themeInspiration.notes}
               isSubmitting={isSubmitting}
-              onAddToEventList={() => void saveConfigurationToEventList()}
+              onAddToEventList={(sourceElement) => void saveConfigurationToEventList({sourceElement})}
               savingEventList={savingEventList}
               eventListAlreadySaved={
                 (!eventListEditProviderId && hasSavedConfiguration) ||
@@ -3147,7 +3263,7 @@ function BookingReview({
   themeNotes: string;
 
   isSubmitting: boolean;
-  onAddToEventList: () => void;
+  onAddToEventList: (sourceElement?: HTMLElement | null) => void;
   savingEventList: boolean;
   eventListSaveDisabled: boolean;
   eventListAlreadySaved: boolean;
@@ -3640,7 +3756,7 @@ function BookingReview({
             <Button
               type="button"
               variant="secondary"
-              onClick={onAddToEventList}
+              onClick={(event) => onAddToEventList(event.currentTarget)}
               disabled={eventListSaveDisabled}
               aria-busy={savingEventList}
               className="min-h-12 rounded-full px-5"

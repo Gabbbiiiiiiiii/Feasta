@@ -18,6 +18,7 @@ export type AccountManagementProfile = {
   privacyPolicyVersion: string;
   customer: {
     phoneNumber: string;
+    phoneVerified?: boolean;
     address: string;
     city: string;
     province: string;
@@ -96,6 +97,7 @@ export async function loadAccountManagementProfile(
     customer: customer
       ? {
           phoneNumber: stringValue(customer.phoneNumber),
+          phoneVerified: account.isPhoneVerified,
           address: stringValue(customer.address),
           city: stringValue(customer.city),
           province: stringValue(customer.province),

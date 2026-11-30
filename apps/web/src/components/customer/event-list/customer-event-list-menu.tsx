@@ -2,10 +2,12 @@
 
 import {
   ArrowRight,
-  PackageOpen,
-  Plus,
   ListChecks,
+  PackageOpen,
+  Pencil,
+  Plus,
   StickyNote,
+  Store,
   Trash2,
   X,
 } from "lucide-react";
@@ -18,18 +20,45 @@ import {
 } from "react";
 import {createPortal} from "react-dom";
 
+import {Button} from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  canonicalPackageEditHref,
+  eventListPackageEditHref,
+} from "@/lib/customer/event-list/configuration-edit";
 import {
   CUSTOMER_EVENT_LIST_OPEN_EVENT,
   customerEventListItemKey,
   useCustomerEventList,
   useCustomerEventListSession,
+  type CustomerCustomMenuEventListItem,
+  type CustomerEventListItem,
+  type CustomerPackageEventListItem,
 } from "@/lib/customer/event-list/customer-event-list";
+import {presentCloudDrawerEntry} from "@/lib/customer/event-list/customer-event-list-drawer-presentation";
+import {useCustomerEventListCloudAsync} from "@/lib/customer/event-list/use-customer-event-list-cloud-async";
+import {
+  formatCustomerEventDate,
+  formatCustomerEventTime,
+} from "@/lib/customer/planning/event-planning-context";
 import {menuServingGuestLabel} from "@/lib/provider/provider-menu";
 import {cn} from "@/lib/utils";
-import {useCustomerEventListCloudAsync} from "@/lib/customer/event-list/use-customer-event-list-cloud-async";
-import {presentCloudDrawerEntry} from "@/lib/customer/event-list/customer-event-list-drawer-presentation";
-import type {CustomerEventListItem} from "@/lib/customer/event-list/customer-event-list";
+
 import {CustomerEventListCloudDrawer} from "./customer-event-list-cloud-drawer";
+import {EventListAddFeedback} from "./event-list-add-feedback";
+
+type DrawerProviderGroup = {
+  providerId: string;
+  providerName: string;
+  items: CustomerEventListItem[];
+};
 
 export function CustomerEventListMenu({
   authenticated: authenticatedProp,
@@ -40,30 +69,29 @@ export function CustomerEventListMenu({
   const cloud = useCustomerEventListCloudAsync();
   const authenticated = authenticatedProp && !!session.user;
   const [previousSession, setPreviousSession] = useState(session.generation);
-  const [requestedOpen, setOpen] =
-    useState(false);
+  const [requestedOpen, setOpen] = useState(false);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [iconArriving, setIconArriving] = useState(false);
   if (previousSession !== session.generation) {
     setPreviousSession(session.generation);
     setOpen(false);
+    setClearConfirmOpen(false);
   }
   const [previousAuthenticated, setPreviousAuthenticated] = useState(authenticated);
   if (previousAuthenticated !== authenticated) {
     setPreviousAuthenticated(authenticated);
     setOpen(false);
+    setClearConfirmOpen(false);
   }
   const open = authenticated && requestedOpen;
-  const mounted =
-    useSyncExternalStore(
-      subscribeToNothing,
-      () => true,
-      () => false,
-    );
+  const mounted = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
 
-  const triggerRef =
-    useRef<HTMLButtonElement>(null);
-
-  const closeRef =
-    useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   const {
     items: localItems,
@@ -72,81 +100,138 @@ export function CustomerEventListMenu({
     clearItems: clearLocalItems,
   } = useCustomerEventList();
 
-  const rows = cloud.enabled ? (cloud.state.document?.entries.map(presentCloudDrawerEntry) ?? []) : [];
-  const items = cloud.enabled ? rows.map(row => row.item) : localItems;
-  const rowFor = (item: CustomerEventListItem) => rows.find(row => row.item === item);
-  const servicesFor = (item: CustomerEventListItem) => cloud.enabled
-    ? rowFor(item)?.services ?? []
-    : item.type === "custom_menu" ? [] : item.configuration?.selectedEventServices ?? [];
-  const itemKey = (item: CustomerEventListItem) => rowFor(item)?.canonical.identity ?? customerEventListItemKey(item);
+  const rows = cloud.enabled
+    ? (cloud.state.document?.entries.map(presentCloudDrawerEntry) ?? [])
+    : [];
+  const items = cloud.enabled ? rows.map((row) => row.item) : localItems;
+  const rowFor = (item: CustomerEventListItem) =>
+    rows.find((row) => row.item === item);
+  const servicesFor = (item: CustomerEventListItem) =>
+    cloud.enabled
+      ? (rowFor(item)?.services ?? [])
+      : item.type === "custom_menu"
+        ? []
+        : (item.configuration?.selectedEventServices ?? []);
+  const itemKey = (item: CustomerEventListItem) =>
+    rowFor(item)?.canonical.identity ?? customerEventListItemKey(item);
+
   const [cloudBusy, setCloudBusy] = useState(false);
-  const [cloudFailure, setCloudFailure] = useState<{generation: number; message: string} | null>(null);
+  const [cloudFailure, setCloudFailure] = useState<{
+    generation: number;
+    message: string;
+  } | null>(null);
   const cloudWritable = cloud.state.status === "ready" && !cloudBusy;
+  const cloudBookingBlocked =
+    cloud.enabled &&
+    (!cloudWritable ||
+      (cloud.recovery != null &&
+        !["idle", "confirmed"].includes(cloud.recovery.status)));
+
   async function runCloud(action: () => Promise<unknown>) {
     if (!cloudWritable) return;
     const generation = session.generation;
     setCloudBusy(true);
     setCloudFailure(null);
-    try { await action(); } catch (cause) {
-      setCloudFailure({generation, message: cause instanceof Error ? cause.message : "Cloud change could not be confirmed."});
-    } finally { setCloudBusy(false); }
+    try {
+      await action();
+    } catch (cause) {
+      setCloudFailure({
+        generation,
+        message:
+          cause instanceof Error
+            ? cause.message
+            : "Cloud change could not be confirmed.",
+      });
+    } finally {
+      setCloudBusy(false);
+    }
   }
+
   const removeDisplayItem = (item: CustomerEventListItem) => {
     const row = rowFor(item);
-    if (cloud.enabled && row) void runCloud(() => cloud.removeCanonicalEntryAsync(row.canonical.identity));
-    else if (!cloud.enabled) removeLocalItem(customerEventListItemKey(item));
+    if (cloud.enabled && row) {
+      void runCloud(() => cloud.removeCanonicalEntryAsync(row.canonical.identity));
+    } else if (!cloud.enabled) {
+      removeLocalItem(customerEventListItemKey(item));
+    }
   };
-  const clearItems = () => cloud.enabled ? void runCloud(cloud.clearListAsync) : clearLocalItems();
-  const readOnlyNotice = (item: CustomerEventListItem) => rowFor(item)?.readOnly
-    ? <p className="mt-2 text-xs leading-5 text-feasta-text-secondary">This selection is read-only here. Its full cloud data is preserved.
-        {Array.isArray(rowFor(item)?.canonical.configuration?.selectedEventServices)
-          ? <span className="block">Event services: {(rowFor(item)!.canonical.configuration!.selectedEventServices as Array<{name: string}>).map(service => service.name).join(", ") || "None selected"}</span> : null}
-      </p> : null;
 
-  const hasEventListItems =
-    items.length > 0;
+  const clearItems = () =>
+    cloud.enabled ? void runCloud(cloud.clearListAsync) : clearLocalItems();
+  const clearDialogOpen = open && items.length > 0 && clearConfirmOpen;
+  const confirmClearItems = () => {
+    if (cloud.enabled && !cloudWritable) return;
+    setClearConfirmOpen(false);
+    clearItems();
+  };
 
-  const reviewListHref =
-    hasEventListItems
-      ? "/customer/event-list/review"
-      : null;
+  const providerGroups: DrawerProviderGroup[] = [];
+  const groupMap = new Map<string, DrawerProviderGroup>();
+  for (const item of items) {
+    const existing = groupMap.get(item.providerId);
+    if (existing) {
+      existing.items.push(item);
+      continue;
+    }
+    const created: DrawerProviderGroup = {
+      providerId: item.providerId,
+      providerName: item.providerName,
+      items: [item],
+    };
+    groupMap.set(item.providerId, created);
+    providerGroups.push(created);
+  }
 
-  const {
-    selectionCount: localSelectionCount,
-    knownTotal,
-    pricedSelectionCount,
-  } = (() => {
+  const hasEventListItems = items.length > 0;
+
+  const computeItemSubtotal = (
+    item: CustomerEventListItem,
+  ): {amount: number; allKnown: boolean} => {
+    if (item.type === "custom_menu") {
+      return {amount: item.price, allKnown: true};
+    }
+    if (
+      item.configuration &&
+      typeof item.configuration.estimatedTotal === "number"
+    ) {
+      return {amount: item.configuration.estimatedTotal, allKnown: true};
+    }
+    let total = 0;
+    let allKnown = true;
+    if (item.price !== null) {
+      total += item.price;
+    } else {
+      allKnown = false;
+    }
+    for (const service of servicesFor(item)) {
+      if (service.price !== null) {
+        total += service.price;
+      } else {
+        allKnown = false;
+      }
+    }
+    return {amount: total, allKnown};
+  };
+
+  const {localSelectionCount, knownTotal, allPricesKnown} = (() => {
     let selections = 0;
     let total = 0;
-    let priced = 0;
+    let known = true;
 
     for (const item of items) {
       selections += 1;
-
-      if (item.price !== null) {
-        total += item.price;
-        priced += 1;
-      }
-
-      if (item.type === "custom_menu") continue;
-
-      for (
-        const service of
-        servicesFor(item)
-      ) {
-        selections += 1;
-
-        if (service.price !== null) {
-          total += service.price;
-          priced += 1;
-        }
+      const itemTotal = computeItemSubtotal(item);
+      total += itemTotal.amount;
+      if (!itemTotal.allKnown) known = false;
+      if (item.type !== "custom_menu") {
+        selections += servicesFor(item).length;
       }
     }
 
     return {
-      selectionCount: selections,
+      localSelectionCount: selections,
       knownTotal: total,
-      pricedSelectionCount: priced,
+      allPricesKnown: known,
     };
   })();
 
@@ -164,12 +249,8 @@ export function CustomerEventListMenu({
   }: {
     restoreFocus?: boolean;
   } = {}) {
-    /*
-     * Keep the drawer mounted while closing.
-     * This allows translate-x-full to animate
-     * before it becomes non-interactive.
-     */
     setOpen(false);
+    setClearConfirmOpen(false);
 
     if (restoreFocus) {
       window.setTimeout(() => {
@@ -183,14 +264,9 @@ export function CustomerEventListMenu({
       if (authenticated) setOpen(true);
     }
 
-    window.addEventListener(
-      CUSTOMER_EVENT_LIST_OPEN_EVENT,
-      handleOpenRequest,
-    );
+    window.addEventListener(CUSTOMER_EVENT_LIST_OPEN_EVENT, handleOpenRequest);
 
-
-
-  return () => {
+    return () => {
       window.removeEventListener(
         CUSTOMER_EVENT_LIST_OPEN_EVENT,
         handleOpenRequest,
@@ -203,115 +279,97 @@ export function CustomerEventListMenu({
       return undefined;
     }
 
-    function handleKeyDown(
-      event: KeyboardEvent,
-    ) {
-      if (event.key !== "Escape") {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || clearDialogOpen) {
         return;
       }
-
       closeDrawer();
     }
 
-    window.addEventListener(
-      "keydown",
-      handleKeyDown,
-    );
+    window.addEventListener("keydown", handleKeyDown);
 
     return () => {
-      window.removeEventListener(
-        "keydown",
-        handleKeyDown,
-      );
+      window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open]);
+  }, [open, clearDialogOpen]);
 
   useEffect(() => {
-    const shell =
-      triggerRef.current?.closest(
-        "[data-customer-marketplace-shell], [data-public-provider-marketplace-shell]",
-      );
+    const shell = triggerRef.current?.closest(
+      "[data-customer-marketplace-shell], [data-public-provider-marketplace-shell]",
+    );
 
     if (!(shell instanceof HTMLElement)) {
       return undefined;
     }
 
-    const content =
-      shell.querySelector<HTMLElement>(
-        "[data-customer-marketplace-content]",
-      );
+    const content = shell.querySelector<HTMLElement>(
+      "[data-customer-marketplace-content]",
+    );
 
     if (!content) {
       return undefined;
     }
 
-    /*
-     * Keep a non-null reference for the event callback.
-     * This also preserves TypeScript narrowing.
-     */
-    const contentElement =
-      content;
+    const contentElement = content;
 
     if (typeof window.matchMedia !== "function") {
       return undefined;
     }
 
-    const desktopLayout =
-      window.matchMedia(
-        "(min-width: 1024px)",
-      );
+    const desktopLayout = window.matchMedia("(min-width: 1024px)");
 
     function synchronizeLayout() {
-      /*
-       * On desktop, reserve the same width as the
-       * Event List panel so it never covers the page.
-       *
-       * The global header is outside this wrapper,
-       * therefore it always remains full-width.
-       */
       contentElement.style.paddingRight =
-        open && desktopLayout.matches
-          ? "410px"
-          : "";
+        open && desktopLayout.matches ? "410px" : "";
     }
 
     synchronizeLayout();
 
-    desktopLayout.addEventListener(
-      "change",
-      synchronizeLayout,
-    );
+    desktopLayout.addEventListener("change", synchronizeLayout);
 
     return () => {
-      desktopLayout.removeEventListener(
-        "change",
-        synchronizeLayout,
-      );
-
-      contentElement.style.paddingRight =
-        "";
+      desktopLayout.removeEventListener("change", synchronizeLayout);
+      contentElement.style.paddingRight = "";
     };
   }, [open]);
 
+  const readOnlyNotice = (item: CustomerEventListItem) =>
+    rowFor(item)?.readOnly ? (
+      <p className="mt-2 rounded-lg border border-primary/10 bg-secondary/50 px-2.5 py-2 text-xs leading-5 text-feasta-text-secondary">
+        This selection is read-only here. Its full cloud data is preserved.
+        {Array.isArray(
+          rowFor(item)?.canonical.configuration?.selectedEventServices,
+        ) ? (
+          <span className="mt-0.5 block">
+            Event services:{" "}
+            {(
+              rowFor(item)!.canonical.configuration!
+                .selectedEventServices as Array<{name: string}>
+            )
+              .map((service) => service.name)
+              .join(", ") || "None selected"}
+          </span>
+        ) : null}
+      </p>
+    ) : null;
+
   return (
     <>
-      {/* =====================================================
-          EVENT LIST HEADER ICON
-         ===================================================== */}
-
       <button
         ref={triggerRef}
         type="button"
+        data-customer-event-list-trigger=""
+        data-arriving={iconArriving ? "true" : undefined}
         aria-label={
           !authenticated
             ? "Event List unavailable. Sign in to use Event List."
             : selectionCount > 0
-            ? `Open Event List, ${selectionCount} ${
-                selectionCount === 1
-                  ? "selected service"
-                  : "selected services"
-              }`
-            : "Open Event List"
+              ? `Open Event List, ${selectionCount} ${
+                  selectionCount === 1
+                    ? "selected service"
+                    : "selected services"
+                }`
+              : "Open Event List"
         }
         disabled={!authenticated}
         aria-disabled={!authenticated}
@@ -323,33 +381,30 @@ export function CustomerEventListMenu({
           if (!authenticated) return;
 
           if (open) {
-            closeDrawer({
-              restoreFocus: false,
-            });
-
+            closeDrawer({restoreFocus: false});
             return;
           }
 
           openDrawer();
         }}
-        className={[
-          "relative inline-flex size-12",
-          "shrink-0 items-center justify-center",
-          "rounded-xl border border-transparent",
-          "outline-none",
-          "transition-colors",
-          "enabled:hover:border-border enabled:hover:bg-card",
-          "disabled:cursor-not-allowed",
-          authenticated ? "text-primary-strong" : "text-feasta-text-tertiary",
-          "focus-visible:ring-2",
-          "focus-visible:ring-ring",
-        ].join(" ")}
+        className={cn(
+          [
+            "relative inline-flex size-12",
+            "shrink-0 items-center justify-center",
+            "rounded-xl border border-transparent",
+            "outline-none",
+            "transition-colors",
+            "enabled:hover:border-border enabled:hover:bg-card",
+            "disabled:cursor-not-allowed",
+            authenticated ? "text-primary-strong" : "text-feasta-text-tertiary",
+            "focus-visible:ring-2",
+            "focus-visible:ring-ring",
+          ].join(" "),
+          iconArriving &&
+            "feasta-event-list-icon-arrive border-primary/30 bg-primary-tint",
+        )}
       >
-        <ListChecks
-          aria-hidden="true"
-          strokeWidth={2}
-          className="size-5"
-        />
+        <ListChecks aria-hidden="true" strokeWidth={2} className="size-5" />
 
         {authenticated && selectionCount > 0 ? (
           <span
@@ -369,852 +424,706 @@ export function CustomerEventListMenu({
               "text-white",
             ].join(" ")}
           >
-            {selectionCount > 99
-              ? "99+"
-              : selectionCount}
+            {selectionCount > 99 ? "99+" : selectionCount}
           </span>
         ) : null}
       </button>
 
-      {/* =====================================================
-          DRAWER CONTAINER
-          Portaled to the document body so the header's
-          backdrop-filter does not trap this fixed panel.
-         ===================================================== */}
-
       {mounted && authenticated
         ? createPortal(
-      <div
-        className={[
-          "pointer-events-none",
-          "fixed bottom-0 right-0",
-          "top-[72px] z-30",
-          "w-full max-w-[410px]",
-        ].join(" ")}
-        aria-hidden={!open}
-        inert={!open}
-      >
-        <aside
-          id="customer-event-list-panel"
-          role="dialog"
-          aria-modal="false"
-          aria-labelledby="customer-event-list-title"
-          className={cn(
-            [
-              "absolute inset-y-0 right-0",
-              "flex h-full w-full",
-              "max-w-[410px] flex-col",
-              "overflow-hidden",
-              "border-l",
-              "border-feasta-border-soft",
-              "bg-white",
-              "shadow-[-8px_0_26px_rgb(0_75_59/0.07)]",
-              "transition-transform",
-              "duration-300",
-              "ease-[cubic-bezier(0.22,1,0.36,1)]",
-              "will-change-transform",
-              "motion-reduce:transition-none",
-            ].join(" "),
-            open
-              ? [
-                  "pointer-events-auto",
-                  "translate-x-0",
-                ].join(" ")
-              : [
-                  "pointer-events-none",
-                  "translate-x-full",
-                ].join(" "),
-          )}
-        >
-          {/* =================================================
-              HEADER
-             ================================================= */}
-
-          <div
-            className={[
-              "shrink-0",
-              "border-b",
-              "border-feasta-divider",
-              "bg-white",
-              "px-5 py-4",
-            ].join(" ")}
-          >
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex min-w-0 items-center gap-3">
-                <div
-                  className={[
-                    "grid size-12 shrink-0",
-                    "place-items-center",
-                    "rounded-[14px]",
-                    "bg-primary-tint",
-                    "text-primary-strong",
-                  ].join(" ")}
-                >
-                  <StickyNote
-                    aria-hidden="true"
-                    strokeWidth={1.9}
-                    className="size-5"
-                  />
-                </div>
-
-                <div className="min-w-0">
-                  <p
-                    className={[
-                      "text-[11px]",
-                      "font-semibold",
-                      "uppercase",
-                      "tracking-[0.12em]",
-                      "text-primary-strong",
-                    ].join(" ")}
-                  >
-                    Your selections
-                  </p>
-
-                  <div className="mt-1 flex items-center gap-3">
-                    <h2
-                      id="customer-event-list-title"
-                      className={[
-                        "truncate",
-                        "text-[23px]",
-                        "font-bold",
-                        "leading-none",
-                        "tracking-[-0.025em]",
-                        "text-foreground",
-                      ].join(" ")}
-                    >
-                      Event List
-                    </h2>
-
-
-                  </div>
-                </div>
-              </div>
-
-              <button
-                ref={closeRef}
-                type="button"
-                onClick={() =>
-                  closeDrawer()
-                }
-                aria-label="Close Event List"
-                title="Close Event List"
-                className={[
-                  "grid size-9 shrink-0",
-                  "place-items-center",
-                  "rounded-full",
-                  "text-feasta-text-secondary",
-                  "outline-none",
-                  "transition-[background-color,color,transform]",
-                  "duration-200",
-                  "hover:bg-feasta-canvas",
-                  "hover:text-foreground",
-                  "active:scale-95",
-                  "focus-visible:ring-2",
-                  "focus-visible:ring-ring",
-                  "motion-reduce:transform-none",
-                ].join(" ")}
-              >
-                <X
-                  aria-hidden="true"
-                  className="size-[18px]"
-                  strokeWidth={1.8}
-                />
-              </button>
-            </div>
-          </div>
-
-          {/* =================================================
-              EMPTY STATE
-             ================================================= */}
-
-          <CustomerEventListCloudDrawer enabled={cloud.enabled} cloud={cloud}>
-          {cloudFailure?.generation === session.generation ? <p role="alert">{cloudFailure.message}</p> : null}
-          {!hasEventListItems ? (
             <div
               className={[
-                "flex min-h-0 flex-1",
-                "items-center justify-center",
-                "overflow-y-auto",
-                "px-6 py-10",
+                "pointer-events-none",
+                "fixed bottom-0 right-0",
+                "top-[72px] z-30",
+                "w-full max-w-[410px]",
               ].join(" ")}
+              aria-hidden={!open}
+              inert={!open}
             >
-              <div className="mx-auto max-w-xs text-center">
-                <div
-                  className={[
-                    "mx-auto grid size-14",
-                    "place-items-center",
-                    "rounded-[14px]",
-                    "bg-primary-tint",
-                    "text-primary-strong",
-                  ].join(" ")}
-                >
-                  <PackageOpen
-                    aria-hidden="true"
-                    className="size-6"
-                  />
-                </div>
-
-                <h3 className="mt-4 text-base font-semibold text-foreground">
-                  Your Event List is empty
-                </h3>
-
-                <p className="mt-2 text-sm leading-6 text-feasta-text-secondary">
-                  Customize a package or add an
-                  event service to begin planning
-                  your event.
-                </p>
-
-                <Link
-                  href="/customer/providers"
-                  onClick={() =>
-                    closeDrawer({
-                      restoreFocus: false,
-                    })
-                  }
-                  className={[
-                    "mt-5 inline-flex",
-                    "min-h-11",
-                    "items-center",
-                    "justify-center",
-                    "gap-2",
-                    "rounded-full",
-                    "bg-primary",
-                    "px-5",
-                    "text-sm",
-                    "font-semibold",
-                    "!text-white",
-                    "outline-none",
-                    "transition-[background-color,transform]",
-                    "hover:bg-primary-hover",
-                    "focus-visible:ring-2",
-                    "focus-visible:ring-primary",
-                    "focus-visible:ring-offset-2",
-                  ].join(" ")}
-                  style={{
-                    color: "#ffffff",
-                  }}
-                >
-                  Browse services
-
-                  <ArrowRight
-                    aria-hidden="true"
-                    className="size-4"
-                  />
-                </Link>
-              </div>
-            </div>
-          ) : (
-            <>
-              {/* =============================================
-                  SELECTED SERVICES
-                 ============================================= */}
-
-              <div
-                className={[
-                  "min-h-0 flex-1",
-                  "overflow-y-auto",
-                  "overscroll-contain",
-                  "px-5 py-5",
-                  "[scrollbar-width:thin]",
-                ].join(" ")}
+              <aside
+                id="customer-event-list-panel"
+                role="dialog"
+                aria-modal="false"
+                aria-labelledby="customer-event-list-title"
+                className={cn(
+                  [
+                    "absolute inset-y-0 right-0",
+                    "flex h-full w-full",
+                    "max-w-[410px] flex-col",
+                    "overflow-hidden",
+                    "border-l",
+                    "border-feasta-border-soft",
+                    "bg-white",
+                    "shadow-[-8px_0_26px_rgb(0_75_59/0.07)]",
+                    "transition-transform",
+                    "duration-300",
+                    "ease-[cubic-bezier(0.22,1,0.36,1)]",
+                    "will-change-transform",
+                    "motion-reduce:transition-none",
+                  ].join(" "),
+                  open
+                    ? "pointer-events-auto translate-x-0"
+                    : "pointer-events-none translate-x-full",
+                )}
               >
-                <div className="mb-4 flex items-start justify-between gap-4">
-                  <div>
-                    <h3
-                      className={[
-                        "text-[15px]",
-                        "font-semibold",
-                        "text-foreground",
-                      ].join(" ")}
+                {/* HEADER */}
+                <div className="shrink-0 border-b border-feasta-divider bg-white px-5 py-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-primary-tint text-primary-strong">
+                        <StickyNote
+                          aria-hidden="true"
+                          strokeWidth={1.9}
+                          className="size-5"
+                        />
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-primary-strong">
+                          Your selections
+                        </p>
+
+                        <h2
+                          id="customer-event-list-title"
+                          className="mt-1 truncate text-[22px] font-bold leading-none tracking-[-0.025em] text-foreground"
+                        >
+                          Event List
+                        </h2>
+                      </div>
+                    </div>
+
+                    <button
+                      ref={closeRef}
+                      type="button"
+                      onClick={() => closeDrawer()}
+                      aria-label="Close Event List"
+                      title="Close Event List"
+                      className="grid size-9 shrink-0 place-items-center rounded-full text-feasta-text-secondary outline-none transition-[background-color,color,transform] duration-200 hover:bg-feasta-canvas hover:text-foreground active:scale-95 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none"
                     >
-                      Your selections
-                    </h3>
-
-                    <p className="mt-0.5 text-xs text-feasta-text-secondary">
-                      Items saved for your event
-                    </p>
+                      <X
+                        aria-hidden="true"
+                        className="size-[18px]"
+                        strokeWidth={1.8}
+                      />
+                    </button>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={cloud.enabled && !cloudWritable}
-                    onClick={clearItems}
-                    className={[
-                      "inline-flex min-h-9",
-                      "shrink-0",
-                      "items-center gap-1.5",
-                      "rounded-lg",
-                      "px-2",
-                      "text-sm",
-                      "font-normal",
-                      "text-feasta-text-secondary",
-                      "outline-none",
-                      "transition-colors",
-                      "hover:bg-red-50",
-                      "hover:text-red-700",
-                      "focus-visible:ring-2",
-                      "focus-visible:ring-primary",
-                    ].join(" ")}
-                  >
-                    <Trash2
-                      aria-hidden="true"
-                      className="size-3.5"
-                      strokeWidth={1.8}
-                    />
-
-                    Clear
-                  </button>
                 </div>
 
-                <div className="grid gap-3">
-                  {items.map((item) => item.type === "custom_menu" ? (
-                    <article key={itemKey(item)} className="grid grid-cols-[4rem_minmax(0,1fr)_auto] gap-3 rounded-[16px] border border-feasta-border-soft bg-white p-3">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={item.imageUrl} alt="" className="size-16 rounded-xl object-cover" />
-                      <div className="min-w-0">
-                        <Link href={item.providerHref} onClick={() => closeDrawer({restoreFocus: false})} className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                          <h4 className="text-[15px] font-semibold">{item.menuItemName}</h4>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                     <span className="inline-flex rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-primary-strong">
-                       Provider
-                     </span>
-                     <span className="font-medium text-feasta-text-secondary">
-                       {item.providerName}
-                     </span>
-                   </div>
-                        </Link>
-                        <p className="mt-2 text-xs text-feasta-text-secondary">
-                     {item.servingOptionName} &middot;{" "}
-                     {menuServingGuestLabel(
-                       item.servingMinimumGuests,
-                       item.servingMaximumGuests,
-                     )}
-                   </p>
-                        <p className="mt-2 text-[15px] font-semibold text-primary-strong">{formatPrice(item.price)}</p>
-                        {readOnlyNotice(item)}
-                      </div>
-                      <button type="button" disabled={cloud.enabled && !cloudWritable} onClick={() => removeDisplayItem(item)} aria-label={`Remove ${item.menuItemName} from Event List`} className="grid size-8 place-items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                        <X aria-hidden="true" className="size-3.5" />
-                      </button>
-                    </article>
-                  ) : (
-                    <div
-                      key={itemKey(item)}
-                      className="grid gap-3"
+                <CustomerEventListCloudDrawer enabled={cloud.enabled} cloud={cloud}>
+                  {cloudFailure?.generation === session.generation ? (
+                    <p
+                      role="alert"
+                      className="px-5 pt-3 text-sm text-destructive"
                     >
-                      {/* =====================================
-                          PACKAGE
-                         ===================================== */}
+                      {cloudFailure.message}
+                    </p>
+                  ) : null}
 
-                      <article
-                        className={[
-                          "grid min-w-0",
-                          "grid-cols-[5.25rem_minmax(0,1fr)_auto]",
-                          "gap-3",
-                          "rounded-[18px]",
-                          "border",
-                          "border-feasta-border-soft",
-                          "bg-white",
-                          "p-3.5",
-                          "shadow-[0_2px_10px_rgb(0_75_59/0.035)]",
-                        ].join(" ")}
-                      >
-                        <Link
-                          href={item.packageHref}
-                          onClick={() =>
-                            closeDrawer({
-                              restoreFocus: false,
-                            })
-                          }
-                          className={[
-                            "relative grid",
-                            "aspect-square",
-                            "size-[84px]",
-                            "shrink-0",
-                            "place-items-center",
-                            "overflow-hidden",
-                            "rounded-[14px]",
-                            "bg-secondary",
-                            "outline-none",
-                            "focus-visible:ring-2",
-                            "focus-visible:ring-primary",
-                          ].join(" ")}
-                        >
-                          {item.imageUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={
-                                item.imageUrl
-                              }
-                              alt=""
-                              className="size-full object-cover"
-                            />
-                          ) : (
-                            <PackageOpen
-                              aria-hidden="true"
-                              className="size-6 text-primary-strong"
-                            />
-                          )}
-                        </Link>
-
-                        <div className="min-w-0 self-center">
-                          <Link
-                            href={
-                              item.packageHref
-                            }
-                            onClick={() =>
-                              closeDrawer({
-                                restoreFocus:
-                                  false,
-                              })
-                            }
-                            className={[
-                              "block rounded-md",
-                              "outline-none",
-                              "focus-visible:ring-2",
-                              "focus-visible:ring-primary",
-                            ].join(" ")}
-                          >
-                            <h4
-                              className={[
-                                "line-clamp-2",
-                                "text-[15px]",
-                                "font-semibold",
-                                "leading-5",
-                                "text-foreground",
-                              ].join(" ")}
-                            >
-                              {
-                                item.packageName
-                              }
-                            </h4>
-
-                            <p
-                              className={[
-                                "mt-1 truncate",
-                                "text-xs",
-                                "font-normal",
-                                "text-feasta-text-secondary",
-                              ].join(" ")}
-                            >
-                              {
-                                item.providerName
-                              }
-                            </p>
-                          </Link>
-
-                          <p
-                            className={[
-                              "mt-2.5",
-                              "text-[15px]",
-                              "font-semibold",
-                              "text-primary-strong",
-                            ].join(" ")}
-                          >
-                            {formatPrice(
-                              item.price,
-                            )}
-                          </p>
-                          {readOnlyNotice(item)}
+                  {!hasEventListItems ? (
+                    <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 py-10">
+                      <div className="mx-auto max-w-xs text-center">
+                        <div className="mx-auto grid size-14 place-items-center rounded-[14px] bg-primary-tint text-primary-strong">
+                          <PackageOpen aria-hidden="true" className="size-6" />
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            removeDisplayItem(item)
-                          }
-                          aria-label={`Remove ${item.packageName} from Event List`}
-                          disabled={cloud.enabled && !cloudWritable}
-                          title="Remove from Event List"
-                          className={[
-                            "grid size-8",
-                            "shrink-0",
-                            "place-items-center",
-                            "rounded-full",
-                            "text-feasta-text-tertiary",
-                            "outline-none",
-                            "transition-colors",
-                            "hover:bg-red-50",
-                            "hover:text-red-700",
-                            "focus-visible:ring-2",
-                            "focus-visible:ring-primary",
-                          ].join(" ")}
+                        <h3 className="mt-4 text-base font-semibold text-foreground">
+                          Your Event List is empty
+                        </h3>
+
+                        <p className="mt-2 text-sm leading-6 text-feasta-text-secondary">
+                          Customize a package or add an event service to begin
+                          planning your event.
+                        </p>
+
+                        <Link
+                          href="/customer/providers"
+                          onClick={() => closeDrawer({restoreFocus: false})}
+                          className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold !text-white outline-none transition-[background-color,transform] hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                          style={{color: "#ffffff"}}
                         >
-                          <X
+                          Browse services
+                          <ArrowRight aria-hidden="true" className="size-4" />
+                        </Link>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {/* PROVIDER CARDS */}
+                      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 [scrollbar-width:thin]">
+                        <div className="mb-3.5 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-semibold text-foreground">
+                              {providerGroups.length}{" "}
+                              {providerGroups.length === 1
+                                ? "provider saved"
+                                : "providers saved"}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-feasta-text-secondary">
+                              Request and pay each provider separately
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={cloud.enabled && !cloudWritable}
+                            onClick={() => setClearConfirmOpen(true)}
+                            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-feasta-text-secondary outline-none transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                          >
+                            <Trash2
+                              aria-hidden="true"
+                              className="size-3.5"
+                              strokeWidth={1.8}
+                            />
+                            Clear
+                          </button>
+                        </div>
+
+                        <div className="grid gap-3.5">
+                          {providerGroups.map((group) => {
+                            const packageItems = group.items.filter(
+                              (entry): entry is CustomerPackageEventListItem =>
+                                entry.type !== "custom_menu",
+                            );
+                            const customItems = group.items.filter(
+                              (
+                                entry,
+                              ): entry is CustomerCustomMenuEventListItem =>
+                                entry.type === "custom_menu",
+                            );
+                            const singlePackage =
+                              packageItems.length === 1 &&
+                              customItems.length === 0
+                                ? packageItems[0]
+                                : null;
+                            const singlePackageRow = singlePackage
+                              ? rowFor(singlePackage)
+                              : undefined;
+                            const singlePackageReadOnly =
+                              singlePackageRow?.readOnly ?? false;
+                            const groupHasDuplicatePackages =
+                              packageItems.length > 1;
+
+                            let groupSubtotal = 0;
+                            let groupAllKnown = true;
+                            for (const item of group.items) {
+                              const sub = computeItemSubtotal(item);
+                              groupSubtotal += sub.amount;
+                              if (!sub.allKnown) groupAllKnown = false;
+                            }
+
+                            const headerScheduleLine =
+                              singlePackage?.configuration
+                                ? `${formatCustomerEventDate(singlePackage.configuration.event.eventDate)} · ${formatCustomerEventTime(singlePackage.configuration.event.eventTime)}–${formatCustomerEventTime(singlePackage.configuration.event.eventEndTime)} · ${singlePackage.configuration.event.guestCount} guests`
+                                : singlePackage && !singlePackageReadOnly
+                                  ? "Event details needed"
+                                  : customItems.length > 0 &&
+                                      packageItems.length === 0
+                                    ? `${customItems.length} menu ${customItems.length === 1 ? "item" : "items"}`
+                                    : null;
+
+                            const primaryReviewHref =
+                              singlePackage &&
+                              !singlePackageReadOnly &&
+                              !cloudBookingBlocked &&
+                              singlePackage.configuration
+                                ? `/customer/packages/${encodeURIComponent(singlePackage.packageId)}/book?${new URLSearchParams(
+                                    {
+                                      eventListProvider:
+                                        singlePackage.providerId,
+                                      eventListIntent: "review",
+                                    },
+                                  )}`
+                                : null;
+
+                            const setupHref =
+                              singlePackage &&
+                              !singlePackageReadOnly &&
+                              !singlePackage.configuration
+                                ? `/customer/packages/${encodeURIComponent(singlePackage.packageId)}/book`
+                                : null;
+
+                            const readOnlyEditHref =
+                              singlePackageReadOnly &&
+                              singlePackageRow?.canonical.kind ===
+                                "catering_package" &&
+                              singlePackageRow.canonical.configuration
+                                ? canonicalPackageEditHref(
+                                    singlePackageRow.canonical,
+                                  )
+                                : null;
+
+                            return (
+                              <article
+                                key={group.providerId}
+                                className="rounded-[18px] border border-feasta-border-soft bg-white p-3.5 shadow-[0_2px_10px_rgb(0_75_59/0.035)]"
+                              >
+                                {/* Provider Card Header */}
+                                <div className="flex items-start justify-between gap-2.5">
+                                  <div className="flex min-w-0 items-center gap-2.5">
+                                    <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-tint text-primary-strong">
+                                      <Store
+                                        aria-hidden="true"
+                                        className="size-4"
+                                      />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <h4 className="truncate text-[15px] font-bold leading-tight text-foreground">
+                                        {group.providerName}
+                                      </h4>
+                                      {headerScheduleLine ? (
+                                        <p
+                                          className={cn(
+                                            "mt-0.5 truncate text-xs",
+                                            singlePackage &&
+                                              !singlePackage.configuration &&
+                                              !singlePackageReadOnly
+                                              ? "font-medium text-amber-700"
+                                              : "text-feasta-text-secondary",
+                                          )}
+                                        >
+                                          {headerScheduleLine}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                  </div>
+
+                                  {group.items.length === 1 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        removeDisplayItem(group.items[0])
+                                      }
+                                      aria-label={`Remove ${
+                                        group.items[0].type === "custom_menu"
+                                          ? group.items[0].menuItemName
+                                          : group.items[0].packageName
+                                      } from Event List`}
+                                      disabled={cloud.enabled && !cloudWritable}
+                                      title="Remove from Event List"
+                                      className="grid size-8 shrink-0 place-items-center rounded-full text-feasta-text-tertiary outline-none transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
+                                    >
+                                      <Trash2
+                                        aria-hidden="true"
+                                        className="size-4"
+                                        strokeWidth={1.8}
+                                      />
+                                    </button>
+                                  ) : null}
+                                </div>
+
+                                {/* Saved Items in This Provider Card */}
+                                <div className="mt-3 grid gap-2.5">
+                                  {group.items.map((item) =>
+                                    item.type === "custom_menu" ? (
+                                      <div
+                                        key={itemKey(item)}
+                                        className="flex items-center gap-3"
+                                      >
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={item.imageUrl}
+                                          alt=""
+                                          className="size-14 shrink-0 rounded-xl object-cover"
+                                        />
+                                        <div className="min-w-0 flex-1">
+                                          <Link
+                                            href={item.providerHref}
+                                            onClick={() =>
+                                              closeDrawer({restoreFocus: false})
+                                            }
+                                            className="block truncate rounded text-sm font-semibold text-foreground hover:text-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                          >
+                                            {item.menuItemName}
+                                          </Link>
+                                          <p className="mt-0.5 truncate text-xs text-feasta-text-secondary">
+                                            {item.servingOptionName} &middot;{" "}
+                                            {menuServingGuestLabel(
+                                              item.servingMinimumGuests,
+                                              item.servingMaximumGuests,
+                                            )}
+                                          </p>
+                                          {readOnlyNotice(item)}
+                                        </div>
+                                        {group.items.length > 1 ? (
+                                          <button
+                                            type="button"
+                                            disabled={
+                                              cloud.enabled && !cloudWritable
+                                            }
+                                            onClick={() =>
+                                              removeDisplayItem(item)
+                                            }
+                                            aria-label={`Remove ${item.menuItemName} from Event List`}
+                                            className="grid size-7 shrink-0 place-items-center rounded-full text-feasta-text-tertiary hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                          >
+                                            <X
+                                              aria-hidden="true"
+                                              className="size-3.5"
+                                            />
+                                          </button>
+                                        ) : null}
+                                      </div>
+                                    ) : (
+                                      <div
+                                        key={itemKey(item)}
+                                        className="grid gap-2"
+                                      >
+                                        <div className="flex items-center gap-3">
+                                          <Link
+                                            href={item.packageHref}
+                                            onClick={() =>
+                                              closeDrawer({restoreFocus: false})
+                                            }
+                                            className="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-secondary outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                          >
+                                            {item.imageUrl ? (
+                                              // eslint-disable-next-line @next/next/no-img-element
+                                              <img
+                                                src={item.imageUrl}
+                                                alt=""
+                                                className="size-full object-cover"
+                                              />
+                                            ) : (
+                                              <PackageOpen
+                                                aria-hidden="true"
+                                                className="size-5 text-primary-strong"
+                                              />
+                                            )}
+                                          </Link>
+
+                                          <div className="min-w-0 flex-1">
+                                            <Link
+                                              href={item.packageHref}
+                                              onClick={() =>
+                                                closeDrawer({
+                                                  restoreFocus: false,
+                                                })
+                                              }
+                                              className="block rounded outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                            >
+                                              <span className="line-clamp-2 text-sm font-semibold leading-5 text-foreground hover:text-primary-strong">
+                                                {item.packageName}
+                                              </span>
+                                            </Link>
+
+                                            {item.configuration?.event
+                                              .eventLocation ? (
+                                              <p className="mt-0.5 truncate text-xs text-feasta-text-secondary">
+                                                {
+                                                  item.configuration.event
+                                                    .eventLocation
+                                                }
+                                              </p>
+                                            ) : null}
+                                          </div>
+
+                                          {item.configuration &&
+                                          !rowFor(item)?.readOnly ? (
+                                            <Link
+                                              href={eventListPackageEditHref(
+                                                item,
+                                              )}
+                                              onClick={() =>
+                                                closeDrawer({
+                                                  restoreFocus: false,
+                                                })
+                                              }
+                                              className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border border-feasta-border-soft px-2.5 text-xs font-semibold text-feasta-text-secondary transition-colors hover:border-primary/30 hover:bg-feasta-canvas hover:text-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                            >
+                                              <Pencil
+                                                aria-hidden="true"
+                                                className="size-3"
+                                              />
+                                              Edit
+                                            </Link>
+                                          ) : null}
+
+                                          {group.items.length > 1 ? (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                removeDisplayItem(item)
+                                              }
+                                              aria-label={`Remove ${item.packageName} from Event List`}
+                                              disabled={
+                                                cloud.enabled && !cloudWritable
+                                              }
+                                              title="Remove from Event List"
+                                              className="grid size-7 shrink-0 place-items-center rounded-full text-feasta-text-tertiary hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                            >
+                                              <X
+                                                aria-hidden="true"
+                                                className="size-3.5"
+                                              />
+                                            </button>
+                                          ) : null}
+                                        </div>
+
+                                        {readOnlyNotice(item)}
+
+                                        {servicesFor(item).length > 0 ? (
+                                          <div className="space-y-1.5 rounded-xl bg-feasta-canvas px-3 py-2">
+                                            {servicesFor(item).map(
+                                              (service) => (
+                                                <div
+                                                  key={`${item.packageId}:${service.id}`}
+                                                  className="flex items-center justify-between gap-2 text-xs"
+                                                >
+                                                  <div className="min-w-0">
+                                                    <p className="truncate font-medium text-foreground">
+                                                      + {service.name}
+                                                    </p>
+                                                    <p className="truncate text-[11px] text-feasta-text-secondary">
+                                                      {service.providerName}
+                                                      {service.category
+                                                        ? ` · ${humanize(service.category)}`
+                                                        : ""}
+                                                    </p>
+                                                  </div>
+                                                  <div className="flex shrink-0 items-center gap-1.5">
+                                                    <span className="font-semibold text-primary-strong">
+                                                      {formatPrice(
+                                                        service.price,
+                                                      )}
+                                                    </span>
+                                                    {!cloud.enabled ? (
+                                                      <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                          removeService(
+                                                            item.packageId,
+                                                            service.id,
+                                                          )
+                                                        }
+                                                        aria-label={`Remove ${service.name} from Event List`}
+                                                        className="grid size-6 place-items-center rounded-full text-feasta-text-tertiary hover:bg-red-50 hover:text-red-700"
+                                                      >
+                                                        <X
+                                                          aria-hidden="true"
+                                                          className="size-3"
+                                                        />
+                                                      </button>
+                                                    ) : null}
+                                                  </div>
+                                                </div>
+                                              ),
+                                            )}
+                                          </div>
+                                        ) : null}
+                                      </div>
+                                    ),
+                                  )}
+                                </div>
+
+                                {/* Subtotal Row */}
+                                <div className="mt-3 flex items-center justify-between border-t border-feasta-divider pt-3">
+                                  <span className="text-xs font-semibold text-feasta-text-secondary">
+                                    Subtotal
+                                  </span>
+                                  <span className="text-[15px] font-bold text-foreground">
+                                    {groupAllKnown
+                                      ? formatPrice(groupSubtotal)
+                                      : groupSubtotal > 0
+                                        ? `Est. ${formatPrice(groupSubtotal)}`
+                                        : "Price unavailable"}
+                                  </span>
+                                </div>
+
+                                {/* Per-Provider Action CTA */}
+                                {groupHasDuplicatePackages ? (
+                                  <p
+                                    role="status"
+                                    className="mt-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900"
+                                  >
+                                    Keep one package from {group.providerName}{" "}
+                                    to continue to booking review.
+                                  </p>
+                                ) : primaryReviewHref ? (
+                                  <Link
+                                    href={primaryReviewHref}
+                                    onClick={() =>
+                                      closeDrawer({restoreFocus: false})
+                                    }
+                                    className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold !text-white shadow-[0_6px_16px_rgb(9_59_38/0.12)] outline-none transition-[background-color,transform] hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    style={{color: "#ffffff"}}
+                                  >
+                                    <span>Review &amp; Request Booking</span>
+                                    <ArrowRight
+                                      aria-hidden="true"
+                                      className="size-4"
+                                    />
+                                  </Link>
+                                ) : setupHref ? (
+                                  <Link
+                                    href={setupHref}
+                                    onClick={() =>
+                                      closeDrawer({restoreFocus: false})
+                                    }
+                                    className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-primary/30 bg-primary-tint/60 px-4 text-sm font-semibold text-primary-strong outline-none transition-colors hover:bg-primary-tint focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                  >
+                                    <span>Set Event Details</span>
+                                    <ArrowRight
+                                      aria-hidden="true"
+                                      className="size-4"
+                                    />
+                                  </Link>
+                                ) : readOnlyEditHref ? (
+                                  <Link
+                                    href={readOnlyEditHref}
+                                    onClick={() =>
+                                      closeDrawer({restoreFocus: false})
+                                    }
+                                    className="mt-3 flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full border border-feasta-border-soft bg-feasta-canvas px-4 text-xs font-semibold text-foreground outline-none transition-colors hover:border-primary/30 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-primary"
+                                  >
+                                    <Pencil
+                                      aria-hidden="true"
+                                      className="size-3.5"
+                                    />
+                                    Edit details
+                                  </Link>
+                                ) : customItems.length > 0 &&
+                                  packageItems.length === 0 ? (
+                                  <Link
+                                    href="/customer/event-list/review"
+                                    onClick={() =>
+                                      closeDrawer({restoreFocus: false})
+                                    }
+                                    className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold !text-white outline-none transition-colors hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                    style={{color: "#ffffff"}}
+                                  >
+                                    <span>Review &amp; Request Booking</span>
+                                    <ArrowRight
+                                      aria-hidden="true"
+                                      className="size-4"
+                                    />
+                                  </Link>
+                                ) : null}
+                              </article>
+                            );
+                          })}
+                        </div>
+
+                        <Link
+                          href="/customer/providers"
+                          onClick={() => closeDrawer({restoreFocus: false})}
+                          className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[16px] border border-dashed border-primary/30 bg-feasta-canvas px-5 text-sm font-semibold text-foreground outline-none transition-[border-color,background-color,color] hover:border-primary/50 hover:bg-secondary hover:text-primary-strong focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <Plus
                             aria-hidden="true"
-                            className="size-3.5"
+                            className="size-[18px]"
                             strokeWidth={1.8}
                           />
-                        </button>
-                      </article>
+                          Browse More
+                        </Link>
+                      </div>
 
-                      {/* =====================================
-                          EVENT SERVICES
-                         ===================================== */}
-
-                      {servicesFor(item).map((service) => (
-                          <article
-                            key={`${item.packageId}:${service.id}`}
-                            className={[
-                              "grid min-w-0",
-                              "grid-cols-[5.25rem_minmax(0,1fr)_auto]",
-                              "gap-3",
-                              "rounded-[18px]",
-                              "border",
-                              "border-feasta-border-soft",
-                              "bg-white",
-                              "p-3.5",
-                              "shadow-[0_2px_10px_rgb(0_75_59/0.035)]",
-                            ].join(
-                              " ",
-                            )}
-                          >
-                            <div
-                              className={[
-                                "grid aspect-square",
-                                "size-[84px]",
-                                "shrink-0",
-                                "place-items-center",
-                                "rounded-[14px]",
-                                "bg-secondary",
-                                "text-primary-strong",
-                              ].join(
-                                " ",
-                              )}
-                            >
-                              <StickyNote
-                                aria-hidden="true"
-                                strokeWidth={
-                                  1.9
-                                }
-                                className="size-6"
-                              />
-                            </div>
-
-                            <div className="min-w-0 self-center">
-                              <h4
-                                className={[
-                                  "line-clamp-2",
-                                  "text-[15px]",
-                                  "font-semibold",
-                                  "leading-5",
-                                  "text-foreground",
-                                ].join(
-                                  " ",
-                                )}
-                              >
-                                {
-                                  service.name
-                                }
-                              </h4>
-
-                              <p
-                                className={[
-                                  "mt-1 truncate",
-                                  "text-xs",
-                                  "font-normal",
-                                  "text-feasta-text-secondary",
-                                ].join(
-                                  " ",
-                                )}
-                              >
-                                {
-                                  service.providerName
-                                }
+                      {/* COMPACT PLANNING FOOTER */}
+                      <div className="shrink-0 border-t border-feasta-divider bg-white px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5">
+                        {providerGroups.length > 1 ? (
+                          <div className="mb-2.5 flex items-baseline justify-between gap-4">
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-feasta-text-secondary">
+                                Planning estimate ({providerGroups.length}{" "}
+                                providers)
                               </p>
-
-                              {service.category ? (
-                                <p
-                                  className={[
-                                    "mt-1 truncate",
-                                    "text-xs",
-                                    "font-normal",
-                                    "text-feasta-text-tertiary",
-                                  ].join(
-                                    " ",
-                                  )}
-                                >
-                                  {humanize(
-                                    service.category,
-                                  )}
-                                </p>
-                              ) : null}
-
-                              <p
-                                className={[
-                                  "mt-2.5",
-                                  "text-[15px]",
-                                  "font-semibold",
-                                  "text-primary-strong",
-                                ].join(
-                                  " ",
-                                )}
-                              >
-                                {formatPrice(
-                                  service.price,
-                                )}
+                              <p className="text-[11px] text-feasta-text-tertiary">
+                                Each provider is requested and paid separately.
                               </p>
                             </div>
+                            <p className="shrink-0 text-base font-bold text-foreground">
+                              {allPricesKnown
+                                ? formatPrice(knownTotal)
+                                : knownTotal > 0
+                                  ? `Est. ${formatPrice(knownTotal)}`
+                                  : "Price unavailable"}
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="mb-2 text-[11px] text-feasta-text-secondary">
+                            Prices and availability are confirmed before you
+                            send your request.
+                          </p>
+                        )}
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                removeService(
-                                  item.packageId,
-                                  service.id,
-                                )
-                              }
-                              aria-label={`Remove ${service.name} from Event List`}
-                              disabled={cloud.enabled}
-                              title="Remove from Event List"
-                              className={[
-                                "grid size-8",
-                                "shrink-0",
-                                "place-items-center",
-                                "rounded-full",
-                                "text-feasta-text-tertiary",
-                                "outline-none",
-                                "transition-colors",
-                                "hover:bg-red-50",
-                                "hover:text-red-700",
-                                "focus-visible:ring-2",
-                                "focus-visible:ring-primary",
-                              ].join(
-                                " ",
-                              )}
-                            >
-                              <X
-                                aria-hidden="true"
-                                className="size-3.5"
-                                strokeWidth={1.8}
-                              />
-                            </button>
-                          </article>
-                        ))}
-                    </div>
-                  ))}
-                </div>
-
-                {/* ===========================================
-                    ADD MORE SERVICES
-                   =========================================== */}
-
-                <Link
-                  href="/customer/providers"
-                  onClick={() =>
-                    closeDrawer({
-                      restoreFocus: false,
-                    })
-                  }
-                  className={[
-                    "mt-5 flex",
-                    "min-h-[52px]",
-                    "w-full",
-                    "items-center",
-                    "justify-center",
-                    "gap-2",
-                    "rounded-[16px]",
-                    "border",
-                    "border-dashed",
-                    "border-primary/30",
-                    "bg-feasta-canvas",
-                    "px-5",
-                    "text-sm",
-                    "font-semibold",
-                    "text-foreground",
-                    "outline-none",
-                    "transition-[border-color,background-color,color]",
-                    "hover:border-primary/50",
-                    "hover:bg-secondary",
-                    "hover:text-primary-strong",
-                    "focus-visible:ring-2",
-                    "focus-visible:ring-primary",
-                  ].join(" ")}
-                >
-                  <Plus
-                    aria-hidden="true"
-                    className="size-[18px]"
-                    strokeWidth={1.8}
-                  />
-
-                  Browse More
-                </Link>
-              </div>
-
-              {/* =============================================
-                  FOOTER
-                 ============================================= */}
-
-              <div
-                className={[
-                  "shrink-0",
-                  "border-t",
-                  "border-feasta-divider",
-                  "bg-white",
-                  "px-5",
-                  "pb-[max(1.25rem,env(safe-area-inset-bottom))]",
-                  "pt-6",
-                ].join(" ")}
-              >
-                <div className="flex items-end justify-between gap-5">
-                  <div className="min-w-0">
-                    <p
-                      className={[
-                        "text-[11px]",
-                        "font-semibold",
-                        "uppercase",
-                        "tracking-[0.09em]",
-                        "text-feasta-text-tertiary",
-                      ].join(" ")}
-                    >
-                      {pricedSelectionCount ===
-                      localSelectionCount
-                        ? "Estimated event total"
-                        : "Known event total"}
-                    </p>
-
-                    {pricedSelectionCount !==
-                    localSelectionCount ? (
-                      <p className="mt-1 max-w-[12rem] text-[11px] leading-4 text-feasta-text-secondary">
-                        Some selected services
-                        do not have a published
-                        price yet.
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <p
-                    className={[
-                      "shrink-0",
-                      "text-[24px]",
-                      "font-bold",
-                      "leading-none",
-                      "tracking-[-0.025em]",
-                      "text-foreground",
-                    ].join(" ")}
-                  >
-                    {formatPrice(
-                      knownTotal,
-                    )}
-                  </p>
-                </div>
-
-                {/* ===========================================
-                    REVIEW LIST
-                   =========================================== */}
-
-                {reviewListHref ? (
-                  <Link
-                    href={
-                      reviewListHref
-                    }
-                    onClick={() =>
-                      closeDrawer({
-                        restoreFocus:
-                          false,
-                      })
-                    }
-                    className={[
-                      "mt-6 flex",
-                      "min-h-[52px]",
-                      "w-full",
-                      "items-center",
-                      "justify-center",
-                      "gap-2.5",
-                      "rounded-full",
-                      "bg-primary",
-                      "px-6",
-                      "text-sm",
-                      "font-semibold",
-                      "!text-white",
-                      "shadow-[0_8px_20px_rgb(9_59_38/0.14)]",
-                      "outline-none",
-                      "transition-[transform,background-color,box-shadow]",
-                      "duration-200",
-                      "hover:-translate-y-0.5",
-                      "hover:bg-primary-hover",
-                      "hover:shadow-[0_10px_24px_rgb(9_59_38/0.18)]",
-                      "focus-visible:ring-2",
-                      "focus-visible:ring-primary",
-                      "focus-visible:ring-offset-2",
-                      "motion-reduce:transform-none",
-                      "[&_svg]:!text-white",
-                      "[&_span]:!text-white",
-                    ].join(" ")}
-                    style={{
-                      color: "#ffffff",
-                    }}
-                  >
-                    <span
-                      className="!text-white"
-                      style={{
-                        color:
-                          "#ffffff",
-                      }}
-                    >
-                      Review List
-                    </span>
-
-                    <ArrowRight
-                      aria-hidden="true"
-                      className="size-4 !text-white"
-                      strokeWidth={2}
-                      style={{
-                        color:
-                          "#ffffff",
-                      }}
-                    />
-                  </Link>
-                ) : null}
-
-                {/* ===========================================
-                    SAVED NOTICE
-                   =========================================== */}
-
-                <div
-                  className={[
-                    "mt-4 flex",
-                    "items-center",
-                    "gap-2.5",
-                    "rounded-xl",
-                    "bg-feasta-canvas",
-                    "px-3.5 py-3",
-                  ].join(" ")}
-                >
-                  <StickyNote
-                    aria-hidden="true"
-                    className={[
-                      "size-4",
-                      "shrink-0",
-                      "text-primary-strong",
-                    ].join(" ")}
-                    strokeWidth={1.8}
-                  />
-
-                  <p className="min-w-0 flex-1 text-xs leading-5 text-feasta-text-secondary">
-                    Your Event List is saved
-                    while you continue browsing.
-                  </p>
-
-                  <ArrowRight
-                    aria-hidden="true"
-                    className={[
-                      "size-4",
-                      "shrink-0",
-                      "text-primary-strong",
-                    ].join(" ")}
-                    strokeWidth={1.8}
-                  />
-                </div>
-              </div>
-            </>
-          )}
-          </CustomerEventListCloudDrawer>
-        </aside>
-      </div>,
+                        <Link
+                          href="/customer/event-list/review"
+                          onClick={() => closeDrawer({restoreFocus: false})}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary-strong outline-none hover:underline focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <span>Full List View</span>
+                          <ArrowRight
+                            aria-hidden="true"
+                            className="size-3.5"
+                          />
+                        </Link>
+                      </div>
+                    </>
+                  )}
+                </CustomerEventListCloudDrawer>
+              </aside>
+            </div>,
             document.body,
           )
         : null}
+
+      <Dialog
+        open={clearDialogOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setClearConfirmOpen(false);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <div className="flex items-start gap-3">
+              <span
+                aria-hidden="true"
+                className="grid size-10 shrink-0 place-items-center rounded-full bg-destructive/10 text-destructive"
+              >
+                <Trash2 className="size-5" strokeWidth={1.9} />
+              </span>
+              <div className="min-w-0 space-y-1">
+                <DialogTitle>Clear Event List?</DialogTitle>
+                <DialogDescription>
+                  Remove all {selectionCount} saved{" "}
+                  {selectionCount === 1 ? "selection" : "selections"} from your
+                  Event List? Your saved drafts and bookings will be kept.
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          <DialogFooter className="mt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="compact"
+              onClick={() => setClearConfirmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="compact"
+              disabled={cloud.enabled && !cloudWritable}
+              onClick={confirmClearItems}
+            >
+              Clear Event List
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {authenticated ? (
+        <EventListAddFeedback
+          key={`${session.generation}:${String(authenticated)}`}
+          mounted={mounted}
+          triggerRef={triggerRef}
+          selectionCount={selectionCount}
+          onOpenEventList={openDrawer}
+          onArrivalPulseChange={setIconArriving}
+        />
+      ) : null}
     </>
   );
 }
@@ -1223,31 +1132,20 @@ function subscribeToNothing() {
   return () => {};
 }
 
-function humanize(
-  value: string,
-): string {
+function humanize(value: string): string {
   return value
     .replaceAll("_", " ")
     .replaceAll("-", " ")
-    .replace(
-      /\b\w/g,
-      (character) =>
-        character.toUpperCase(),
-    );
+    .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-function formatPrice(
-  price: number | null,
-): string {
+function formatPrice(price: number | null): string {
   if (price === null) {
     return "Price unavailable";
   }
 
-  return new Intl.NumberFormat(
-    "en-PH",
-    {
-      style: "currency",
-      currency: "PHP",
-    },
-  ).format(price);
+  return new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP",
+  }).format(price);
 }

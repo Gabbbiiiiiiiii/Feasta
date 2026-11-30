@@ -17,6 +17,7 @@ import {
   PackageOpen,
   PartyPopper,
   Pencil,
+  Plus,
   Store,
   Trash2,
   UsersRound,
@@ -35,10 +36,12 @@ import {
 
 import {PhilippineDateInput} from "@/components/forms/philippine-date-input";
 import {PreBookingCancellationCutoffNotice} from "@/components/customer/bookings/cancellation-cutoff-notice";
+import {Button} from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -274,6 +277,12 @@ function CustomerEventListReviewSession({
     useState(false);
 
   const [
+    clearConfirmOpen,
+    setClearConfirmOpen,
+  ] =
+    useState(false);
+
+  const [
     menuEditSourceItem,
     setMenuEditSourceItem,
   ] =
@@ -325,7 +334,6 @@ function CustomerEventListReviewSession({
         >();
 
       for (const item of items) {
-        const itemPrice = eventListItemPrice(item);
         const current =
           groups.get(
             item.providerId,
@@ -498,12 +506,9 @@ function CustomerEventListReviewSession({
   const hasPackageItems =
     packageItems.length > 0;
 
-  const cloudReviewBlocked = CUSTOMER_EVENT_LIST_CLOUD_ENABLED &&
-    (cloudList.state.status !== "ready" || readOnlyCloud.length > 0 || (cloudList.recovery != null && !["idle", "confirmed"].includes(cloudList.recovery.status)));
-  const unconfiguredPackages = packageItems.some(item => !item.configuration);
-  const duplicatePackageProvider = packageItems.some((item, index) =>
-    packageItems.findIndex(other => other.providerId === item.providerId) !== index);
-
+  const cloudStateBlocked = CUSTOMER_EVENT_LIST_CLOUD_ENABLED &&
+    (cloudList.state.status !== "ready" || (cloudList.recovery != null && !["idle", "confirmed"].includes(cloudList.recovery.status)));
+  const cloudReviewBlocked = cloudStateBlocked || (CUSTOMER_EVENT_LIST_CLOUD_ENABLED && readOnlyCloud.length > 0);
   const customMenuEligible =
     !cloudReviewBlocked && hasCustomMenuItems &&
     !hasPackageItems &&
@@ -545,26 +550,6 @@ function CustomerEventListReviewSession({
     return () => { active = false; };
   }, [agreementSelection, agreementNonce]);
   const agreementsReady = loadedAgreementSelection === agreementSelection && bookingAgreements.length > 0 && bookingAgreements.every(item => agreementKeys[item.providerId] === item.agreementKey);
-
-  const configuredPackage =
-    items.find(
-      (
-        item,
-      ): item is CustomerPackageEventListItem =>
-        item.type !==
-          "custom_menu" &&
-        item.configuration !==
-          null &&
-        item.configuration !==
-          undefined,
-    ) ?? null;
-
-  const existingPackageSubmitHref =
-    !cloudReviewBlocked && !unconfiguredPackages && !duplicatePackageProvider &&
-    !hasCustomMenuItems && packageItems.length === 1 &&
-    configuredPackage
-      ? `/customer/packages/${encodeURIComponent(configuredPackage.packageId)}/book?${new URLSearchParams({eventListProvider: configuredPackage.providerId, eventListIntent: "review"})}`
-      : null;
 
   useEffect(() => {
     if (
@@ -1373,19 +1358,19 @@ function CustomerEventListReviewSession({
           </p>
 
           <h1 className="mt-2 text-3xl font-extrabold tracking-[-0.035em] text-foreground sm:text-4xl">
-            Review List
+            Event List
           </h1>
           {CUSTOMER_EVENT_LIST_CLOUD_ENABLED && (
             <div className="mt-3 space-y-2">
-              <p role="status" className="text-sm text-feasta-text-secondary">
-                {cloudList.recovery?.status === "uncertain"
-                  ? "An earlier cloud change needs a same-request retry."
-                  : cloudList.state.status === "pending"
-                    ? "Waiting for cloud confirmation…"
-                    : cloudList.state.status === "ready"
-                      ? "Server-confirmed cloud Event List"
+              {cloudList.recovery?.status === "uncertain" || cloudList.state.status !== "ready" ? (
+                <p role="status" className="text-sm text-feasta-text-secondary">
+                  {cloudList.recovery?.status === "uncertain"
+                    ? "An earlier cloud change needs a same-request retry."
+                    : cloudList.state.status === "pending"
+                      ? "Waiting for cloud confirmation…"
                       : "Cloud Event List is not ready for changes."}
-              </p>
+                </p>
+              ) : null}
               {cloudList.recovery?.status === "uncertain" && (
                 <button type="button" className="rounded-full border px-4 py-2"
                   onClick={() => { void cloudList.retryUncertainAsync().catch(error =>
@@ -1394,22 +1379,74 @@ function CustomerEventListReviewSession({
                 </button>
               )}
               {cloudList.state.status === "ready" && items.length > 0 && (
-                <button type="button" className="rounded-full border px-4 py-2"
-                  onClick={() => {
-                    if (!window.confirm("Clear all saved Event List selections?")) return;
-                    void cloudList.clearListAsync().catch(error =>
-                      setSubmissionError(error instanceof Error ? error.message : "Clear failed."));
-                  }}>Clear saved list</button>
+                <>
+                  <button
+                    type="button"
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-feasta-border-soft bg-white px-3.5 text-xs font-semibold text-feasta-text-secondary transition-colors hover:border-destructive/30 hover:bg-destructive-subtle hover:text-destructive"
+                    onClick={() => setClearConfirmOpen(true)}
+                  >
+                    <Trash2 aria-hidden="true" className="size-3.5" />
+                    Clear saved list
+                  </button>
+                  <Dialog
+                    open={clearConfirmOpen}
+                    onOpenChange={(nextOpen) => {
+                      if (!nextOpen) setClearConfirmOpen(false);
+                    }}
+                  >
+                    <DialogContent className="max-w-md">
+                      <DialogHeader>
+                        <div className="flex items-start gap-3">
+                          <span
+                            aria-hidden="true"
+                            className="grid size-10 shrink-0 place-items-center rounded-full bg-destructive/10 text-destructive"
+                          >
+                            <Trash2 className="size-5" strokeWidth={1.9} />
+                          </span>
+                          <div className="min-w-0 space-y-1">
+                            <DialogTitle>Clear Event List?</DialogTitle>
+                            <DialogDescription>
+                              Remove all saved selections from your Event List? Your saved drafts and bookings will be kept.
+                            </DialogDescription>
+                          </div>
+                        </div>
+                      </DialogHeader>
+                      <DialogFooter className="mt-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="compact"
+                          onClick={() => setClearConfirmOpen(false)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="compact"
+                          onClick={() => {
+                            setClearConfirmOpen(false);
+                            void cloudList.clearListAsync().catch(error =>
+                              setSubmissionError(error instanceof Error ? error.message : "Clear failed."));
+                          }}
+                        >
+                          Clear Event List
+                        </Button>
+                      </DialogFooter>
+                    </DialogContent>
+                  </Dialog>
+                </>
               )}
               {submissionError && <p role="alert" className="text-sm text-destructive">{submissionError}</p>}
             </div>
           )}
 
           <p className="mt-3 max-w-2xl text-sm leading-6 text-feasta-text-secondary">
-            Review your event details, providers, menu items, serving sizes, and displayed prices before submitting your booking request.
+            Review each provider below and request bookings one at a time. Each provider confirms availability and handles payment separately.
           </p>
         </header>
 
+        {(hasCustomMenuItems || schedule) ? (
         <section className="rounded-[24px] border border-feasta-border-soft bg-white p-5 shadow-[0_8px_28px_rgb(0_75_59/0.04)] sm:p-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
@@ -1549,6 +1586,7 @@ function CustomerEventListReviewSession({
             </div>
           ) : null}
         </section>
+        ) : null}
 
         {CUSTOMER_EVENT_LIST_CLOUD_ENABLED && readOnlyCloud.length > 0 && (
           <div
@@ -1665,224 +1703,271 @@ function CustomerEventListReviewSession({
           </div>
         )}
         <div className="grid gap-5">
-          {providerGroups.map(
-            (group) => (
-              <section
-                key={
-                  group.providerId
+          {providerGroups.map((group) => {
+            const groupPackageItems = group.items.filter(
+              (entry): entry is CustomerPackageEventListItem =>
+                entry.type !== "custom_menu",
+            );
+            const groupHasDuplicatePackages = groupPackageItems.length > 1;
+            const singlePackage =
+              groupPackageItems.length === 1 ? groupPackageItems[0] : null;
+            let groupSubtotal = 0;
+            let groupAllPricesKnown = true;
+            for (const entry of group.items) {
+              const basePrice = eventListItemPrice(entry);
+              if (basePrice === null) {
+                groupAllPricesKnown = false;
+              } else {
+                groupSubtotal += basePrice;
+              }
+              if (entry.type !== "custom_menu") {
+                for (const service of entry.configuration
+                  ?.selectedEventServices ?? []) {
+                  if (service.price === null) {
+                    groupAllPricesKnown = false;
+                  } else {
+                    groupSubtotal += service.price;
+                  }
                 }
+              }
+            }
+
+            const providerReviewHref =
+              singlePackage && singlePackage.configuration && !cloudStateBlocked
+                ? `/customer/packages/${encodeURIComponent(singlePackage.packageId)}/book?${new URLSearchParams(
+                    {
+                      eventListProvider: singlePackage.providerId,
+                      eventListIntent: "review",
+                    },
+                  )}`
+                : null;
+
+            const providerSetupHref =
+              singlePackage && !singlePackage.configuration
+                ? `/customer/packages/${encodeURIComponent(singlePackage.packageId)}/book`
+                : null;
+
+            return (
+              <section
+                key={group.providerId}
                 className="overflow-hidden rounded-[24px] border border-feasta-border-soft bg-white shadow-[0_8px_28px_rgb(0_75_59/0.04)]"
               >
-                <header className="flex items-center gap-3 border-b border-feasta-divider bg-feasta-canvas px-5 py-4 sm:px-6">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary text-primary-strong">
-                    <Store
-                      aria-hidden="true"
-                      className="size-5"
-                    />
-                  </span>
+                <header className="flex items-center justify-between gap-3 border-b border-feasta-divider bg-feasta-canvas px-5 py-4 sm:px-6">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-secondary text-primary-strong">
+                      <Store aria-hidden="true" className="size-5" />
+                    </span>
 
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-primary-strong">
-                      Provider
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-primary-strong">
+                        Provider
+                      </p>
+
+                      <h2 className="truncate text-base font-extrabold text-foreground">
+                        {group.providerName}
+                      </h2>
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 text-right">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-feasta-text-tertiary">
+                      Subtotal
                     </p>
-
-                    <h2 className="truncate text-base font-extrabold text-foreground">
-                      {
-                        group.providerName
-                      }
-                    </h2>
+                    <p className="text-base font-extrabold text-primary-strong">
+                      {groupAllPricesKnown
+                        ? money.format(groupSubtotal)
+                        : groupSubtotal > 0
+                          ? `Est. ${money.format(groupSubtotal)}`
+                          : "Price unavailable"}
+                    </p>
                   </div>
                 </header>
 
                 <div className="grid gap-3 p-4 sm:p-5">
-                  {group.items.map(
-                    (item) =>
-                      item.type ===
-                      "custom_menu" ? (
-                        <article
-                          key={
-                            item.key
-                          }
-                          className="grid min-w-0 gap-3 rounded-[16px] border border-feasta-border-soft bg-white p-3 sm:grid-cols-[4rem_minmax(0,1fr)_auto]"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={
-                              item.imageUrl
-                            }
-                            alt=""
-                            className="size-16 rounded-xl object-cover"
-                          />
+                  {group.items.map((item) =>
+                    item.type === "custom_menu" ? (
+                      <article
+                        key={item.key}
+                        className="grid min-w-0 gap-3 rounded-[16px] border border-feasta-border-soft bg-white p-3 sm:grid-cols-[4rem_minmax(0,1fr)_auto]"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={item.imageUrl}
+                          alt=""
+                          className="size-16 rounded-xl object-cover"
+                        />
 
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-extrabold text-foreground">
-                              {
-                                item.menuItemName
-                              }
-                            </p>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-extrabold text-foreground">
+                            {item.menuItemName}
+                          </p>
 
-                            <p className="mt-1 text-xs font-semibold text-feasta-text-secondary">
-                              {
-                                item.servingOptionName
-                              }
-                            </p>
+                          <p className="mt-1 text-xs font-semibold text-feasta-text-secondary">
+                            {item.servingOptionName}
+                          </p>
 
-                            <p className="mt-1 text-xs text-feasta-text-secondary">
-                              {menuServingGuestLabel(
-                                item.servingMinimumGuests,
-                                item.servingMaximumGuests,
-                              )}
-                            </p>
-
-                            {item.servingDescription ? (
-                              <p className="mt-1 text-xs leading-5 text-feasta-text-tertiary">
-                                {
-                                  item.servingDescription
-                                }
-                              </p>
-                            ) : null}
-                          </div>
-
-                          <div className="flex min-w-[8rem] flex-row items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-start">
-                            <p className="whitespace-nowrap text-sm font-extrabold text-primary-strong">
-                              {money.format(
-                                item.price,
-                              )}
-                            </p>
-
-                            <div className="flex flex-wrap justify-end gap-2">
-                                                            <button
-                                type="button"
-                                onClick={() =>
-                                  void openCustomMenuEditor(
-                                    item,
-                                  )
-                                }
-                                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-bold text-white outline-none transition hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                              >
-                                <Pencil
-                                  aria-hidden="true"
-                                  className="size-3.5"
-                                />
-
-                                Edit
-                              </button>
-
-                              <button
-                                type="button"
-                                aria-label={`Remove ${item.menuItemName} from Event List`}
-                                onClick={() =>
-                                  removeItem(
-                                    item,
-                                  )
-                                }
-                                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-feasta-border-soft px-3 text-xs font-bold text-destructive outline-none transition hover:bg-destructive-subtle focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2"
-                              >
-                                <Trash2
-                                  aria-hidden="true"
-                                  className="size-3.5"
-                                />
-
-                                Remove
-                              </button>
-                            </div>
-                          </div>
-                        </article>
-                      ) : (
-                        <article
-                          key={
-                            item.packageId
-                          }
-                          className="grid min-w-0 gap-3 rounded-[16px] border border-feasta-border-soft bg-white p-3 sm:grid-cols-[4rem_minmax(0,1fr)_auto]"
-                        >
-                          <div className="grid size-16 place-items-center overflow-hidden rounded-xl bg-feasta-surface-muted">
-                            {item.imageUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={
-                                  item.imageUrl
-                                }
-                                alt=""
-                                className="size-full object-cover"
-                              />
-                            ) : (
-                              <PackageOpen
-                                aria-hidden="true"
-                                className="size-6 text-feasta-text-tertiary"
-                              />
+                          <p className="mt-1 text-xs text-feasta-text-secondary">
+                            {menuServingGuestLabel(
+                              item.servingMinimumGuests,
+                              item.servingMaximumGuests,
                             )}
-                          </div>
+                          </p>
 
-                          <div className="min-w-0">
-                            <Link
-                              href={
-                                item.packageHref
-                              }
-                              className="rounded-md text-sm font-extrabold text-foreground outline-none hover:text-primary-strong focus-visible:ring-2 focus-visible:ring-primary"
+                          {item.servingDescription ? (
+                            <p className="mt-1 text-xs leading-5 text-feasta-text-tertiary">
+                              {item.servingDescription}
+                            </p>
+                          ) : null}
+                        </div>
+
+                        <div className="flex min-w-[8rem] flex-row items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-start">
+                          <p className="whitespace-nowrap text-sm font-extrabold text-primary-strong">
+                            {money.format(item.price)}
+                          </p>
+
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void openCustomMenuEditor(item)}
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-feasta-border-soft bg-white px-3 text-xs font-bold text-foreground outline-none transition hover:border-primary/30 hover:bg-feasta-canvas focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                             >
-                              {
-                                item.packageName
-                              }
-                            </Link>
+                              <Pencil aria-hidden="true" className="size-3.5" />
+                              Edit
+                            </button>
 
-                            <p className="mt-1 text-xs text-feasta-text-secondary">
-                              Package
-                            </p>
-
-                            <ConfigurationSummary item={item} />
+                            <button
+                              type="button"
+                              aria-label={`Remove ${item.menuItemName} from Event List`}
+                              onClick={() => removeItem(item)}
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-feasta-border-soft px-3 text-xs font-bold text-destructive outline-none transition hover:bg-destructive-subtle focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2"
+                            >
+                              <Trash2 aria-hidden="true" className="size-3.5" />
+                              Remove
+                            </button>
                           </div>
+                        </div>
+                      </article>
+                    ) : (
+                      <article
+                        key={item.packageId}
+                        className="grid min-w-0 gap-3 rounded-[16px] border border-feasta-border-soft bg-white p-3.5 sm:grid-cols-[4.5rem_minmax(0,1fr)_auto]"
+                      >
+                        <div className="grid size-[72px] place-items-center overflow-hidden rounded-xl bg-feasta-surface-muted">
+                          {item.imageUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={item.imageUrl}
+                              alt=""
+                              className="size-full object-cover"
+                            />
+                          ) : (
+                            <PackageOpen
+                              aria-hidden="true"
+                              className="size-6 text-feasta-text-tertiary"
+                            />
+                          )}
+                        </div>
 
-                          <div className="flex min-w-[8rem] flex-row items-center justify-between gap-3 sm:flex-col sm:items-end sm:justify-start">
-                            <p className="whitespace-nowrap text-sm font-extrabold text-primary-strong">
-                              {eventListItemPrice(item) ===
-                              null
-                                ? "Price unavailable"
-                                : money.format(
-                                    eventListItemPrice(item) ?? 0,
-                                  )}
-                            </p>
+                        <div className="min-w-0">
+                          <Link
+                            href={item.packageHref}
+                            className="rounded-md text-sm font-extrabold text-foreground outline-none hover:text-primary-strong focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            {item.packageName}
+                          </Link>
 
-                            <div className="flex flex-wrap justify-end gap-2">
+                          <ConfigurationSummary item={item} />
+                        </div>
+
+                        <div className="flex flex-row items-center justify-between gap-2 sm:flex-col sm:items-end sm:justify-start">
+                          <div className="flex flex-wrap justify-end gap-2">
+                            {item.configuration ? (
                               <Link
-                                href={
-                                  eventListPackageEditHref(item)
-                                }
-                                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-bold text-white outline-none transition hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                href={eventListPackageEditHref(item)}
+                                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-feasta-border-soft bg-white px-3.5 text-xs font-semibold text-foreground outline-none transition hover:border-primary/30 hover:bg-feasta-canvas focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                               >
                                 <Pencil
                                   aria-hidden="true"
                                   className="size-3.5"
                                 />
-
-                                {item.configuration ? "Edit details" : "Customize package"}
+                                Edit details
                               </Link>
+                            ) : null}
 
-                              <button
-                                type="button"
-                                aria-label={`Remove ${item.packageName} from Event List`}
-                                onClick={() =>
-                                  removeItem(
-                                    item,
-                                  )
-                                }
-                                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-feasta-border-soft px-3 text-xs font-bold text-destructive outline-none transition hover:bg-destructive-subtle focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2"
-                              >
-                                <Trash2
-                                  aria-hidden="true"
-                                  className="size-3.5"
-                                />
-
-                                Remove
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              aria-label={`Remove ${item.packageName} from Event List`}
+                              onClick={() => removeItem(item)}
+                              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-feasta-border-soft px-3 text-xs font-semibold text-destructive outline-none transition hover:bg-destructive-subtle focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2"
+                            >
+                              <Trash2 aria-hidden="true" className="size-3.5" />
+                              Remove
+                            </button>
                           </div>
-                        </article>
-                      ),
+                        </div>
+                      </article>
+                    ),
                   )}
                 </div>
+
+                {groupPackageItems.length > 0 ? (
+                  <footer className="flex flex-col gap-3 border-t border-feasta-divider bg-feasta-canvas/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                    {groupHasDuplicatePackages ? (
+                      <p
+                        role="alert"
+                        className="text-sm font-semibold text-foreground"
+                      >
+                        Only one package per provider can be included in a
+                        booking request. Remove one package from{" "}
+                        {group.providerName} to continue.
+                      </p>
+                    ) : (
+                      <>
+                        <p className="text-xs leading-5 text-feasta-text-secondary">
+                          {singlePackage?.configuration
+                            ? "Requested and paid separately after provider accepts."
+                            : "Set your event date, guests, and venue before requesting this provider."}
+                        </p>
+
+                        {cloudStateBlocked ? (
+                          <button
+                            type="button"
+                            disabled
+                            className="inline-flex min-h-11 shrink-0 cursor-not-allowed items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold text-white opacity-50"
+                          >
+                            Waiting for verification…
+                          </button>
+                        ) : providerReviewHref ? (
+                          <Link
+                            href={providerReviewHref}
+                            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-primary px-5 text-sm font-semibold !text-white shadow-[0_6px_16px_rgb(9_59_38/0.14)] outline-none transition-[transform,background-color,box-shadow] hover:-translate-y-0.5 hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none"
+                            style={{color: "#ffffff"}}
+                          >
+                            Review &amp; Request Booking
+                            <ArrowRight
+                              aria-hidden="true"
+                              className="size-4"
+                            />
+                          </Link>
+                        ) : providerSetupHref ? (
+                          <Link
+                            href={providerSetupHref}
+                            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full border border-primary/30 bg-primary-tint/70 px-5 text-sm font-semibold text-primary-strong outline-none transition-colors hover:bg-primary-tint focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                          >
+                            Set Event Details
+                            <ArrowRight
+                              aria-hidden="true"
+                              className="size-4"
+                            />
+                          </Link>
+                        ) : null}
+                      </>
+                    )}
+                  </footer>
+                ) : null}
               </section>
-            ),
-          )}
+            );
+          })}
         </div>
 
         {customMenuEligible && <BookingPaymentAgreementReview agreements={loadedAgreementSelection === agreementSelection ? bookingAgreements : []} acknowledged={agreementKeys}
@@ -1965,7 +2050,9 @@ function CustomerEventListReviewSession({
                     </p>
 
                     <p className="mt-2 text-xs leading-5 text-feasta-text-secondary">
-                      Displayed prices are reviewed again before the final booking request is created.
+                      {hasCustomMenuItems
+                        ? "Displayed prices are reviewed again before the final booking request is created."
+                        : "Planning estimate only. Each provider is requested and paid separately after they accept."}
                     </p>
                   </div>
 
@@ -2008,29 +2095,14 @@ function CustomerEventListReviewSession({
             </p>
           ) : null}
 
-          {(cloudReviewBlocked || unconfiguredPackages || duplicatePackageProvider || packageItems.length > 1) && (
+          {(cloudStateBlocked || (CUSTOMER_EVENT_LIST_CLOUD_ENABLED && readOnlyCloud.length > 0)) && (
             <p role="alert" className="mt-5 rounded-[16px] border border-primary/15 bg-secondary p-4 text-sm font-semibold leading-6 text-foreground">
-              {cloudReviewBlocked ? "Wait for your saved list to be verified and review any selections requiring a compatible editor before submitting."
-                : duplicatePackageProvider ? "Only one package per provider can be included in a booking request. Return to your Event List to review these selections."
-                : unconfiguredPackages ? "Customize every saved package before continuing to booking review."
-                : "These packages require coordinated booking review. Open your Event List on Mobile to review all providers together."}
+              {cloudStateBlocked
+                ? "Wait for your saved list to be verified before submitting."
+                : "One or more saved selections require a compatible editor before booking."}
             </p>
           )}
-          {existingPackageSubmitHref ? (
-            <Link
-              href={
-                existingPackageSubmitHref
-              }
-              className="mt-6 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-white shadow-[0_8px_20px_rgb(9_59_38/0.14)] outline-none transition-[transform,background-color,box-shadow] hover:-translate-y-0.5 hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 motion-reduce:transform-none"
-            >
-              Review and submit booking request
-
-              <ArrowRight
-                aria-hidden="true"
-                className="size-4"
-              />
-            </Link>
-          ) : customMenuEligible ? (
+          {customMenuEligible ? (
             <>
               {!eventDetailsComplete ? (
                 <button
@@ -2095,6 +2167,20 @@ function CustomerEventListReviewSession({
                 </>
               )}
             </>
+          ) : !hasCustomMenuItems ? (
+            <div className="mt-5 flex flex-col gap-3 border-t border-feasta-divider pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs leading-5 text-feasta-text-secondary">
+                Select a provider above to review availability and send your booking request.
+              </p>
+
+              <Link
+                href="/customer/providers"
+                className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-dashed border-primary/35 bg-feasta-canvas px-4 text-xs font-semibold text-primary-strong outline-none transition-colors hover:border-primary/55 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                Browse More Providers
+              </Link>
+            </div>
           ) : (
             <div className="mt-6 space-y-3">
               <button

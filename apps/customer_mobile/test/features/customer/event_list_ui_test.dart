@@ -11,6 +11,7 @@ import 'package:feasta/shared/models/customer_event_list.dart';
 import 'package:feasta/features/customer/event_list/event_list_scope.dart';
 import 'package:feasta/features/customer/event_list/event_list_controller.dart';
 import 'package:feasta/features/customer/event_list/event_list_store.dart';
+import 'package:feasta/features/customer/booking_submitted_screen.dart';
 import 'package:feasta/features/customer/event_list/customer_event_list_screen.dart';
 import 'package:feasta/features/customer/event_list/event_list_catalog.dart';
 import 'package:feasta/shared/models/feasta_models.dart';
@@ -50,20 +51,6 @@ void main() {
   );
   Finder cardFor(String name) =>
       find.ancestor(of: find.text(name), matching: find.byType(Card));
-  Future<void> openDetails(WidgetTester tester, String name) async {
-    final details = find.descendant(
-      of: cardFor(name),
-      matching: find.text('Package details'),
-    );
-    await tester.scrollUntilVisible(details, 120);
-    await tester.pumpAndSettle();
-    await Scrollable.ensureVisible(tester.element(details), alignment: 0.5);
-    await tester.pumpAndSettle();
-    expect(details.hitTestable(), findsOneWidget);
-    await tester.tap(details);
-    await tester.pumpAndSettle();
-  }
-
   Finder refreshFor(String name) => find.descendant(
     of: cardFor(name),
     matching: find.widgetWithText(TextButton, 'Refresh details'),
@@ -489,9 +476,12 @@ void main() {
         ),
       );
       await show(tester, scale: 2);
-      await tester.scrollUntilVisible(find.text('\u20b112,500.75'), 100);
+      await tester.scrollUntilVisible(
+        find.text('\u20b112,500.75').first,
+        100,
+      );
       await tester.pumpAndSettle();
-      final price = tester.getSemantics(find.text('\u20b112,500.75'));
+      final price = tester.getSemantics(find.text('\u20b112,500.75').first);
       expect(price.label, contains(priceLabel));
       var priceNodes = 0;
       void inspect(SemanticsNode node) {
@@ -515,7 +505,7 @@ void main() {
 
       expect(
         tester
-            .getRect(find.text('\u20b112,500.75'))
+            .getRect(find.text('\u20b112,500.75').first)
             .overlaps(const Rect.fromLTWH(0, 0, 320, 640)),
         isTrue,
       );
@@ -573,6 +563,7 @@ void main() {
         findsNothing,
       );
       expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(find.text('Continue Browsing'), 150);
       await tester.ensureVisible(find.text('Continue Browsing'));
       await tester.pumpAndSettle();
     } finally {
@@ -662,10 +653,7 @@ void main() {
       await show(tester);
       expect(find.text('2 providers · 3 selections'), findsOneWidget);
       expect(find.byIcon(Icons.image_not_supported_outlined), findsWidgets);
-      expect(find.text('Refresh details'), findsNothing);
-      for (final name in ['Package 0', 'Package 1', 'Package 2']) {
-        await openDetails(tester, name);
-      }
+      expect(find.byType(ExpansionTile), findsNothing);
       final before = calls;
       await tester.pump();
       await tester.pump();
@@ -751,15 +739,16 @@ void main() {
       final semantics = tester.ensureSemantics();
       await show(tester, scale: 2);
       expect(calls, 1);
-      expect(find.text('Updated listed estimate'), findsNothing);
-      await openDetails(tester, 'Package 0');
       if (latest == 12000) {
         expect(find.text('Updated listed estimate'), findsNothing);
         expect(
           find.textContaining('The listed price has changed'),
           findsNothing,
         );
-        await tester.scrollUntilVisible(find.text('\u20b112,000.00'), -100);
+        await tester.scrollUntilVisible(
+          find.text('\u20b112,000.00').first,
+          -100,
+        );
         labelled(tester, 'Saved estimate: 12,000.00 Philippine pesos.');
         expect(controller.list!.entries.single.estimatedPrice, 12000);
         semantics.dispose();
@@ -837,7 +826,6 @@ void main() {
       );
       await controller.addPackage(entry());
       await show(tester);
-      await openDetails(tester, 'Package 0');
       expect(find.text('Checking latest package details'), findsOneWidget);
       await tester.ensureVisible(removeButton('Package 0'));
       await tester.pumpAndSettle();
@@ -849,7 +837,6 @@ void main() {
       expect(find.textContaining('currently unavailable'), findsNothing);
       await controller.addPackage(entry());
       await tester.pumpAndSettle();
-      await openDetails(tester, 'Package 0');
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
       expect(find.text('Latest package details not checked'), findsOneWidget);
@@ -894,7 +881,6 @@ void main() {
       await controller.addPackage(entry());
       final tree = tester.ensureSemantics();
       await show(tester);
-      await openDetails(tester, 'Package 0');
       expect(find.text('Updated listed estimate'), findsNothing);
       labelled(tester, 'Price unavailable');
       expect(
@@ -906,6 +892,9 @@ void main() {
       expect(find.text('Updated listed estimate'), findsNothing);
       expect(find.textContaining('The listed price has changed'), findsNothing);
       final semantics = tester.ensureSemantics();
+      failed = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
       expect(
         tester
             .getSemantics(refreshFor('Package 0'))
@@ -913,8 +902,7 @@ void main() {
             .hasAction(SemanticsAction.tap),
         isTrue,
       );
-      failed = true;
-      await tester.tap(refreshFor('Package 0'));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
       expect(find.text('Updated listed estimate'), findsNothing);
       await tester.pumpWidget(const SizedBox());
@@ -955,15 +943,13 @@ void main() {
       expect(find.text('Provider · Catering'), findsNWidgets(2));
       expect(find.text('Package 1'), findsOneWidget);
       expect(find.text('Package 0'), findsOneWidget);
-      await openDetails(tester, 'Package 0');
-      await openDetails(tester, 'Package 1');
       expect(find.text('Latest package details verified'), findsNothing);
       status(tester, 'This package is currently unavailable for selection');
       expect(find.text('Updated listed estimate'), findsNothing);
       refresh = true;
-      for (final name in ['Package 0', 'Package 1']) {
-        await tester.tap(refreshFor(name));
-      }
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       final checking = exposed(tester).where(
         (node) =>
@@ -1031,8 +1017,10 @@ void main() {
     },
   );
   scenario(
-    'known estimates exclude missing configured totals and reconcile events',
+    'known estimates exclude missing totals while allowing independent per-provider review',
     (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1;
       for (var i = 0; i < 3; i++) {
         final config = configuration();
         config['estimatedTotal'] = i == 2 ? null : 100.0 + i;
@@ -1049,32 +1037,28 @@ void main() {
         );
       }
       await show(tester);
-      expect(find.textContaining('Partial estimate: '), findsOneWidget);
+      expect(find.text('Partial estimate'), findsOneWidget);
       expect(find.textContaining('201.00'), findsOneWidget);
-      expect(find.textContaining('some prices unavailable'), findsOneWidget);
+      expect(
+        find.textContaining('unavailable prices'),
+        findsOneWidget,
+      );
       expect(
         controller.list!.entries.where(
           (e) => e.configuration!.estimatedTotal != null,
         ),
         hasLength(2),
       );
-      expect(find.textContaining('Event details differ.'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Review and submit booking request'),
-        150,
+      expect(find.textContaining('Event details differ.'), findsNothing);
+      expect(find.text('Review and submit booking request'), findsNothing);
+      final reviewButtons = find.widgetWithText(
+        FilledButton,
+        'Review & Request Booking',
       );
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<FilledButton>(
-              find.widgetWithText(
-                FilledButton,
-                'Review and submit booking request',
-              ),
-            )
-            .onPressed,
-        isNull,
-      );
+      expect(reviewButtons, findsNWidgets(3));
+      for (final button in tester.widgetList<FilledButton>(reviewButtons)) {
+        expect(button.onPressed, isNotNull);
+      }
       expect(find.text('Checkout'), findsNothing);
       expect(find.text('Submit all'), findsNothing);
       expect(
@@ -1087,9 +1071,11 @@ void main() {
       );
     },
   );
-  scenario('consistent saved event details produce a shared summary', (
+  scenario('multiple configured providers render concise cards without configuration dumps', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
     for (var i = 0; i < 2; i++) {
       await controller.addPackage(
         CustomerEventListEntry(
@@ -1104,14 +1090,14 @@ void main() {
       );
     }
     await show(tester);
-    expect(find.text('100 guests · Ormoc City'), findsOneWidget);
-    expect(find.textContaining('Event details differ.'), findsNothing);
-    expect(find.textContaining('Estimated total: '), findsOneWidget);
+    expect(find.text('Ready to review'), findsNWidgets(2));
+    expect(find.text('Ormoc City'), findsNWidgets(2));
+    expect(find.text('Estimated Event Total'), findsOneWidget);
+    expect(find.text('Your selections'), findsNothing);
+    expect(find.text('Package details'), findsNothing);
     expect(
-      controller.list!.entries.where(
-        (e) => e.configuration!.estimatedTotal != null,
-      ),
-      hasLength(2),
+      find.widgetWithText(FilledButton, 'Review & Request Booking'),
+      findsNWidgets(2),
     );
   });
   scenario('single-provider review requires a configured selection', (
@@ -1119,11 +1105,14 @@ void main() {
   ) async {
     await controller.addPackage(entry());
     await show(tester);
-    final review = find.widgetWithText(
-      FilledButton,
-      'Review and submit booking request',
+    expect(
+      find.widgetWithText(FilledButton, 'Review & Request Booking'),
+      findsNothing,
     );
-    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    expect(
+      find.widgetWithText(FilledButton, 'Set Event Details'),
+      findsOneWidget,
+    );
     final saved = controller.list!.entries.single;
     expect(
       await controller.saveConfiguration(
@@ -1142,11 +1131,52 @@ void main() {
       EventListResult.saved,
     );
     await tester.pumpAndSettle();
+    final review = find.widgetWithText(
+      FilledButton,
+      'Review & Request Booking',
+    );
     await tester.scrollUntilVisible(review, 100);
     await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(review).onPressed, isNotNull);
+    expect(find.widgetWithText(OutlinedButton, 'Edit details'), findsOneWidget);
     expect(find.textContaining('coordinated request'), findsNothing);
   });
+  scenario(
+    'BookingSubmittedScreen shows next-provider handoff when another provider remains',
+    (tester) async {
+      await controller.addPackage(
+        CustomerEventListEntry(
+          providerId: 'provider_next',
+          packageId: 'package_next',
+          packageName: 'Lechon Belly Package',
+          providerName: 'bagong business',
+          estimatedPrice: 5100,
+          configuration: CustomerEventListConfiguration.fromJson(
+            configuration(),
+          ),
+        ),
+      );
+      await show(
+        tester,
+        child: const BookingSubmittedScreen(
+          bookingId: 'BK-2026-001',
+          providerName: 'SB',
+        ),
+      );
+      expect(
+        find.text('1 MORE PROVIDER IN YOUR EVENT LIST'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('bagong business · Lechon Belly Package'),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(FilledButton, 'Continue to bagong business'),
+        findsOneWidget,
+      );
+    },
+  );
   // The production store intentionally shares a process-wide Future queue. Keep
   // these scenarios in one fake-async zone so failed futures never cross the
   // separate error zones created by individual testWidgets invocations.

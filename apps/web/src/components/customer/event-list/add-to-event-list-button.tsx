@@ -1,10 +1,15 @@
 "use client";
 
-import {useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {Check, Plus} from "lucide-react";
 
 import {CUSTOMER_EVENT_LIST_CLOUD_ENABLED} from "@/lib/customer/event-list/customer-event-list-cloud-transport";
 import {fromWebItem, toWebItem} from "@/lib/customer/event-list/customer-event-list-cloud-contract";
+import {
+  captureEventListSourceRect,
+  dispatchEventListItemAdded,
+  type EventListItemAddedPayload,
+} from "@/lib/customer/event-list/event-list-add-feedback";
 import {useCustomerEventListCloudAsync} from "@/lib/customer/event-list/use-customer-event-list-cloud-async";
 import {
   customerEventListItemKey,
@@ -25,6 +30,8 @@ export function AddToEventListButton({
   const cloud = useCustomerEventListCloudAsync();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const pendingFeedbackRef = useRef<EventListItemAddedPayload | null>(null);
 
   const canonicalIdentity = CUSTOMER_EVENT_LIST_CLOUD_ENABLED
     ? fromWebItem(item).identity
@@ -46,30 +53,59 @@ export function AddToEventListButton({
   const uncertain = CUSTOMER_EVENT_LIST_CLOUD_ENABLED &&
     cloud.recovery?.status === "uncertain";
 
+  useEffect(() => {
+    if (!CUSTOMER_EVENT_LIST_CLOUD_ENABLED) return;
+    if (confirmedCloud && pendingFeedbackRef.current) {
+      const payload = pendingFeedbackRef.current;
+      pendingFeedbackRef.current = null;
+      dispatchEventListItemAdded(payload);
+    }
+  }, [confirmedCloud]);
+
   async function handleSave() {
     if (saving || added || pending) return;
     setSaveError(null);
+    const feedbackPayload: EventListItemAddedPayload = {
+      packageId: item.packageId,
+      packageName: item.packageName,
+      providerName: item.providerName,
+      price: item.configuration?.estimatedTotal ?? item.price,
+      imageUrl: item.imageUrl,
+      sourceRect: captureEventListSourceRect(buttonRef.current),
+    };
     if (!CUSTOMER_EVENT_LIST_CLOUD_ENABLED) {
       if (!addItem(item)) {
         setSaveError("Could not save this selection. Check browser storage and try again.");
+        return;
       }
+      dispatchEventListItemAdded(feedbackPayload);
       return;
     }
+    pendingFeedbackRef.current = feedbackPayload;
     setSaving(true);
     try {
-      if (uncertain) {
-        await cloud.retryUncertainAsync();
-      } else if (cloud.state.status === "missing") {
-        // This click explicitly requests a save; initialize only when the
-        // server has confirmed there is no existing cloud document.
-        const others = items.filter((candidate) =>
-          customerEventListItemKey(candidate) !== customerEventListItemKey(item));
-        await cloud.initializeCloudListAsync([...others, item], readSchedule());
-      } else {
-        await cloud.saveItemAsync(item);
-      }
+      const outcome = uncertain
+        ? await cloud.retryUncertainAsync()
+        : cloud.state.status === "missing"
+        ? await cloud.initializeCloudListAsync(
+            [
+              ...items.filter(
+                (candidate) =>
+                  customerEventListItemKey(candidate) !==
+                  customerEventListItemKey(item),
+              ),
+              item,
+            ],
+            readSchedule(),
+          )
+        : await cloud.saveItemAsync(item);
       // The Firestore listener, not callable acceptance, sets the saved badge.
+      if (outcome && typeof outcome === "object" && "status" in outcome && outcome.status === "confirmed") {
+        pendingFeedbackRef.current = null;
+        dispatchEventListItemAdded(feedbackPayload);
+      }
     } catch (error) {
+      pendingFeedbackRef.current = null;
       setSaveError(error instanceof Error ? error.message :
         "Could not verify the cloud Event List. No new save was confirmed.");
     } finally {
@@ -82,6 +118,7 @@ export function AddToEventListButton({
   return (
     <>
       <button
+        ref={buttonRef}
         type="button"
         disabled={added || pending || (CUSTOMER_EVENT_LIST_CLOUD_ENABLED &&
           !uncertain && !["missing", "ready"].includes(cloud.state.status))}

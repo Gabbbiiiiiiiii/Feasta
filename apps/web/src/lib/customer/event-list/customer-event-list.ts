@@ -144,10 +144,16 @@ function synchronizeSession() {
 }
 function subscribeSession(listener: () => void) {
   listeners.add(listener);
-  if (!stopAuth) stopAuth = onAuthStateChanged(auth, () => {
-    synchronizeSession();
-    listeners.forEach(listener => listener());
-  });
+  if (!stopAuth) {
+    try {
+      stopAuth = onAuthStateChanged(auth, () => {
+        synchronizeSession();
+        listeners.forEach(listener => listener());
+      });
+    } catch {
+      stopAuth = () => undefined;
+    }
+  }
   return () => {
     listeners.delete(listener);
     if (!listeners.size) { stopAuth?.(); stopAuth = undefined; }
@@ -160,7 +166,11 @@ function currentSession() {
 type EventListSession = ReturnType<typeof currentSession>;
 function authorized(session: EventListSession): boolean {
   synchronizeSession();
-  return !!session.user && session.user === auth.currentUser && session.generation === generation;
+  return !!session.user &&
+    typeof session.user.uid === "string" &&
+    session.user.uid.length > 0 &&
+    session.user === auth.currentUser &&
+    session.generation === generation;
 }
 // Ownerless v1 keys remain untouched: ownership cannot be inferred safely.
 // Keep the existing payload codec inside a UID-specific namespace.

@@ -99,7 +99,7 @@ void main() {
     await Firebase.initializeApp();
     FirebaseAuthPlatform.instance = PreparationAuth();
   });
-  testWidgets('saved summary uses names and never exposes selection IDs', (
+  testWidgets('saved summary stays concise without configuration dump or IDs', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -112,13 +112,12 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Configured — revalidation required'), findsOneWidget);
-    await tester.tap(find.text('Your selections'));
-    await tester.pumpAndSettle();
-    expect(find.text('Food selections: Fish'), findsOneWidget);
-    expect(find.text('Theme: Garden'), findsOneWidget);
-    expect(find.text('Custom theme request: Rustic lights'), findsOneWidget);
-    expect(find.text('Special requests: No peanuts'), findsOneWidget);
+    expect(find.text('Ready to review'), findsOneWidget);
+    expect(find.text('Full-Service Catering'), findsOneWidget);
+    expect(find.textContaining('100 guests'), findsOneWidget);
+    expect(find.text('Ormoc City'), findsOneWidget);
+    expect(find.text('Configured — revalidation required'), findsNothing);
+    expect(find.text('Your selections'), findsNothing);
     expect(
       tester
           .widgetList<Text>(find.byType(Text))
@@ -126,7 +125,7 @@ void main() {
       false,
     );
   });
-  testWidgets('legacy package-only summary preserves Needs customization', (
+  testWidgets('legacy package-only summary preserves Needs event details', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -136,7 +135,7 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Needs customization'), findsOneWidget);
+    expect(find.text('Needs event details'), findsOneWidget);
     expect(find.text('Your selections'), findsNothing);
   });
   testWidgets(
@@ -193,7 +192,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Customize Package'), findsOneWidget);
+        expect(find.text('Set Event Details'), findsOneWidget);
         expect(find.text('Your selections'), findsNothing);
         expect(
           controller.list!.entries

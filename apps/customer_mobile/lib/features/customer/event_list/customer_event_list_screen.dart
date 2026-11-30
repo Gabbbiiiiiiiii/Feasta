@@ -1,21 +1,21 @@
-import 'event_list_submission_contract.dart';
-import 'event_list_submission_screen.dart';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
 import '../../../app/router/customer_auth_navigation.dart';
 import '../../../core/helpers/verification_guard.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../shared/models/customer_event_list.dart';
-import 'event_list_controller.dart';
-import 'event_list_scope.dart';
+import '../../authentication/data/repositories/feasta_repository.dart';
+import '../event_customization_screen.dart';
 import 'event_list_catalog.dart';
+import 'event_list_configuration_summary.dart';
+import 'event_list_controller.dart';
+import 'event_list_customization_controller.dart';
 import 'event_list_review_controller.dart';
 import 'event_list_review_models.dart';
-import 'event_list_customization_controller.dart';
-import 'event_list_configuration_summary.dart';
-import '../event_customization_screen.dart';
-import '../../authentication/data/repositories/feasta_repository.dart';
+import 'event_list_scope.dart';
 
 class CustomerEventListScreen extends StatefulWidget {
   const CustomerEventListScreen({
@@ -31,6 +31,7 @@ class CustomerEventListScreen extends StatefulWidget {
   // Production always uses the real verification guard unless a caller
   // explicitly supplies a verifier (used by controlled widget tests).
   final Future<bool> Function(BuildContext context)? bookingEligibilityCheck;
+
   @override
   State<CustomerEventListScreen> createState() =>
       _CustomerEventListScreenState();
@@ -45,6 +46,7 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
   late final FeastaRepository _repository =
       widget.repository ?? FeastaRepository();
   EventListReviewController? _review;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -184,6 +186,93 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
     });
   }
 
+  Future<void> _openPackageFlow(
+    CustomerEventListEntry entry,
+    EventListController controller,
+    EventListAuthSession session, {
+    required bool openReviewOnLoad,
+  }) async {
+    if (session != controller.authentication.session) {
+      return;
+    }
+
+    final originalUid = session.customerUid;
+    final guest = controller.isGuestPlanning;
+    if (originalUid == null && !guest) return;
+    if (openReviewOnLoad && guest) return;
+
+    final startingRevision = controller.list?.revision;
+    setState(() => _checkingPhoneForBooking = true);
+
+    try {
+      final verify =
+          widget.bookingEligibilityCheck ?? requireVerifiedPhoneForBooking;
+      final navigator = Navigator.of(context);
+      final verified = guest || await verify(context);
+
+      if (!mounted || !verified) return;
+
+      if (controller.authentication.session.customerUid != originalUid) {
+        return;
+      }
+
+      if (openReviewOnLoad &&
+          (controller.saving ||
+              controller.error != null ||
+              controller.cloudError != null ||
+              controller.list?.revision != startingRevision ||
+              (controller.cloudActive && !controller.cloudServerConfirmed))) {
+        return;
+      }
+
+      if (!(ModalRoute.of(context)?.isCurrent ?? false)) {
+        return;
+      }
+
+      await _customization?.customize(
+        entry,
+        originIsCurrent: () =>
+            mounted &&
+            controller.authentication.session.customerUid == originalUid &&
+            (ModalRoute.of(context)?.isCurrent ?? false),
+        navigate: (provider, package, binding) async {
+          if (!mounted ||
+              controller.authentication.session.customerUid != originalUid) {
+            return;
+          }
+
+          final route = EventCustomizationRoute(
+            origin: ModalRoute.of(context),
+            builder: (_) => EventCustomizationScreen(
+              provider: provider,
+              eventPackage: package,
+              repository: _repository,
+              session: binding,
+              initialConfiguration: entry.configuration,
+              openReviewOnLoad: openReviewOnLoad,
+            ),
+          );
+          unawaited(navigator.push<void>(route));
+          await route.completed;
+        },
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not verify booking eligibility. Please retry.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _checkingPhoneForBooking = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = EventListScope.of(context);
@@ -194,6 +283,16 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
     final providerCount = controller.cloudActive
         ? _cloudProviderCount(controller)
         : (list == null ? 0 : groupEventList(list).length);
+    final cloudStatusText = !controller.cloudActive
+        ? null
+        : (_busy || controller.saving)
+        ? 'Saving to your account…'
+        : controller.cloudError != null || controller.error != null
+        ? 'Cloud synchronization failed. Retry to recover your save.'
+        : controller.cloudServerConfirmed
+        ? null
+        : 'Connecting to your Event List…';
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -231,16 +330,16 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                 const LinearProgressIndicator(
                   semanticsLabel: 'Updating Event List',
                 ),
-              if (controller.cloudActive)
-                Text(
-                  (_busy || controller.saving)
-                      ? 'Saving to your account…'
-                      : controller.cloudError != null ||
-                            controller.error != null
-                      ? 'Cloud synchronization failed. Retry to recover your save.'
-                      : controller.cloudServerConfirmed
-                      ? 'Event List verified with server'
-                      : 'Connecting to your Event List…',
+              if (cloudStatusText != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    cloudStatusText,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.secondaryTextAccessible,
+                    ),
+                  ),
                 ),
               if (controller.error != null ||
                   controller.cloudError != null) ...[
@@ -264,11 +363,21 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                 if (controller.selectionCount > 0) ...[
                   Text(
                     '$providerCount ${providerCount == 1 ? 'provider' : 'providers'} · ${controller.selectionCount} ${controller.selectionCount == 1 ? 'selection' : 'selections'}',
-                    style: Theme.of(context).textTheme.bodyMedium,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.mainText,
+                    ),
                   ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Request and pay each provider separately.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.secondaryTextAccessible,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                 ],
-                if (controller.unsupportedCloudEntries.isNotEmpty)
-                  _cloudPlanningSummary(controller.cloudDocument!.toJson()),
                 for (final entry in controller.unsupportedCloudEntries)
                   _readOnlyCard(entry, controller, session),
                 if (list.entries.isEmpty &&
@@ -277,172 +386,50 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                     onBrowse: () => returnToCustomerRoot(Navigator.of(context)),
                   ),
                 if (list.entries.isNotEmpty) ...[
-                  if (controller.unsupportedCloudEntries.isEmpty)
-                    _PlanningSummary(entries: list.entries),
                   for (final group in groupEventList(list))
                     for (final entry in group.entries)
-                      _card(entry, controller, session),
+                      _card(
+                        entry,
+                        controller,
+                        session,
+                        duplicateProvider:
+                            group.entries
+                                .where((e) => e.kind == 'catering_package')
+                                .length >
+                            1,
+                      ),
                   _eventListEstimatedTotalCard(
                     context: context,
-                    prices: controller.cloudActive &&
+                    prices:
+                        controller.cloudActive &&
                             controller.cloudDocument != null
                         ? ((controller.cloudDocument!.toJson()['entries']
-                                        as List?) ??
-                                const [])
-                            .whereType<Map>()
-                            .map<double?>((row) {
-                              final config = row['configuration'];
-                              final raw = config is Map
-                                  ? config['estimatedTotal'] ??
-                                      row['estimatedPrice']
-                                  : row['estimatedPrice'];
-                              if (raw is! num ||
-                                  !raw.isFinite ||
-                                  raw < 0) {
-                                return null;
-                              }
-                              return raw.toDouble();
-                            })
-                            .toList()
+                                      as List?) ??
+                                  const [])
+                              .whereType<Map>()
+                              .map<double?>((row) {
+                                final config = row['configuration'];
+                                final raw = config is Map
+                                    ? config['estimatedTotal'] ??
+                                          row['estimatedPrice']
+                                    : row['estimatedPrice'];
+                                if (raw is! num || !raw.isFinite || raw < 0) {
+                                  return null;
+                                }
+                                return raw.toDouble();
+                              })
+                              .toList()
                         : list.entries
-                            .map<double?>(
-                              (entry) =>
-                                  entry.configuration?.estimatedTotal ??
-                                  entry.estimatedPrice,
-                            )
-                            .toList(),
-                    cloudVerified: !controller.cloudActive ||
+                              .map<double?>(
+                                (entry) => entry.configuration == null
+                                    ? entry.estimatedPrice
+                                    : entry.configuration!.estimatedTotal,
+                              )
+                              .toList(),
+                    cloudVerified:
+                        !controller.cloudActive ||
                         controller.cloudServerConfirmed,
                   ),
-                  if (!controller.isGuestPlanning)
-                    FilledButton(
-                      onPressed:
-                          _busy ||
-                              _checkingPhoneForBooking ||
-                              controller.saving ||
-                              controller.error != null ||
-                              controller.cloudError != null ||
-                              controller.unsupportedCloudEntries.isNotEmpty ||
-                              (controller.cloudActive &&
-                                  !controller.cloudServerConfirmed) ||
-                              !_canReview(list.entries)
-                          ? null
-                          : () async {
-                              setState(() => _checkingPhoneForBooking = true);
-                              try {
-                                final verify =
-                                    widget.bookingEligibilityCheck ??
-                                    requireVerifiedPhoneForBooking;
-                                final navigator = Navigator.of(context);
-                                final verified = await verify(context);
-                                if (!mounted ||
-                                    !verified ||
-                                    controller.saving ||
-                                    controller.error != null ||
-                                    controller.cloudError != null ||
-                                    controller.list?.revision !=
-                                        list.revision ||
-                                    controller
-                                        .unsupportedCloudEntries
-                                        .isNotEmpty ||
-                                    session.customerUid !=
-                                        controller
-                                            .authentication
-                                            .session
-                                            .customerUid) {
-                                  return;
-                                }
-                                if (list.entries.length == 1) {
-                                  final entry = list.entries.single;
-
-                                  if (entry.kind != 'catering_package' ||
-                                      entry.configuration == null) {
-                                    ScaffoldMessenger.of(
-                                      this.context,
-                                    ).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Complete this catering package before booking review.',
-                                        ),
-                                      ),
-                                    );
-                                    return;
-                                  }
-
-                                  await _customization?.customize(
-                                    entry,
-                                    originIsCurrent: () =>
-                                        mounted &&
-                                        session.customerUid ==
-                                            controller
-                                                .authentication
-                                                .session
-                                                .customerUid &&
-                                        (ModalRoute.of(
-                                              this.context,
-                                            )?.isCurrent ??
-                                            false),
-                                    navigate:
-                                        (provider, package, binding) async {
-                                          if (!mounted ||
-                                              session.customerUid !=
-                                                  controller
-                                                      .authentication
-                                                      .session
-                                                      .customerUid) {
-                                            return;
-                                          }
-
-                                          final route = EventCustomizationRoute(
-                                            origin: ModalRoute.of(this.context),
-                                            builder: (_) =>
-                                                EventCustomizationScreen(
-                                                  provider: provider,
-                                                  eventPackage: package,
-                                                  repository: _repository,
-                                                  session: binding,
-                                                  initialConfiguration:
-                                                      entry.configuration,
-                                                  openReviewOnLoad: true,
-                                                ),
-                                          );
-
-                                          unawaited(
-                                            navigator.push<void>(route),
-                                          );
-                                          await route.completed;
-                                        },
-                                  );
-                                } else {
-                                  await navigator.push<void>(
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const EventListSubmissionScreen(),
-                                    ),
-                                  );
-                                }
-                              } catch (_) {
-                                if (mounted) {
-                                  ScaffoldMessenger.of(
-                                    this.context,
-                                  ).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        'Could not verify booking eligibility. Please retry.',
-                                      ),
-                                    ),
-                                  );
-                                }
-                              } finally {
-                                if (mounted) {
-                                  setState(
-                                    () => _checkingPhoneForBooking = false,
-                                  );
-                                }
-                              }
-                            },
-                      child: const Text('Review and submit booking request'),
-                    ),
                 ],
               ],
             ],
@@ -492,69 +479,132 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
     );
   }
 
-  Widget _entryHeader({
-    required String name,
+  Widget _providerTopRow({
     required String providerName,
     required String kind,
-    required String? imageUrl,
-    required double? estimatedPrice,
-  }) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: FeastaImage.network(
-          imageUrl: imageUrl,
-          compactFallback: true,
-          description: '$name package cover',
-          height: 88,
-          width: 88,
+    required String removeSemanticsLabel,
+    required VoidCallback? onRemove,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
+      final compact =
+          constraints.maxWidth < 280 ||
+          MediaQuery.textScalerOf(context).scale(1) > 1.3;
+      final providerHeader = Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.primarySubtle,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.storefront_outlined,
+              size: 18,
+              color: AppColors.primaryStrong,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  providerName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.mainText,
+                  ),
+                ),
+                Text(
+                  '$providerName · ${kind == 'catering_package' ? 'Catering' : 'Event service'}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.secondaryTextAccessible,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      final removeAction = TextButton.icon(
+        onPressed: onRemove,
+        icon: const Icon(
+          Icons.delete_outline,
+          size: 18,
+          color: AppColors.secondaryTextAccessible,
         ),
-      ),
-      const SizedBox(width: 12),
-      Expanded(
-        child: Column(
+        label: Text(
+          'Remove',
+          style: const TextStyle(
+            fontSize: 12,
+            color: AppColors.secondaryTextAccessible,
+          ),
+          semanticsLabel: removeSemanticsLabel,
+        ),
+      );
+      if (compact) {
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: AppColors.mainText,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '$providerName · ${kind == 'catering_package' ? 'Catering' : 'Event service'}',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.secondaryTextAccessible,
-              ),
-            ),
-            const SizedBox(height: 6),
-            if (estimatedPrice != null)
-              FeastaPriceText(
-                amount: estimatedPrice,
-                semanticLabel:
-                    'Saved estimate: ${FeastaPriceFormatter.format(estimatedPrice, symbol: '')} Philippine pesos.',
-              )
-            else
-              const Text('Price unavailable'),
-            const SizedBox(height: 2),
-            const Text(
-              'Estimated price',
-              style: TextStyle(
-                fontSize: 12,
-                color: AppColors.secondaryTextAccessible,
-              ),
-            ),
+            providerHeader,
+            Align(alignment: Alignment.centerRight, child: removeAction),
           ],
-        ),
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(child: providerHeader),
+          const SizedBox(width: 4),
+          removeAction,
+        ],
+      );
+    },
+  );
+
+  Widget _subtotalRow(double? estimatedPrice) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Divider(height: 20, color: AppColors.border),
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          const Text(
+            'Subtotal',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: AppColors.secondaryTextAccessible,
+            ),
+          ),
+          if (estimatedPrice != null)
+            FeastaPriceText(
+              amount: estimatedPrice,
+              semanticLabel:
+                  'Saved estimate: ${FeastaPriceFormatter.format(estimatedPrice, symbol: '')} Philippine pesos.',
+            )
+          else
+            const Text(
+              'Price unavailable',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.secondaryTextAccessible,
+              ),
+            ),
+        ],
       ),
     ],
   );
@@ -563,39 +613,80 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
     Map<String, dynamic> entry,
     EventListController controller,
     EventListAuthSession session,
-  ) => Card(
-    margin: const EdgeInsets.symmetric(vertical: 8),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _entryHeader(
-            name: entry['name'] as String,
-            providerName: entry['providerName'] as String,
-            kind: entry['kind'] as String,
-            imageUrl: entry['imageUrl'] as String?,
-            estimatedPrice: (entry['estimatedPrice'] as num?)?.toDouble(),
-          ),
-          const SizedBox(height: 8),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: const Text(
-              'Package details',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+  ) {
+    final name = entry['name'] as String;
+    final providerName = entry['providerName'] as String;
+    final kind = entry['kind'] as String;
+    final imageUrl = entry['imageUrl'] as String?;
+    final estimatedPrice = (entry['estimatedPrice'] as num?)?.toDouble();
+
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _providerTopRow(
+              providerName: providerName,
+              kind: kind,
+              removeSemanticsLabel: 'Remove $name',
+              onRemove: _busy || controller.saving
+                  ? null
+                  : () => _run(
+                      () => controller.removeCloudEntry(
+                        entry['identity'] as String,
+                      ),
+                      expectedSession: session,
+                    ),
             ),
-            children: [_cloudSavedDetails(entry)],
-          ),
-          const Text(
-            'Open Web to review or edit this selection. Its full data is preserved.',
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              const FilledButton(
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: FeastaImage.network(
+                    imageUrl: imageUrl,
+                    compactFallback: true,
+                    description: '$name package cover',
+                    height: 76,
+                    width: 76,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.mainText,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Open Web to review or edit this selection. Its full data is preserved.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.secondaryTextAccessible,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            _subtotalRow(estimatedPrice),
+            const SizedBox(height: 12),
+            const SizedBox(
+              width: double.infinity,
+              child: FilledButton(
                 onPressed: null,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -606,333 +697,330 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                   ],
                 ),
               ),
-              TextButton.icon(
-                onPressed: _busy || controller.saving
-                    ? null
-                    : () => _run(
-                        () => controller.removeCloudEntry(
-                          entry['identity'] as String,
-                        ),
-                        expectedSession: session,
-                      ),
-                icon: const Icon(
-                  Icons.remove_circle_outline,
-                  color: AppColors.mainText,
-                ),
-                label: Text(
-                  'Remove',
-                  semanticsLabel: 'Remove ${entry['name']}',
-                  style: const TextStyle(fontSize: 13),
-                ),
-              ),
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _card(
     CustomerEventListEntry entry,
     EventListController controller,
-    EventListAuthSession session,
-  ) => Card(
-    margin: const EdgeInsets.symmetric(vertical: 8),
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _entryHeader(
-            name: entry.packageName,
-            providerName: entry.providerName,
-            kind: entry.kind,
-            imageUrl: entry.imageUrl,
-            estimatedPrice: entry.estimatedPrice,
-          ),
-          const SizedBox(height: 8),
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: const Text(
-              'Package details',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+    EventListAuthSession session, {
+    required bool duplicateProvider,
+  }) {
+    final reviewResult = _review!.resultFor(entry);
+    final reviewMessage = reviewResult.status.message.trim();
+    final showReviewStatus =
+        reviewMessage.isNotEmpty &&
+        reviewMessage != 'Latest package details verified';
+    final latestPrice = reviewResult.latestPrice;
+    final hasPriceChange =
+        latestPrice != null && reviewResult.priceChanged(entry);
+    final displayPrice = entry.configuration == null
+        ? entry.estimatedPrice
+        : entry.configuration!.estimatedTotal;
+
+    final actionBlocked =
+        entry.kind != 'catering_package' ||
+        controller.saving ||
+        controller.error != null ||
+        controller.cloudError != null ||
+        _busy ||
+        _checkingPhoneForBooking ||
+        (_customization?.busy ?? true);
+
+    final bookingBlocked =
+        actionBlocked ||
+        duplicateProvider ||
+        (controller.cloudActive && !controller.cloudServerConfirmed);
+
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _providerTopRow(
+              providerName: entry.providerName,
+              kind: entry.kind,
+              removeSemanticsLabel: 'Remove ${entry.packageName}',
+              onRemove: _busy
+                  ? null
+                  : () => _run(() {
+                      _customization?.invalidate(identity: entry.identity);
+                      return controller.removePackage(entry.identity);
+                    }, expectedSession: session),
             ),
-            children: [
-              if (entry.configuration != null)
-                EventListConfigurationSummary(
-                  key: ValueKey(entry.identity.key),
-                  entry: entry,
-                  compact: true,
-                  lookupPackage: _repository.getEligiblePackageForPreparation,
-                ),
-              if (_review!.resultFor(entry).status.message.trim() !=
-                  'Latest package details verified')
-                Semantics(
-                  liveRegion: true,
-                  child: Text(_review!.resultFor(entry).status.message),
-                ),
-              if (_review!.resultFor(entry).latestPrice case final double price)
-                if (_review!.resultFor(entry).priceChanged(entry)) ...[
-                  const Text('Updated listed estimate'),
-                  FeastaPriceText(
-                    amount: price,
-                    semanticLabel:
-                        'Updated listed estimate: ${FeastaPriceFormatter.format(price, symbol: '')} Philippine pesos.',
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: FeastaImage.network(
+                    imageUrl: entry.imageUrl,
+                    compactFallback: true,
+                    description: '${entry.packageName} package cover',
+                    height: 76,
+                    width: 76,
                   ),
-                  const Text(
-                    'The listed price has changed. Final pricing and availability require confirmation.',
-                  ),
-                ],
-              TextButton.icon(
-                onPressed: () {
-                  if (session == controller.authentication.session) {
-                    _review?.refresh(only: entry.identity);
-                  }
-                },
-                icon: const Icon(Icons.refresh),
-                label: const Text('Refresh details'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton(
-                onPressed:
-                    entry.kind != 'catering_package' ||
-                        controller.saving ||
-                        controller.error != null ||
-                        controller.cloudError != null ||
-                        _busy ||
-                        _checkingPhoneForBooking ||
-                        (_customization?.busy ?? true)
-                    ? null
-                    : () async {
-                        if (session != controller.authentication.session) {
-                          return;
-                        }
-
-                        final originalUid = session.customerUid;
-                        final guest = controller.isGuestPlanning;
-                        if (originalUid == null && !guest) return;
-
-                        setState(() => _checkingPhoneForBooking = true);
-
-                        try {
-                          // Match Web: require verified phone before customization.
-                          final verify =
-                              widget.bookingEligibilityCheck ??
-                              requireVerifiedPhoneForBooking;
-                          final verified = guest || await verify(context);
-
-                          if (!mounted || !verified) return;
-
-                          // OTP may refresh authentication state. Preserve account
-                          // identity, rather than requiring the old session object.
-                          if (controller.authentication.session.customerUid !=
-                              originalUid) {
-                            return;
-                          }
-
-                          if (!(ModalRoute.of(context)?.isCurrent ?? false)) {
-                            return;
-                          }
-
-                          await _customization?.customize(
-                            entry,
-                            originIsCurrent: () =>
-                                mounted &&
-                                controller.authentication.session.customerUid ==
-                                    originalUid &&
-                                (ModalRoute.of(context)?.isCurrent ?? false),
-                            navigate: (provider, package, binding) async {
-                              if (!mounted ||
-                                  controller
-                                          .authentication
-                                          .session
-                                          .customerUid !=
-                                      originalUid) {
-                                return;
-                              }
-
-                              final route = EventCustomizationRoute(
-                                origin: ModalRoute.of(context),
-                                builder: (_) => EventCustomizationScreen(
-                                  provider: provider,
-                                  eventPackage: package,
-                                  repository: _repository,
-                                  session: binding,
-                                  initialConfiguration: entry.configuration,
-                                ),
-                              );
-                              unawaited(
-                                Navigator.of(context).push<void>(route),
-                              );
-                              await route.completed;
-                            },
-                          );
-                        } catch (_) {
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Could not verify booking eligibility. Please retry.',
-                                ),
-                              ),
-                            );
-                          }
-                        } finally {
-                          if (mounted) {
-                            setState(() => _checkingPhoneForBooking = false);
-                          }
-                        }
-                      },
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.edit_outlined, size: 16),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        entry.configuration == null
-                            ? 'Customize Package'
-                            : 'Edit details',
-                        style: const TextStyle(fontSize: 13),
-                        semanticsLabel:
-                            '${entry.configuration == null ? 'Customize Package' : 'Edit details'}: ${entry.packageName}',
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.packageName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.mainText,
+                        ),
                       ),
-                    ),
-                  ],
+                      EventListConfigurationSummary(
+                        key: ValueKey(entry.identity.key),
+                        entry: entry,
+                        compact: true,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              TextButton.icon(
-                onPressed: _busy
-                    ? null
-                    : () => _run(() {
-                        _customization?.invalidate(identity: entry.identity);
-                        return controller.removePackage(entry.identity);
-                      }, expectedSession: session),
-                icon: const Icon(
-                  Icons.remove_circle_outline,
-                  color: AppColors.mainText,
+              ],
+            ),
+            if (showReviewStatus || hasPriceChange) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.border),
                 ),
-                label: Text(
-                  'Remove',
-                  style: const TextStyle(fontSize: 13),
-                  semanticsLabel: 'Remove ${entry.packageName}',
-                ),
-              ),
-            ],
-          ),
-          if (_customization?.selectedKey == entry.identity.key) ...[
-            if (_customization!.verifying)
-              Semantics(
-                liveRegion: true,
-                excludeSemantics: true,
-                label: 'Checking current package: ${entry.packageName}',
-                child: const Column(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    LinearProgressIndicator(),
-                    Text('Checking current package\u2026'),
+                    if (showReviewStatus)
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          reviewMessage,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.secondaryTextAccessible,
+                          ),
+                        ),
+                      ),
+                    if (hasPriceChange) ...[
+                      if (showReviewStatus) const SizedBox(height: 6),
+                      const Text(
+                        'Updated listed estimate',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.mainText,
+                        ),
+                      ),
+                      FeastaPriceText(
+                        amount: latestPrice,
+                        semanticLabel:
+                            'Updated listed estimate: ${FeastaPriceFormatter.format(latestPrice, symbol: '')} Philippine pesos.',
+                      ),
+                      const Text(
+                        'The listed price has changed. Final pricing and availability require confirmation.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.secondaryTextAccessible,
+                        ),
+                      ),
+                    ],
+                    if (reviewMessage != 'Checking latest package details')
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: () {
+                            if (session == controller.authentication.session) {
+                              _review?.refresh(only: entry.identity);
+                            }
+                          },
+                          icon: const Icon(Icons.refresh, size: 16),
+                          label: const Text(
+                            'Refresh details',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
-            if (_customization!.message != null)
-              Semantics(
-                liveRegion: true,
-                child: Text(_customization!.message!),
+            ],
+            _subtotalRow(displayPrice),
+            const SizedBox(height: 12),
+            if (duplicateProvider) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: Text(
+                  'Keep one package from ${entry.providerName} to request a booking.',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
               ),
+              const SizedBox(height: 8),
+            ],
+            if (entry.configuration != null && !controller.isGuestPlanning) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 46),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: bookingBlocked
+                      ? null
+                      : () => _openPackageFlow(
+                          entry,
+                          controller,
+                          session,
+                          openReviewOnLoad: true,
+                        ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          'Review & Request Booking',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          semanticsLabel:
+                              'Review & Request Booking: ${entry.packageName}',
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.arrow_forward_rounded, size: 16),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 42),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: actionBlocked
+                      ? null
+                      : () => _openPackageFlow(
+                          entry,
+                          controller,
+                          session,
+                          openReviewOnLoad: false,
+                        ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.edit_outlined, size: 16),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'Edit details',
+                          style: const TextStyle(fontSize: 13),
+                          semanticsLabel: 'Edit details: ${entry.packageName}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ] else ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 46),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: actionBlocked
+                      ? null
+                      : () => _openPackageFlow(
+                          entry,
+                          controller,
+                          session,
+                          openReviewOnLoad: false,
+                        ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        entry.configuration == null
+                            ? Icons.event_note_outlined
+                            : Icons.edit_outlined,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          entry.configuration == null
+                              ? 'Set Event Details'
+                              : 'Edit details',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          semanticsLabel:
+                              '${entry.configuration == null ? 'Set Event Details' : 'Edit details'}: ${entry.packageName}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            if (_customization?.selectedKey == entry.identity.key) ...[
+              const SizedBox(height: 8),
+              if (_customization!.verifying)
+                Semantics(
+                  liveRegion: true,
+                  excludeSemantics: true,
+                  label: 'Checking current package: ${entry.packageName}',
+                  child: const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LinearProgressIndicator(),
+                      SizedBox(height: 4),
+                      Text('Checking current package\u2026'),
+                    ],
+                  ),
+                ),
+              if (_customization!.message != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(_customization!.message!),
+                ),
+            ],
           ],
-        ],
-      ),
-    ),
-  );
-}
-
-/// Read saved canonical fields without converting them to an editable model.
-bool _canReview(List<CustomerEventListEntry> entries) {
-  if (entries.length == 1) {
-    return entries.single.kind == 'catering_package' &&
-        entries.single.configuration != null;
-  }
-  try {
-    eventListSubmission(
-      entries,
-      'eligibility_check',
-      currentMarketplaceMetadata: [
-        for (final entry in entries)
-          if (entry.kind == 'marketplace_service' &&
-              entry.expectedRevision != null)
-            EventListIdentityRevision(
-              providerId: entry.providerId,
-              serviceId: entry.serviceId!,
-              revision: entry.expectedRevision!,
-            ),
-      ],
-    );
-    return true;
-  } on FormatException {
-    return false;
-  }
-}
-
-Widget _cloudSavedDetails(Map<String, dynamic> entry) {
-  final config = entry['configuration'] as Map<String, dynamic>?;
-  final event = config?['event'] as Map<String, dynamic>?;
-  final menu = entry['menu'] as Map<String, dynamic>?;
-  Widget line(String label, Object? value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
-    child: Text(
-      '$label: ${value == null || value == '' ? 'None selected' : value}',
-    ),
-  );
-  String names(Object? rows) => rows is List
-      ? rows
-            .map(
-              (row) => row is Map
-                  ? row['name'] ?? row['addonName'] ?? 'Saved selection'
-                  : row,
-            )
-            .join(', ')
-      : '';
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      if (event != null) ...[
-        line('Event', event['eventType']),
-        line('Date', event['eventDate']),
-        line('Time', '${event['eventTime']}–${event['eventEndTime'] ?? ''}'),
-        line('Guests', event['guestCount']),
-        line('City / location', event['eventLocation']),
-        line('Address', event['eventAddress']),
-        line('Special requests', event['specialRequest']),
-      ],
-      if (menu != null) ...[
-        line('Serving option', menu['servingOptionName']),
-        line('Serving description', menu['servingDescription']),
-        line(
-          'Guests',
-          '${menu['servingMinimumGuests']}–${menu['servingMaximumGuests']}',
         ),
-      ],
-      if (config != null) ...[
-        line('Service level', config['serviceTier']),
-        line('Food selections', names(config['selectedFoods'])),
-        line('Decorations', names(config['selectedDecorations'])),
-        line('Furniture', names(config['selectedFurniture'])),
-        line('Event services', names(config['selectedEventServices'])),
-        line('Add-ons', names(config['selectedAddOns'])),
-        if (config['themeInspiration'] case final Map theme)
-          line('Theme inspiration', theme['notes']),
-        if (config['customTheme'] != null)
-          line('Custom theme request', config['customTheme']),
-      ],
-    ],
-  );
+      ),
+    );
+  }
 }
 
 int _cloudProviderCount(EventListController controller) {
@@ -945,80 +1033,6 @@ int _cloudProviderCount(EventListController controller) {
       .where((id) => id.trim().isNotEmpty)
       .toSet()
       .length;
-}
-
-Widget _cloudPlanningSummary(Map<String, dynamic> document) {
-  final entries = (document['entries'] as List).cast<Map<String, dynamic>>();
-  final events = entries
-      .map((e) => (e['configuration'] as Map?)?['event'])
-      .whereType<Map>()
-      .toList();
-  final consistent =
-      events.length == entries.length &&
-      events.isNotEmpty &&
-      events.every(
-        (e) => [
-          'eventType',
-          'eventDate',
-          'eventTime',
-          'eventEndTime',
-          'guestCount',
-          'eventLocation',
-          'eventAddress',
-        ].every((key) => e[key] == events.first[key]),
-      );
-  final prices = entries
-      .map(
-        (e) =>
-            (e['configuration'] as Map?)?['estimatedTotal'] ??
-            e['estimatedPrice'],
-      )
-      .whereType<num>()
-      .toList();
-  return Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (consistent) ...[
-            Text(_eventListDisplayType(events.first['eventType'] as String)),
-            Text(
-              '${events.first['eventDate']} · ${_eventListDisplayTime(events.first['eventTime'] as String)} – ${_eventListDisplayTime(events.first['eventEndTime'] as String? ?? '')}',
-            ),
-            Text(
-              '${events.first['guestCount']} guests · ${events.first['eventLocation']}',
-            ),
-          ] else
-            const Text('Open package details to review the saved selections.'),
-          if (entries.length > 1)
-            Text(
-              '${prices.length == entries.length ? 'Estimated total' : 'Partial estimate'}: ${FeastaPriceFormatter.format(prices.fold<double>(0, (sum, price) => sum + price))}',
-            ),
-        ],
-      ),
-    ),
-  );
-}
-
-String _eventListDisplayType(String value) {
-  final text = value.trim();
-  if (text.isEmpty) return text;
-  return '${text[0].toUpperCase()}${text.substring(1)}';
-}
-
-String _eventListDisplayTime(String value) {
-  final text = value.trim();
-  final match = RegExp(r'^([01]?\d|2[0-3]):([0-5]\d)$').firstMatch(text);
-
-  if (match == null) return text;
-
-  final hour = int.parse(match.group(1)!);
-  final minute = match.group(2)!;
-  final displayHour = hour % 12 == 0 ? 12 : hour % 12;
-  final period = hour < 12 ? 'AM' : 'PM';
-
-  return '$displayHour:$minute $period';
 }
 
 Widget _eventListEstimatedTotalCard({
@@ -1045,8 +1059,9 @@ Widget _eventListEstimatedTotalCard({
       : FeastaPriceFormatter.format(total);
 
   return Card(
+    margin: const EdgeInsets.only(top: 8),
     child: Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1057,7 +1072,7 @@ Widget _eventListEstimatedTotalCard({
               color: AppColors.primary,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             amount,
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -1065,18 +1080,22 @@ Widget _eventListEstimatedTotalCard({
               color: AppColors.primary,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             known.isEmpty
                 ? 'Saved selections do not have a usable price estimate.'
                 : complete
-                ? 'Combined planning estimate for all saved selections.'
+                ? 'Planning estimate across saved providers. Each provider is requested and paid separately.'
                 : 'Some saved selections have unavailable prices.',
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.secondaryTextAccessible,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
             cloudVerified
-                ? 'Final prices and availability are verified during booking.'
+                ? 'Final prices and availability are confirmed before you send your request.'
                 : 'Waiting for server confirmation of your saved Event List.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
@@ -1084,66 +1103,6 @@ Widget _eventListEstimatedTotalCard({
       ),
     ),
   );
-}
-class _PlanningSummary extends StatelessWidget {
-  const _PlanningSummary({required this.entries});
-
-  final List<CustomerEventListEntry> entries;
-
-  @override
-  Widget build(BuildContext context) {
-    final prices = entries
-        .map(
-          (e) => e.configuration == null
-              ? e.estimatedPrice
-              : e.configuration!.estimatedTotal,
-        )
-        .whereType<double>()
-        .toList();
-
-    final configured = entries
-        .map((e) => e.configuration?.event)
-        .whereType<CustomerEventListEvent>()
-        .toList();
-
-    final complete = configured.length == entries.length;
-    final consistent =
-        configured.isNotEmpty &&
-        configured.every((e) => sameEventListEvent(e, configured.first));
-    final event = complete && consistent ? configured.first : null;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (event != null) ...[
-              Text(
-                _eventListDisplayType(event.eventType),
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              Text(
-                '${event.eventDate} · ${_eventListDisplayTime(event.eventTime)} – ${_eventListDisplayTime(event.eventEndTime)}',
-              ),
-              Text('${event.guestCount} guests · ${event.eventLocation}'),
-            ] else if (!consistent && configured.length > 1)
-              const Text('Event details differ. Edit details to reconcile.')
-            else if (!complete)
-              const Text('Complete the event details for each package.'),
-            if (entries.length > 1) ...[
-              const SizedBox(height: 8),
-              Text(
-                prices.length == entries.length
-                    ? 'Estimated total: ${FeastaPriceFormatter.format(prices.fold<double>(0, (a, b) => a + b))}'
-                    : 'Partial estimate: ${FeastaPriceFormatter.format(prices.fold<double>(0, (a, b) => a + b))} — some prices unavailable',
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _EmptyEventList extends StatelessWidget {

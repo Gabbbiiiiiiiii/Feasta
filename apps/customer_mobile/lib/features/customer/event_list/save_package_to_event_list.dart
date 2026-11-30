@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../../app/router/customer_auth_navigation.dart';
 import '../../../shared/models/customer_event_list.dart';
 import '../../../shared/models/feasta_models.dart';
+import 'event_list_add_feedback.dart';
 import 'event_list_controller.dart';
 import 'event_list_navigation.dart';
 import 'guest_event_list_panel.dart';
@@ -11,9 +13,11 @@ class SavePackageToEventList extends StatefulWidget {
     required this.provider,
     required this.eventPackage,
     this.compact = false,
+    this.showAddedFeedback,
     super.key,
   });
   final bool compact;
+  final bool? showAddedFeedback;
   final ProviderModel provider;
   final PackageModel eventPackage;
   @override
@@ -21,9 +25,42 @@ class SavePackageToEventList extends StatefulWidget {
 }
 
 class _SavePackageToEventListState extends State<SavePackageToEventList> {
+  final GlobalKey _addButtonKey = GlobalKey();
   bool _busy = false;
+  bool _showingFeedback = false;
   String? _message;
   EventListAuthSession? _feedbackSession;
+
+  Future<void> _openEventList(
+    BuildContext context,
+    EventListController controller,
+  ) async {
+    if (controller.isGuestPlanning) {
+      final result = await controller.load();
+      if (!context.mounted || !controller.isGuestPlanning) return;
+
+      if (result != EventListResult.loaded) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(eventListMessage(result))),
+        );
+        return;
+      }
+
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => GuestEventListPanel(
+          controller: controller,
+          session: controller.authentication.session,
+        ),
+      );
+      return;
+    }
+
+    await openCustomerEventList(context);
+  }
+
   Future<void> _save(
     EventListController controller,
     EventListAuthSession displayedSession,
@@ -39,6 +76,13 @@ class _SavePackageToEventListState extends State<SavePackageToEventList> {
       return;
     }
     final session = controller.authentication.session;
+    final wasSaved =
+        controller.list?.entries.any(
+          (entry) =>
+              entry.providerId == widget.provider.id &&
+              entry.packageId == widget.eventPackage.id,
+        ) ??
+        false;
     setState(() {
       _busy = true;
       _message = null;
@@ -73,11 +117,40 @@ class _SavePackageToEventListState extends State<SavePackageToEventList> {
       );
       final result = await controller.addPackage(entry);
       if (mounted && session == controller.authentication.session) {
-        setState(
-          () => _message = result == EventListResult.saved
+        setState(() {
+          _busy = false;
+          _message = result == EventListResult.saved
               ? null
-              : eventListMessage(result, cloud: controller.cloudActive),
-        );
+              : eventListMessage(result, cloud: controller.cloudActive);
+        });
+        final shouldShowFeedback = widget.showAddedFeedback ?? widget.compact;
+        if (shouldShowFeedback &&
+            result == EventListResult.saved &&
+            !wasSaved &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          final navigator = Navigator.of(context);
+          setState(() => _showingFeedback = true);
+          try {
+            await showEventListAddedFeedback(
+              context: context,
+              sourceKey: _addButtonKey,
+              entry: entry,
+              displayPrice: entry.estimatedPrice,
+              selectionCount: controller.selectionCount,
+              isCurrent: () =>
+                  mounted && session == controller.authentication.session,
+              onViewEventList: () async {
+                if (!mounted) return;
+                await _openEventList(context, controller);
+              },
+              onBrowseMore: () async {
+                await returnToCustomerRoot(navigator);
+              },
+            );
+          } finally {
+            if (mounted) setState(() => _showingFeedback = false);
+          }
+        }
       }
     } on FormatException {
       if (mounted) {
@@ -113,6 +186,7 @@ class _SavePackageToEventListState extends State<SavePackageToEventList> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             OutlinedButton.icon(
+              key: _addButtonKey,
               style: OutlinedButton.styleFrom(
                 backgroundColor: saved ? const Color(0xFFE5F3EA) : null,
                 foregroundColor: saved ? const Color(0xFF075238) : null,
@@ -165,34 +239,9 @@ class _SavePackageToEventListState extends State<SavePackageToEventList> {
             if (_message != null &&
                 _feedbackSession == controller.authentication.session)
               Semantics(liveRegion: true, child: Text(_message!)),
-            if (!widget.compact) ...[
+            if (!widget.compact && !_showingFeedback) ...[
               TextButton(
-                onPressed: () async {
-                  if (controller.isGuestPlanning) {
-                    final result = await controller.load();
-                    if (!context.mounted || !controller.isGuestPlanning) return;
-
-                    if (result != EventListResult.loaded) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(eventListMessage(result))),
-                      );
-                      return;
-                    }
-
-                    await showModalBottomSheet<void>(
-                      context: context,
-                      isScrollControlled: true,
-                      showDragHandle: true,
-                      builder: (_) => GuestEventListPanel(
-                        controller: controller,
-                        session: controller.authentication.session,
-                      ),
-                    );
-                    return;
-                  }
-
-                  await openCustomerEventList(context);
-                },
+                onPressed: () => _openEventList(context, controller),
                 child: const Text('View Event List'),
               ),
               const Text(

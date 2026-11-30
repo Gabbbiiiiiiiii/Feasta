@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 
 
-import {SpecialRequestForm} from "./special-request-form";
+import {SpecialRequestForm, type SpecialRequestAccessState} from "./special-request-form";
 import {CustomerAuthLink} from "@/components/customer/layout/customer-auth-provider";
 import {PackagePaymentTerms} from "@/components/shared/package-payment-terms";
 import {PriceDisplay} from "@/components/shared/price-display";
@@ -43,12 +43,14 @@ export function PackageDetail({
   planningContext = null,
   bestFitReturnHref,
   serviceCategoryOptions = [],
+  specialRequestAccess = "ready",
 }: {
   detail: PublicPackageDetail;
   eventContext?: CustomerEventContext | null;
   planningContext?: CustomerPlanningContext | null;
   bestFitReturnHref?: string;
   serviceCategoryOptions?: readonly ServiceCategoryOption[];
+  specialRequestAccess?: SpecialRequestAccessState;
 }) {
   const {
     packageRecord,
@@ -81,12 +83,16 @@ export function PackageDetail({
   const themeOptions =
     packageRecord.themeOptions ?? [];
 
-  const bookingPath = `/customer/packages/${encodeURIComponent(
+  const packagePath = `/customer/packages/${encodeURIComponent(
     packageRecord.id,
-  )}/book`;
+  )}`;
+  const bookingPath = `${packagePath}/book`;
   const bookingQuery = new URLSearchParams(customerBookingPlanningQuery(eventContext, planningContext));
   if (bestFitReturnHref) bookingQuery.set("returnTo", bestFitReturnHref);
   const eventContextQuery = bookingQuery.toString();
+  const packageHref = eventContextQuery
+    ? `${packagePath}?${eventContextQuery}`
+    : packagePath;
   const bookingHref = eventContextQuery
     ? `${bookingPath}?${eventContextQuery}`
     : bookingPath;
@@ -130,8 +136,16 @@ export function PackageDetail({
                 className="size-4 transition-transform duration-normal group-hover:translate-x-0.5 motion-reduce:transform-none"
               />
             </CustomerAuthLink>
-            {specialRequestPrice != null && specialRequestPrice > 0 && <SpecialRequestForm packageId={packageRecord.id} providerId={provider.id} price={specialRequestPrice}
-              maxQuantity={dropOffOrderLimit(packageRecord.pricingModel, packageRecord.maxDropOffOrderQuantity)} />}
+            {specialRequestPrice != null && specialRequestPrice > 0 && (
+              <SpecialRequestForm
+                packageId={packageRecord.id}
+                providerId={provider.id}
+                price={specialRequestPrice}
+                maxQuantity={dropOffOrderLimit(packageRecord.pricingModel, packageRecord.maxDropOffOrderQuantity)}
+                accessState={specialRequestAccess}
+                returnTo={packageHref}
+              />
+            )}
 
             <p className="mt-3 text-xs leading-5 text-feasta-text-secondary">
               Requesting does not confirm a booking or charge you. The provider

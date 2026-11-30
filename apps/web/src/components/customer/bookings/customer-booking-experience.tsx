@@ -45,6 +45,7 @@ import {
 } from "@/components/customer/bookings/booking-formatters";
 import {CustomerBookingDetailsDrawer} from "@/components/customer/bookings/customer-booking-details-drawer";
 import {CustomerBookingMobileCard} from "@/components/customer/bookings/customer-booking-mobile-card";
+import {NextEventListProviderCard} from "@/components/customer/event-list/next-event-list-provider-card";
 import {CursorPagination} from "@/components/data/cursor-pagination";
 import {formatPageLabel} from "@/lib/pagination";
 import {DataTable, type DataTableColumn} from "@/components/data/data-table";
@@ -441,6 +442,8 @@ function CustomerBookingExperience({initialPage}: CustomerBookingExperienceProps
               </Button>
             ) : null}
           </div>
+
+          <NextEventListProviderCard />
         </section>
       ) : null}
 

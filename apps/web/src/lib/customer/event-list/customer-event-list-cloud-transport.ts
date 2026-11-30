@@ -135,11 +135,18 @@ export function subscribeCustomerEventListCloud(
     return () => undefined;
   }
 
-  if (!authorizedSession(user, isCurrent)) {
+  if (!authorizedSession(user, isCurrent) || typeof user.uid !== "string" || !user.uid) {
     return () => undefined;
   }
 
-  const reference = doc(db, "customerEventLists", user.uid);
+  let reference;
+  try {
+    const firestore = db;
+    if (!firestore) return () => undefined;
+    reference = doc(firestore, "customerEventLists", user.uid);
+  } catch {
+    return () => undefined;
+  }
 
   return onSnapshot(
     reference,

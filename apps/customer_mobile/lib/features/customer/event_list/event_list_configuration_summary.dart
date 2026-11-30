@@ -1,162 +1,144 @@
 import 'package:flutter/material.dart';
+
 import '../../../core/helpers/booking_preparation.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../shared/models/customer_event_list.dart';
 import '../../../shared/models/feasta_models.dart';
-import '../../authentication/data/repositories/feasta_repository.dart';
+import 'shared_event_details.dart';
 
-class EventListConfigurationSummary extends StatefulWidget {
+class EventListConfigurationSummary extends StatelessWidget {
   const EventListConfigurationSummary({
     required this.entry,
     this.lookupPackage,
     this.compact = false,
     super.key,
   });
+
   final CustomerEventListEntry entry;
   final bool compact;
   final Future<PackageModel?> Function(String, String)? lookupPackage;
-  @override
-  State<EventListConfigurationSummary> createState() =>
-      _EventListConfigurationSummaryState();
-}
-
-class _EventListConfigurationSummaryState
-    extends State<EventListConfigurationSummary> {
-  PackageModel? _package;
-  Future<void> _load() async {
-    final entry = widget.entry;
-    try {
-      final load =
-          widget.lookupPackage ??
-          FeastaRepository().getEligiblePackageForPreparation;
-      final package = await load(entry.providerId, entry.packageId);
-      if (mounted &&
-          widget.entry.identity.key == entry.identity.key &&
-          package?.id == entry.packageId &&
-          package?.providerId == entry.providerId) {
-        setState(() => _package = package);
-      }
-    } catch (_) {
-      /* Preserve saved details even when current labels cannot be verified. */
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
-    final config = widget.entry.configuration;
-    if (config == null) return const Text('Needs customization');
-    final foods = [...config.selectedFoods];
-    for (final row in config.foodChoiceSelections) {
-      for (final id in row.optionIds) {
-        final groups = _package?.foodChoiceGroups.where(
-          (g) => g.id == row.groupId,
-        );
-        foods.add(
-          groups != null && groups.isNotEmpty
-              ? groups.first.options[id] ?? 'Saved dish currently unavailable'
-              : 'Saved dish currently unavailable',
-        );
-      }
-    }
-    final themes = _package?.themeOptions.where(
-      (theme) => theme['id'] == config.packageThemeId,
-    );
-    final theme = config.packageThemeId == null
-        ? 'None selected'
-        : themes != null && themes.isNotEmpty
-        ? themes.first['name'].toString()
-        : 'Saved theme currently unavailable';
-    Widget line(String label, String value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Text('$label: $value'),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (!widget.compact) const Text('Configured — revalidation required'),
-        if (!widget.compact)
-          Text(
-            '${config.event.eventDate} · ${config.event.eventTime}–${config.event.eventEndTime} · ${config.event.guestCount} guests',
+    final config = entry.configuration;
+    if (config == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFFBEB),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: const Color(0xFFFDE68A)),
           ),
-        if (!widget.compact) Text(config.event.eventLocation),
-        ExpansionTile(
-          title: const Text('Your selections'),
-          tilePadding: EdgeInsets.zero,
-          onExpansionChanged: (open) {
-            if (open) _load();
-          },
-          children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                line('Event', config.event.eventType),
-                line('Date', config.event.eventDate),
-                line(
-                  'Time',
-                  '${config.event.eventTime}–${config.event.eventEndTime}',
+          child: const Text(
+            'Needs event details',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF92400E),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final formattedDate = formatSharedEventDate(config.event.eventDate);
+    final startClock =
+        formatSharedEventClock(config.event.eventTime) ??
+        config.event.eventTime;
+    final endClock =
+        formatSharedEventClock(config.event.eventEndTime) ??
+        config.event.eventEndTime;
+    final serviceLabel = preparationServiceLabels[config.serviceTier];
+    final addOnCount = config.selectedAddOns.length;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
                 ),
-                line('Guests', '${config.event.guestCount}'),
-                line('City / location', config.event.eventLocation),
-                line('Address', config.event.eventAddress),
-                line(
-                  'Service level',
-                  preparationServiceLabels[config.serviceTier] ??
-                      'None selected',
-                ),
-                line(
-                  'Food selections',
-                  foods.isEmpty ? 'None selected' : foods.join(', '),
-                ),
-                line(
-                  'Theme',
-                  config.themeChoice == 'none' ? 'No theme needed' : theme,
-                ),
-                if (config.customTheme.isNotEmpty)
-                  line('Custom theme request', config.customTheme),
-                line(
-                  'Decorations',
-                  config.selectedDecorations.isEmpty
-                      ? 'None selected'
-                      : config.selectedDecorations.join(', '),
-                ),
-                line(
-                  'Furniture',
-                  config.selectedFurniture.isEmpty
-                      ? 'None selected'
-                      : config.selectedFurniture.join(', '),
-                ),
-                line(
-                  'Event services',
-                  config.selectedAddOns.isEmpty
-                      ? 'None selected'
-                      : config.selectedAddOns
-                            .map((a) => '${a.name} — ${a.providerBusinessName}')
-                            .join(', '),
-                ),
-                if (config.willArrangeOwnAddOns)
-                  line(
-                    'Customer-arranged services',
-                    config.customerArrangedAddOnsNote,
+                decoration: BoxDecoration(
+                  color: AppColors.primarySubtle,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.2),
                   ),
-                line(
-                  'Special requests',
-                  config.event.specialRequest.isEmpty
-                      ? 'None'
-                      : config.event.specialRequest,
                 ),
-                line(
-                  'Saved estimate',
-                  config.estimatedTotal == null
-                      ? 'Unknown'
-                      : '₱${config.estimatedTotal!.toStringAsFixed(2)}',
+                child: const Text(
+                  'Ready to review',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryStrong,
+                  ),
                 ),
-                const Text(
-                  'Planning snapshot only. Prices and availability must be checked again.',
+              ),
+              if (serviceLabel != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Text(
+                    serviceLabel,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.secondaryTextAccessible,
+                    ),
+                  ),
                 ),
-              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '$formattedDate · $startClock–$endClock · ${config.event.guestCount} guests',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.mainText,
+            ),
+          ),
+          if (config.event.eventLocation.trim().isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              config.event.eventLocation,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.secondaryTextAccessible,
+              ),
             ),
           ],
-        ),
-      ],
+          if (addOnCount > 0) ...[
+            const SizedBox(height: 3),
+            Text(
+              '+$addOnCount event ${addOnCount == 1 ? 'service' : 'services'} included',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primaryStrong,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

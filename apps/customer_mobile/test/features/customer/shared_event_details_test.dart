@@ -13,6 +13,8 @@ import 'package:feasta/features/customer/event_list/event_list_scope.dart';
 import 'package:feasta/features/customer/event_list/event_list_store.dart';
 import 'package:feasta/features/customer/event_customization_screen.dart';
 import 'package:feasta/features/customer/event_draft_persistence.dart';
+import 'package:feasta/features/customer/special_request_screen.dart';
+import 'package:feasta/shared/models/catering_schedule.dart';
 import 'package:feasta/shared/models/customer_event_list.dart';
 import 'package:feasta/shared/models/provider_calendar_month.dart';
 import 'event_list_configuration_codec_test.dart' show configuration;
@@ -43,10 +45,14 @@ class CalendarRepository extends PreparationRepository {
 CustomerEventListEntry source({
   String date = '2030-06-20',
   String id = 'package_source',
+  String? serviceTier,
 }) {
   final value = configuration();
   value['event']['eventDate'] = date;
   value['event']['eventType'] = 'Wedding';
+  if (serviceTier != null) {
+    value['serviceTier'] = serviceTier;
+  }
   return CustomerEventListEntry(
     providerId: 'provider_source',
     packageId: id,
@@ -133,6 +139,74 @@ void main() {
         sharedEventDetails(source().configuration!.event),
         isNot(contains('specialRequest')),
       );
+      expect(
+        sharedEventCandidates(
+          [source()],
+          'provider_source',
+          includeSameProvider: true,
+        ),
+        hasLength(1),
+      );
+    },
+  );
+  test(
+    'planSharedEventPrefill enforces schedule modes, matches tier and reports skipped reasons',
+    () {
+      final dropOffEntry = source(serviceTier: 'drop_off');
+      final sameMode = planSharedEventPrefill(
+        dropOffEntry,
+        eventTypes: const ['Wedding'],
+        minimum: 10,
+        maximum: 150,
+        now: DateTime(2030, 1, 1),
+        availableTiers: const ['drop_off', 'full_service'],
+      );
+      expect(sameMode.matchedServiceTier, 'drop_off');
+      expect(sameMode.eventDate, '2030-06-20');
+      expect(sameMode.eventTime, isNotNull);
+      expect(sameMode.eventEndTime, isNotNull);
+      expect(sameMode.skippedReasons, isEmpty);
+
+      final mixedDropOffToOnSite = planSharedEventPrefill(
+        dropOffEntry,
+        eventTypes: const ['Wedding'],
+        minimum: 10,
+        maximum: 150,
+        now: DateTime(2030, 1, 1),
+        selectedServiceTier: 'full_service',
+        availableTiers: const ['drop_off', 'full_service'],
+      );
+      expect(mixedDropOffToOnSite.eventDate, '2030-06-20');
+      expect(mixedDropOffToOnSite.eventTime, isNull);
+      expect(mixedDropOffToOnSite.eventEndTime, isNull);
+      expect(
+        mixedDropOffToOnSite.summary,
+        contains('event start and end time'),
+      );
+
+      final fullServiceToDropOff = planSharedEventPrefill(
+        source(serviceTier: 'full_service'),
+        now: DateTime(2030, 1, 1),
+        allowToday: true,
+        requireValidArea: false,
+        targetScheduleMode: CateringScheduleMode.dropOffTime,
+      );
+      expect(fullServiceToDropOff.eventDate, '2030-06-20');
+      expect(fullServiceToDropOff.eventTime, isNull);
+      expect(fullServiceToDropOff.summary, contains('preferred drop-off time'));
+
+      final blocked = planSharedEventPrefill(
+        source(serviceTier: 'full_service'),
+        eventTypes: const ['Birthday'],
+        minimum: 10,
+        maximum: 50,
+        now: DateTime(2030, 1, 1),
+        dateUnavailable: true,
+      );
+      expect(blocked.eventDate, isNull);
+      expect(blocked.guestCount, isNull);
+      expect(blocked.summary, contains('unavailable for this provider'));
+      expect(blocked.summary, contains('10–50 guest range'));
     },
   );
   final scenarios = <(String, Future<void> Function(WidgetTester))>[];
@@ -239,6 +313,50 @@ void main() {
       await open(tester);
       expect(find.textContaining('Use Saved provider:'), findsNothing);
       expect(find.text('Draft recovered'), findsOneWidget);
+    },
+  ));
+  scenarios.add((
+    'special request reuses saved drop-off schedule and omits time for full-service plans',
+    (tester) async {
+      await list.addPackage(source(serviceTier: 'drop_off'));
+      await tester.pumpWidget(
+        EventListScope(
+          controller: list,
+          child: MaterialApp(
+            home: SpecialRequestForm(
+              package: preparationPackage(),
+              repository: repository,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Use Saved provider:'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'Event hall'), findsOneWidget);
+      expect(find.text('Select drop-off time'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await list.clear();
+      await list.addPackage(source(serviceTier: 'full_service'));
+      await tester.pumpWidget(
+        EventListScope(
+          controller: list,
+          child: MaterialApp(
+            home: SpecialRequestForm(
+              package: preparationPackage(),
+              repository: repository,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Use Saved provider:'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'Event hall'), findsOneWidget);
+      expect(find.text('Select drop-off time'), findsOneWidget);
+      expect(find.textContaining('preferred drop-off time'), findsOneWidget);
     },
   ));
   // EventListStore serializes globally. Keep these UI scenarios in one fake

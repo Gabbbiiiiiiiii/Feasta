@@ -101,28 +101,34 @@ void main() {
           cloud.value!['revision'] = 1;
           cloud.emit();
           await tester.pumpAndSettle();
+          // Under per-provider independent booking, the compatible provider
+          // remains reviewable while the unsupported entry stays read-only.
           expect(
             tester
                 .widget<FilledButton>(
                   find.widgetWithText(
                     FilledButton,
-                    'Review and submit booking request',
+                    'Review & Request Booking',
                   ),
                 )
                 .onPressed,
-            isNull,
+            isNotNull,
           );
           expect(controller.selectionCount, 2);
+          expect(find.text('Event List verified with server'), findsNothing);
           (cloud.value!['entries'] as List).removeLast();
           cloud.value!['revision'] = 2;
           cloud.emit();
           await tester.pumpAndSettle();
         }
-        final button = find.widgetWithText(
-          FilledButton,
-          review ? 'Review and submit booking request' : 'Edit details',
-        );
-        expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+        final button = review
+            ? find.widgetWithText(FilledButton, 'Review & Request Booking')
+            : find.widgetWithText(OutlinedButton, 'Edit details');
+        if (review) {
+          expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+        } else {
+          expect(tester.widget<OutlinedButton>(button).onPressed, isNotNull);
+        }
         await tester.ensureVisible(button);
         await tester.tap(button);
         await tester.pumpAndSettle();
@@ -182,8 +188,9 @@ void main() {
       expect(find.text('Your Event List is Empty'), findsNothing);
       expect(find.byTooltip('Clear list'), findsOneWidget);
       expect(find.text('1 provider · 1 selection'), findsOneWidget);
-      expect(find.text('Estimated price'), findsOneWidget);
-      expect(find.byType(ExpansionTile), findsOneWidget);
+      expect(find.text('Subtotal'), findsOneWidget);
+      expect(find.byType(ExpansionTile), findsNothing);
+      expect(find.text('Event List verified with server'), findsNothing);
       expect(
         tester
             .widget<FilledButton>(
@@ -192,9 +199,6 @@ void main() {
             .onPressed,
         isNull,
       );
-      await tester.tap(find.text('Package details'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Serving option:'), findsOneWidget);
       expect(cloud.commands, isEmpty);
       cloud.publish = false;
       cloud.dispatched = Completer<void>();
