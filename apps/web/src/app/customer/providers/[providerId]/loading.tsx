@@ -26,12 +26,19 @@ export default function PublicProviderDetailLoading() {
       </div>
       <div className="rounded-[26px] border border-feasta-border-soft bg-white p-5 sm:p-6">
         <div className="h-6 w-44 animate-pulse rounded bg-primary-tint motion-reduce:animate-none" />
-        <div className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-4">
-          {Array.from({length: 4}, (_, index) => (
+        <div className="mt-5 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
+          {Array.from({length: 8}, (_, index) => (
             <div
               key={index}
-              className="h-72 animate-pulse rounded-[22px] bg-primary-tint/70 motion-reduce:animate-none"
-            />
+              className="overflow-hidden rounded-[18px] border border-feasta-border-soft bg-white"
+            >
+              <div className="aspect-[16/10] animate-pulse bg-primary-tint motion-reduce:animate-none" />
+              <div className="grid gap-1.5 p-3">
+                <div className="h-4 w-4/5 animate-pulse rounded bg-primary-tint-strong motion-reduce:animate-none" />
+                <div className="h-3 w-1/2 animate-pulse rounded bg-primary-tint motion-reduce:animate-none" />
+                <div className="mt-1 h-8 animate-pulse rounded-[10px] bg-secondary motion-reduce:animate-none" />
+              </div>
+            </div>
           ))}
         </div>
       </div>

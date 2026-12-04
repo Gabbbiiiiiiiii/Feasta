@@ -54,6 +54,11 @@
       "types": "./dist/freelance-service-details.d.cts",
       "import": "./dist/freelance-service-details.cjs",
       "require": "./dist/freelance-service-details.cjs"
+    },
+    "./provider-service-area": {
+      "types": "./dist/provider-service-area.d.cts",
+      "import": "./dist/provider-service-area.cjs",
+      "require": "./dist/provider-service-area.cjs"
     }
   },
   "scripts": {
@@ -80,6 +85,9 @@
       ],
       "freelance-service-details": [
         "dist/freelance-service-details.d.cts"
+      ],
+      "provider-service-area": [
+        "dist/provider-service-area.d.cts"
       ]
     }
   }

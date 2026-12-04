@@ -1,3 +1,4 @@
+import {formatProviderServiceAreasSummary} from "@feasta/shared-types";
 import {ProviderRating} from "./provider-rating";
 import {
   ArrowUpRight,
@@ -78,6 +79,7 @@ export function ProviderCard({
     provider.id,
     marketplaceHref,
   );
+  const serviceAreaSummary = formatProviderServiceAreasSummary(provider.serviceAreas, 2);
 
   return (
     <article
@@ -247,6 +249,12 @@ export function ProviderCard({
               <span className="min-w-0 line-clamp-2 break-words">
                 {provider.location}
               </span>
+            </p>
+          ) : null}
+
+          {serviceAreaSummary ? (
+            <p className="mt-1 line-clamp-2 text-xs font-semibold text-feasta-text-tertiary">
+              Serves: {serviceAreaSummary}
             </p>
           ) : null}
         </div>

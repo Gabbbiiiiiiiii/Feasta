@@ -8,6 +8,7 @@ import {formatPhilippineDate} from "@/lib/dates/philippine-date";
 import {cn} from "@/lib/utils";
 
 const hiddenNativeDateText = [
+  "relative",
   "text-transparent",
   "caret-transparent",
   "[&::-webkit-datetime-edit]:text-transparent",
@@ -16,6 +17,11 @@ const hiddenNativeDateText = [
   "[&::-webkit-datetime-edit-month-field]:text-transparent",
   "[&::-webkit-datetime-edit-text]:text-transparent",
   "[&::-webkit-datetime-edit-year-field]:text-transparent",
+  "[&::-webkit-calendar-picker-indicator]:absolute",
+  "[&::-webkit-calendar-picker-indicator]:right-3",
+  "[&::-webkit-calendar-picker-indicator]:top-1/2",
+  "[&::-webkit-calendar-picker-indicator]:m-0",
+  "[&::-webkit-calendar-picker-indicator]:-translate-y-1/2",
 ].join(" ");
 
 type PhilippineDateInputProps = Omit<ComponentProps<"input">, "type"> & {

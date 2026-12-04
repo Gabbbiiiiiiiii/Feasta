@@ -32,6 +32,8 @@ vi.mock(
   "@/lib/customer/bookings/customer-booking-submission-client",
   () => ({
     submitCustomerBookingRequest: mocks.submitBooking,
+    hasPreviousBookingRequest: () => false,
+    bookingSubmissionRequiresPreviousRequestRecovery: () => false,
     bookingSubmissionRequiresRefundPolicyRefresh: () => false,
   }),
 );
@@ -435,7 +437,7 @@ async function chooseEventDate(value: string) {
 }
 
 function goToEventServices() {
-  fireEvent.change(screen.getByLabelText(/^Complete event address/iu), {
+  fireEvent.change(screen.getByLabelText(/^Street details/iu), {
     target: {value: "Grand Ballroom, Ormoc City"},
   });
   fireEvent.click(screen.getByRole("button", {name: "Continue"}));

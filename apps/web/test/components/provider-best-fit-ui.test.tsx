@@ -24,10 +24,10 @@ beforeEach(() => {vi.clearAllMocks(); mocks.check.mockResolvedValue([available(p
 describe("page-scoped Best Fit UI", () => {
   it("keeps guest matches preliminary, preserves profiles, favorites, budget and cursors without duplicate cards", () => {
     render(<><ProviderResults page={page} filters={filters} /><ProviderPagination page={page} filters={filters} /></>);
-    expect(section()).toHaveTextContent("Preliminary matches only. Availability has not been checked.");
+    expect(section()).toHaveTextContent("These providers match your service. Sign in to check who is free on your date.");
     expect(screen.getAllByRole("article")).toHaveLength(2);
     expect(names()).toEqual(["Event Team", "Catering Team"]);
-    expect(screen.getAllByText("Matches your selected service")).toHaveLength(2);
+    expect(screen.getAllByText("Offers the service you selected")).toHaveLength(2);
     expect(screen.getByRole("link", {name: "Next"})).toHaveAttribute("href", providerDiscoveryHref(filters, "next"));
     expect(screen.getByRole("link", {name: "View Event Team public provider profile"}).getAttribute("href")).toContain("budgetMax%3D15000");
     expect(screen.getByRole("link", {name: /Add Event Team to favorites. Log in required/})).toBeVisible();
@@ -35,7 +35,7 @@ describe("page-scoped Best Fit UI", () => {
     expect(mocks.check).not.toHaveBeenCalled();
   });
 
-  it("ranks server-confirmed availability first, keeps unavailable providers browseable, and excludes their recommendation", async () => {
+  it("ranks server-confirmed availability first and hides unavailable providers from marketplace results", async () => {
     const response = deferred();
     mocks.check.mockReturnValueOnce(response.promise);
     render(<ProviderResults page={page} filters={filters} authenticatedCustomer />);
@@ -43,19 +43,29 @@ describe("page-scoped Best Fit UI", () => {
     expect(screen.getByText("Checking provider availability", {exact: false})).toBeVisible();
     await act(async () => response.resolve([available(provider.id, false), available(second.id)]));
     await waitFor(() => expect(names()).toEqual(["Catering Team"]));
-    expect(within(section()).getByText("Available for your selected schedule")).toBeVisible();
-    expect(screen.getAllByRole("article")).toHaveLength(2);
-    expect(screen.getByLabelText("Unavailable")).toHaveTextContent("Booking lead time not met.");
+    expect(within(section()).getByText("Free on your selected date")).toBeVisible();
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.queryByLabelText("Unavailable")).not.toBeInTheDocument();
+    expect(screen.getByText("Providers listed here are free on your selected date.")).toBeVisible();
+    expect(screen.getByText(/1 unavailable for this date hidden/i)).toBeVisible();
+  });
+
+  it("hides the whole page when every provider is unavailable for the selected date", async () => {
+    mocks.check.mockResolvedValueOnce([available(provider.id, false), available(second.id, false)]);
+    render(<ProviderResults page={page} filters={filters} authenticatedCustomer />);
+    expect(await screen.findByRole("heading", {name: "No providers available for this date."})).toBeVisible();
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", {name: "Browse without this date"})).toBeVisible();
   });
 
   it("supports an availability error and retry without retaining old confirmation", async () => {
     mocks.check.mockRejectedValueOnce(new Error("Could not check availability."));
     render(<ProviderResults page={page} filters={filters} authenticatedCustomer />);
     const retry = await screen.findByRole("button", {name: "Retry availability check"});
-    expect(within(section()).queryByText("Available for your selected schedule")).not.toBeInTheDocument();
+    expect(within(section()).queryByText("Free on your selected date")).not.toBeInTheDocument();
     fireEvent.click(retry);
     await waitFor(() => expect(mocks.check).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getAllByText("Available for your selected schedule")).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText("Free on your selected date")).toHaveLength(2));
   });
 
   it("ignores stale responses after event changes and removes confirmations immediately on sign-out", async () => {
@@ -67,12 +77,12 @@ describe("page-scoped Best Fit UI", () => {
     view.rerender(<ProviderResults page={page} filters={newer} authenticatedCustomer />);
     await waitFor(() => expect(mocks.check).toHaveBeenCalledTimes(2));
     await act(async () => next.resolve([available(provider.id), available(second.id)]));
-    expect(screen.getAllByText("Available for your selected schedule")).toHaveLength(2);
+    expect(screen.getAllByText("Free on your selected date")).toHaveLength(2);
     await act(async () => first.resolve([available(provider.id, false), available(second.id, false)]));
     expect(screen.queryByLabelText("Unavailable")).not.toBeInTheDocument();
     view.rerender(<ProviderResults page={page} filters={newer} authenticatedCustomer={false} />);
-    expect(screen.queryByText("Available for your selected schedule")).not.toBeInTheDocument();
-    expect(section()).toHaveTextContent("Preliminary matches only");
+    expect(screen.queryByText("Free on your selected date")).not.toBeInTheDocument();
+    expect(section()).toHaveTextContent("These providers match your service. Sign in to check who is free on your date.");
   });
 
   it("shows a truthful no-recommendations state and clears multi-service filters in empty results", () => {

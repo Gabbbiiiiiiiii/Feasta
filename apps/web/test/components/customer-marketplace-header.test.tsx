@@ -211,7 +211,11 @@ describe("customer marketplace header", () => {
 
     expect(searchForm).not.toHaveAttribute("inert");
 
-    fireEvent.click(screen.getByRole("button", {name: "Close provider search"}));
+    const closeSearch = screen.getByRole("button", {name: "Close provider search"});
+    expect(closeSearch.className).toMatch(/ml-auto/);
+    expect(closeSearch.className).toMatch(/z-20/);
+
+    fireEvent.click(closeSearch);
 
     expect(screen.queryByRole("search", {name: "Marketplace provider search"}))
       .not.toBeInTheDocument();

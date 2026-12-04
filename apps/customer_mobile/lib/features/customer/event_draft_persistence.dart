@@ -180,6 +180,12 @@ class EventDraftPersistence {
         form['own'] is! bool) {
       invalid();
     }
+    if (form.containsKey('orderQuantity')) {
+      final qty = form['orderQuantity'];
+      if (qty != null && (qty is! int || qty < 1 || qty > 100)) {
+        invalid();
+      }
+    }
     if (form.containsKey('foodChoiceSelections')) {
       form['foodChoiceSelections'] = parseFoodChoiceSelections(
         form['foodChoiceSelections'],

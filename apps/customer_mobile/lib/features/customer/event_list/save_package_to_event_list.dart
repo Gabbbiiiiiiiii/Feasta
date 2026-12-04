@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import '../../../app/router/customer_auth_navigation.dart';
 import '../../../shared/models/customer_event_list.dart';
 import '../../../shared/models/feasta_models.dart';
+import '../../authentication/data/repositories/feasta_repository.dart';
 import 'event_list_add_feedback.dart';
 import 'event_list_controller.dart';
+import 'event_list_date_check_dialog.dart';
+import 'event_list_interactive_helpers.dart';
 import 'event_list_navigation.dart';
 import 'guest_event_list_panel.dart';
 import 'event_list_scope.dart';
@@ -83,6 +86,33 @@ class _SavePackageToEventListState extends State<SavePackageToEventList> {
               entry.packageId == widget.eventPackage.id,
         ) ??
         false;
+    final activePlan = extractActiveEventListPlan(
+      controller.list,
+      cloudDocument: controller.cloudDocument,
+      excludeProviderId: widget.provider.id,
+      excludePackageId: widget.eventPackage.id,
+    );
+    if (!wasSaved && activePlan != null && mounted) {
+      FeastaRepository? repo;
+      try {
+        repo = FeastaRepository();
+      } catch (_) {
+        repo = null;
+      }
+      final decision = await showEventListDateCheckDialog(
+        context: context,
+        targetProviderId: widget.provider.id,
+        targetProviderName: widget.provider.businessName.trim(),
+        targetPackageName: widget.eventPackage.name.trim(),
+        activePlan: activePlan,
+        targetProviderServiceAreas: widget.provider.serviceAreas,
+        repository: repo,
+      );
+      if (!mounted || session != controller.authentication.session) return;
+      if (decision.kind != EventListDateCheckOutcomeKind.proceedAdd) {
+        return;
+      }
+    }
     setState(() {
       _busy = true;
       _message = null;
@@ -144,7 +174,10 @@ class _SavePackageToEventListState extends State<SavePackageToEventList> {
                 await _openEventList(context, controller);
               },
               onBrowseMore: () async {
-                await returnToCustomerRoot(navigator);
+                await returnToCustomerRootWithBusy(
+                  navigator.context,
+                  message: 'Returning to browse…',
+                );
               },
             );
           } finally {

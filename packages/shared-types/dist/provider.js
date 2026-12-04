@@ -1,5 +1,5 @@
 import { PROVIDER_SERVICE_TYPES, PROVIDER_VERIFICATION_STATUSES, VERIFICATION_DOCUMENT_STATUSES, } from "./enums.js";
-import { PROVIDER_SERVICE_AREAS, normalizeProviderServiceArea, } from "./provider-service-area.js";
+import { PROVIDER_SERVICE_AREAS, canonicalizeProviderServiceAreas, } from "./provider-service-area.js";
 import { isServiceCategoryCode, } from "./service-category.js";
 export const REQUIRED_VERIFICATION_DOCUMENT_TYPES = [
     "business_permit",
@@ -488,14 +488,14 @@ function serviceAreaList(value, issues) {
         issues.push({ field: "serviceAreas", code: "invalid" });
         return [];
     }
-    const normalized = value.map((item) => normalizeProviderServiceArea(item));
-    if (normalized.some((area) => area === null)) {
+    if (value.length === 0)
+        return [];
+    const canonical = canonicalizeProviderServiceAreas(value);
+    if (!canonical.valid) {
         issues.push({ field: "serviceAreas", code: "invalid" });
         return [];
     }
-    return [
-        ...new Set(normalized.map((area) => area.label)),
-    ];
+    return canonical.serviceAreas;
 }
 function serviceCategoryList(value, legacyCategory, _providerServiceType, issues) {
     // Legacy records used one open-text category. Preserve them while

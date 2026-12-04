@@ -3,7 +3,11 @@
 import {useEffect, useMemo, useState, useSyncExternalStore} from "react";
 import {onAuthStateChanged} from "firebase/auth";
 import {auth} from "@/lib/firebase/client";
-import type {FoodChoiceSelectionV2} from "@feasta/shared-types/provider-package-v2";
+import {
+  dropOffOrderLimit,
+  isDropOffOrderQuantity,
+  type FoodChoiceSelectionV2,
+} from "@feasta/shared-types/provider-package-v2";
 import type {CateringPackageServiceTier} from "@/lib/catering/catering-service-tier";
 import {parseStoredBookingCustomization, type BookingThemeInspiration} from "@/lib/customer/bookings/booking-customization-selection";
 import {parseStoredFoodChoices} from "@/lib/customer/bookings/food-choice-selection";
@@ -34,12 +38,14 @@ export type CustomerEventListPricingContext = {
   currency: "PHP";
   pricingModel: "per_pax" | "per_bundle" | null;
   displayedServicePrice: number | null;
+  maxDropOffOrderQuantity?: number | null;
 };
 
 export type CustomerEventListConfiguration = {
   sharedContractVersion?: 2 | null;
   expectedPackageRevision?: number | null;
   serviceTier?: CateringPackageServiceTier | null;
+  orderQuantity?: number | null;
   packageThemeId?: string | null;
   themeInspiration?: BookingThemeInspiration;
   foodChoiceSelections?: readonly FoodChoiceSelectionV2[];
@@ -213,6 +219,8 @@ export function useCustomerEventList() {
     removeItem: (key: string) => removeCustomerEventListItem(key, session),
     removeSubmittedItems: (items: readonly CustomerEventListItem[]) => removeSubmittedCustomerEventListItems(items, session),
     removeService: (packageId: string, serviceId: string) => removeCustomerEventListService(packageId, serviceId, session),
+    updateDropOffQuantity: (packageId: string, orderQuantity: number) => updateCustomerEventListDropOffQuantity(packageId, orderQuantity, session),
+    rescheduleDate: (eventDate: string) => rescheduleCustomerEventListDate(eventDate, session),
     clearItems: () => clearCustomerEventList(session),
     readItems: () => readCustomerEventList(session),
     readSchedule: () => readCustomerEventListSchedule(session),
@@ -422,6 +430,184 @@ export function removeCustomerEventListService(packageId: string, serviceId: str
   writeCustomerEventList(next, session);
 }
 
+export function dropOffOrderLimitForConfiguration(
+  configuration: Pick<CustomerEventListConfiguration, "serviceTier" | "pricingContext"> | null | undefined,
+): number {
+  if (!configuration || configuration.serviceTier !== "drop_off") return 1;
+  const pricing = configuration.pricingContext;
+  if (!pricing) return 1;
+  if (pricing.pricingModel === "per_pax") return 1;
+  if (pricing.pricingModel === null) {
+    return isDropOffOrderQuantity(pricing.maxDropOffOrderQuantity)
+      ? pricing.maxDropOffOrderQuantity
+      : dropOffOrderLimit(undefined, undefined);
+  }
+  return dropOffOrderLimit(pricing.pricingModel, pricing.maxDropOffOrderQuantity);
+}
+
+export function canAdjustDropOffOrderQuantity(
+  configuration: Pick<CustomerEventListConfiguration, "serviceTier" | "pricingContext"> | null | undefined,
+): boolean {
+  return dropOffOrderLimitForConfiguration(configuration) > 1;
+}
+
+export function effectiveDropOffOrderQuantity(
+  configuration: Pick<CustomerEventListConfiguration, "serviceTier" | "pricingContext" | "orderQuantity"> | null | undefined,
+): number {
+  if (!configuration || configuration.serviceTier !== "drop_off") return 1;
+  const max = dropOffOrderLimitForConfiguration(configuration);
+  if (max <= 1 || !isDropOffOrderQuantity(configuration.orderQuantity)) return 1;
+  return Math.min(max, configuration.orderQuantity);
+}
+
+export function recalculateDropOffConfiguration(
+  configuration: CustomerEventListConfiguration,
+  nextQuantity: number,
+): CustomerEventListConfiguration | null {
+  const max = dropOffOrderLimitForConfiguration(configuration);
+  if (configuration.serviceTier !== "drop_off" || max <= 1 || !isDropOffOrderQuantity(nextQuantity) || nextQuantity > max) {
+    return null;
+  }
+  const previousQty = effectiveDropOffOrderQuantity(configuration);
+  const serviceSubtotal = configuration.selectedEventServices.reduce(
+    (sum, service) => sum + (service.price ?? 0),
+    0,
+  );
+  const allServicesKnown = configuration.selectedEventServices.every((service) => service.price !== null);
+  let unitPrice: number | null = null;
+  if (typeof configuration.pricingContext?.displayedServicePrice === "number" &&
+      Number.isFinite(configuration.pricingContext.displayedServicePrice) &&
+      configuration.pricingContext.displayedServicePrice >= 0) {
+    unitPrice = configuration.pricingContext.displayedServicePrice;
+  } else if (typeof configuration.estimatedTotal === "number" && allServicesKnown && previousQty > 0) {
+    const inferred = (configuration.estimatedTotal - serviceSubtotal) / previousQty;
+    if (Number.isFinite(inferred) && inferred >= 0) unitPrice = inferred;
+  }
+  const nextEstimatedTotal =
+    unitPrice !== null && allServicesKnown
+      ? Math.round((Math.round(unitPrice * 100) * nextQuantity + Math.round(serviceSubtotal * 100))) / 100
+      : null;
+  return {
+    ...configuration,
+    orderQuantity: nextQuantity,
+    estimatedTotal: nextEstimatedTotal,
+  };
+}
+
+export type ActiveEventListPlan = {
+  eventDate: string;
+  eventTime: string | null;
+  eventLocation: string | null;
+  hasDateMismatch: boolean;
+  distinctDates: readonly string[];
+  configuredProviders: readonly {
+    providerId: string;
+    providerName: string;
+    packageId: string;
+    eventDate: string;
+    eventLocation: string;
+  }[];
+};
+
+export function activeEventListPlan(
+  items: readonly CustomerEventListItem[],
+  schedule: CustomerEventListSchedule | null,
+): ActiveEventListPlan | null {
+  const dates: string[] = [];
+  const locations: string[] = [];
+  const configuredProviders: Array<{
+    providerId: string;
+    providerName: string;
+    packageId: string;
+    eventDate: string;
+    eventLocation: string;
+  }> = [];
+  let firstTime: string | null = null;
+
+  for (const item of items) {
+    if (item.type === "custom_menu" || !item.configuration) continue;
+    const {eventDate, eventTime, eventLocation} = item.configuration.event;
+    if (eventDate && !dates.includes(eventDate)) dates.push(eventDate);
+    if (!firstTime && eventTime) firstTime = eventTime;
+    if (eventLocation && !locations.includes(eventLocation)) locations.push(eventLocation);
+    configuredProviders.push({
+      providerId: item.providerId,
+      providerName: item.providerName,
+      packageId: item.packageId,
+      eventDate,
+      eventLocation,
+    });
+  }
+
+  if (schedule?.eventDate && !dates.includes(schedule.eventDate)) {
+    dates.push(schedule.eventDate);
+  }
+  if (!firstTime && schedule?.eventTime) firstTime = schedule.eventTime;
+  if (schedule?.eventLocation && !locations.includes(schedule.eventLocation)) {
+    locations.push(schedule.eventLocation);
+  }
+
+  const primaryDate = dates[0] ?? null;
+  if (!primaryDate) return null;
+
+  return {
+    eventDate: primaryDate,
+    eventTime: firstTime,
+    eventLocation: locations.length === 1 ? locations[0] : (locations[0] ?? null),
+    hasDateMismatch: dates.length > 1,
+    distinctDates: dates,
+    configuredProviders,
+  };
+}
+
+export function updateCustomerEventListDropOffQuantity(
+  packageId: string,
+  orderQuantity: number,
+  session = currentSession(),
+): boolean {
+  if (typeof window === "undefined" || !authorized(session)) return false;
+  const normalizedPackageId = safeText(packageId, 128);
+  if (!normalizedPackageId) return false;
+  let changed = false;
+  const next = readCustomerEventList(session).map((item) => {
+    if (item.type === "custom_menu" || item.packageId !== normalizedPackageId || !item.configuration) {
+      return item;
+    }
+    const updatedConfig = recalculateDropOffConfiguration(item.configuration, orderQuantity);
+    if (!updatedConfig) return item;
+    changed = true;
+    return {...item, configuration: updatedConfig};
+  });
+  if (!changed) return false;
+  return writeCustomerEventList(next, session);
+}
+
+export function rescheduleCustomerEventListDate(
+  eventDate: string,
+  session = currentSession(),
+): boolean {
+  if (typeof window === "undefined" || !authorized(session)) return false;
+  const normalizedDate = eventDate.trim();
+  if (!isCalendarDate(normalizedDate)) return false;
+  const current = readCustomerEventList(session);
+  const next = current.map((item) => {
+    if (item.type === "custom_menu" || !item.configuration) return item;
+    return {
+      ...item,
+      configuration: {
+        ...item.configuration,
+        event: {...item.configuration.event, eventDate: normalizedDate},
+      },
+    };
+  });
+  const ok = writeCustomerEventList(next, session);
+  const schedule = readCustomerEventListSchedule(session);
+  if (schedule) {
+    writeCustomerEventListSchedule({...schedule, eventDate: normalizedDate}, session);
+  }
+  return ok;
+}
+
 export function clearCustomerEventList(session = currentSession()): void {
   if (typeof window === "undefined" || !authorized(session)) return;
   try {
@@ -622,11 +808,28 @@ export function normalizeConfiguration(value: unknown): CustomerEventListConfigu
   if (record.pricingContext != null) {
     if (typeof record.pricingContext !== "object" || Array.isArray(record.pricingContext)) return null;
     const context = record.pricingContext as Record<string, unknown>;
-    if (Object.keys(context).some((key) => !["currency", "pricingModel", "displayedServicePrice"].includes(key)) ||
+    if (Object.keys(context).some((key) => !["currency", "pricingModel", "displayedServicePrice", "maxDropOffOrderQuantity"].includes(key)) ||
         context.currency !== "PHP" ||
         (context.pricingModel !== null && context.pricingModel !== "per_pax" && context.pricingModel !== "per_bundle") ||
-        (context.displayedServicePrice !== null && safeMoney(context.displayedServicePrice) === null)) return null;
+        (context.displayedServicePrice !== null && safeMoney(context.displayedServicePrice) === null) ||
+        (context.maxDropOffOrderQuantity != null && !isDropOffOrderQuantity(context.maxDropOffOrderQuantity))) return null;
     pricingContext = context as CustomerEventListPricingContext;
+  }
+  let orderQuantity: number | null | undefined;
+  if (record.orderQuantity !== undefined) {
+    if (record.orderQuantity === null) {
+      orderQuantity = null;
+    } else if (!isDropOffOrderQuantity(record.orderQuantity)) {
+      return null;
+    } else {
+      if (record.orderQuantity > 1) {
+        if (offer.serviceTier !== "drop_off") return null;
+        if (pricingContext?.pricingModel === "per_pax") return null;
+        if (typeof pricingContext?.maxDropOffOrderQuantity === "number" &&
+            record.orderQuantity > pricingContext.maxDropOffOrderQuantity) return null;
+      }
+      orderQuantity = record.orderQuantity;
+    }
   }
   for (const key of ["selectedFoods", "selectedDecorations", "selectedFurniture"]) {
     const list = record[key];
@@ -683,6 +886,7 @@ export function normalizeConfiguration(value: unknown): CustomerEventListConfigu
     ...(record.sharedContractVersion !== undefined ? {sharedContractVersion: record.sharedContractVersion as 2 | null} : {}),
     ...(record.expectedPackageRevision !== undefined ? {expectedPackageRevision: record.expectedPackageRevision as number | null} : {}),
     ...offer,
+    ...(orderQuantity !== undefined ? {orderQuantity} : {}),
     ...(record.foodChoiceSelections !== undefined ? {foodChoiceSelections} : {}),
     ...(record.pricingContext !== undefined ? {pricingContext} : {}),
     event: {

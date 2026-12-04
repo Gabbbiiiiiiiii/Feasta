@@ -17,6 +17,7 @@ vi.mock("firebase/functions", () => ({httpsCallable: callables.httpsCallable}));
 
 import {
   abandonUnresolvedCustomerBookingSubmission,
+  hasPreviousBookingRequest,
   reconcileCustomerBookingSubmission,
   submitCustomerBookingRequest,
   type SubmitBookingRequestInput,
@@ -184,4 +185,19 @@ it.each([
   mocks.reconcile.mockResolvedValueOnce({data});
   await expect(reconcileCustomerBookingSubmission("customer-a")).rejects.toThrow();
   expect(JSON.parse(localStorage.getItem(key)!).active).toBe("booking-original");
+});
+
+it("reports pending previous requests only when an interrupted or uncompleted attempt exists", async () => {
+  expect(hasPreviousBookingRequest("customer-a")).toBe(false);
+  expect(hasPreviousBookingRequest("customer-a", "booking-original")).toBe(true);
+
+  mocks.submit.mockRejectedValueOnce(new Error("interrupted"));
+  await expect(submitCustomerBookingRequest(input("fixed"), options)).rejects.toThrow();
+  expect(hasPreviousBookingRequest("customer-a")).toBe(true);
+  expect(hasPreviousBookingRequest("customer-b")).toBe(false);
+
+  mocks.reconcile.mockResolvedValueOnce({data: {clientRequestId: "booking-original", outcome: "confirmed_created", booking: recovered}});
+  await expect(reconcileCustomerBookingSubmission("customer-a")).resolves.toEqual({outcome: "confirmed_created", booking: recovered});
+  expect(hasPreviousBookingRequest("customer-a")).toBe(false);
+  expect(hasPreviousBookingRequest("customer-a", "booking-original")).toBe(false);
 });

@@ -610,7 +610,10 @@ class _CustomerAccountManagementScreenState
             );
         }
         if ((success || issue?.signedOut == true) && navigator.mounted) {
-          await returnToCustomerRoot(navigator);
+          await returnToCustomerRootWithBusy(
+            navigator.context,
+            message: 'Signing you out…',
+          );
         }
       } else {
         if (!mounted) return;
@@ -832,7 +835,10 @@ class _CustomerAccountManagementScreenState
       return;
     }
 
-    await returnToCustomerRoot(Navigator.of(context));
+    await returnToCustomerRootWithBusy(
+      context,
+      message: 'Signing you out…',
+    );
   }
 
   void _showSaveSuccessMessage(String message) {

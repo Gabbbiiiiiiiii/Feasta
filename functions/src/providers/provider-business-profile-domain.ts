@@ -1,3 +1,9 @@
+import {
+  canonicalizeProviderServiceAreas,
+  type ProviderServiceAreaKey,
+  type ProviderServiceAreaLabel,
+  type ProviderServiceAreaScope,
+} from "@feasta/shared-types/provider-service-area";
 import {HttpsError} from "firebase-functions/v2/https";
 
 import {
@@ -21,6 +27,7 @@ export const PROVIDER_BUSINESS_PROFILE_EDITABLE_FIELDS = [
   "address",
   "city",
   "province",
+  "serviceAreas",
   "logo",
   "coverImage",
   "businessRegistrationType",
@@ -37,6 +44,9 @@ export type ValidatedProviderBusinessProfileUpdate = {
   address?: string;
   city?: string;
   province?: string;
+  serviceAreas?: ProviderServiceAreaLabel[];
+  serviceAreaKeys?: ProviderServiceAreaKey[];
+  serviceAreaScope?: ProviderServiceAreaScope;
   logo?: ProviderBusinessMediaUpdate | null;
   coverImage?: ProviderBusinessMediaUpdate | null;
   businessRegistrationType?: ProviderBusinessRegistrationType;
@@ -131,6 +141,18 @@ export function validateProviderBusinessProfileUpdate(
       minLength: 2,
       maxLength: 100,
     });
+  }
+  if ("serviceAreas" in input) {
+    const canonical = canonicalizeProviderServiceAreas(input.serviceAreas);
+    if (!canonical.valid) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Select at least one supported city or municipality in Leyte, or choose All of Leyte.",
+      );
+    }
+    output.serviceAreas = canonical.serviceAreas;
+    output.serviceAreaKeys = canonical.serviceAreaKeys;
+    output.serviceAreaScope = canonical.scope;
   }
   if ("logo" in input) {
     output.logo = providerMedia(input.logo, "logo");

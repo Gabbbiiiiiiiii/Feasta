@@ -178,6 +178,74 @@ class EventListStore {
     return [entry, ...list.entries];
   });
 
+  Future<CustomerEventList> rescheduleDate(
+    String uid,
+    String eventDate, {
+    required void Function() authorize,
+  }) => _mutate(uid, authorize, (list) {
+    final parsed = DateTime.tryParse(eventDate);
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(eventDate) ||
+        parsed == null ||
+        parsed.toIso8601String().substring(0, 10) != eventDate) {
+      throw const FormatException('Invalid event date.');
+    }
+    return list.entries.map((entry) {
+      final config = entry.configuration;
+      if (config == null) return entry;
+      final updatedConfig = config.copyWithEventDate(eventDate);
+      return entry.kind == 'marketplace_service'
+          ? CustomerEventListEntry.marketplaceService(
+              providerId: entry.providerId,
+              serviceId: entry.serviceId!,
+              serviceName: entry.serviceName!,
+              providerName: entry.providerName,
+              expectedRevision: entry.expectedRevision,
+              estimatedPrice: entry.estimatedPrice,
+              imageUrl: entry.imageUrl,
+              configuration: updatedConfig,
+            )
+          : CustomerEventListEntry(
+              providerId: entry.providerId,
+              packageId: entry.packageId,
+              packageName: entry.packageName,
+              providerName: entry.providerName,
+              estimatedPrice: entry.estimatedPrice,
+              imageUrl: entry.imageUrl,
+              configuration: updatedConfig,
+            );
+    }).toList();
+  });
+
+  Future<CustomerEventList> updateDropOffQuantity(
+    String uid,
+    EventListIdentity identity,
+    int orderQuantity, {
+    required void Function() authorize,
+  }) => _mutate(uid, authorize, (list) {
+    var updated = false;
+    final next = list.entries.map((entry) {
+      if (entry.identity.key != identity.key) return entry;
+      final nextConfig = entry.configuration?.copyWithDropOffQuantity(
+        orderQuantity,
+      );
+      if (nextConfig == null) {
+        throw const FormatException('Invalid Drop-Off order quantity.');
+      }
+      updated = true;
+      return CustomerEventListEntry(
+        providerId: entry.providerId,
+        packageId: entry.packageId,
+        packageName: entry.packageName,
+        providerName: entry.providerName,
+        estimatedPrice: entry.estimatedPrice,
+        imageUrl: entry.imageUrl,
+        configuration: nextConfig,
+      );
+    }).toList();
+    if (!updated) throw const EventListStaleException();
+    return next;
+  });
+
   Future<CustomerEventList> removePackage(
     String uid,
     EventListIdentity identity, {

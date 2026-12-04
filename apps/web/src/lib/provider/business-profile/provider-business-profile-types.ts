@@ -37,6 +37,7 @@ export type UpdateProviderBusinessProfileInput = {
   address?: string;
   city?: string;
   province?: string;
+  serviceAreas?: readonly string[];
   logo?: ProviderBusinessMedia | null;
   coverImage?: ProviderBusinessMedia | null;
   businessRegistrationType?: ProviderBusinessRegistrationType;

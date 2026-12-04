@@ -1,3 +1,8 @@
+import {
+  dropOffOrderLimit,
+  isDropOffOrderQuantity,
+  MAX_DROP_OFF_ORDER_QUANTITY,
+} from "@feasta/shared-types/provider-package-v2";
 import {resolveOfferV2} from "../packages/offer-v2-validation.js";
 import {
   HttpsError,
@@ -86,6 +91,7 @@ export type BookingPackageOfferSelection = {
   serviceTier: CateringPackageServiceTier | null;
   serviceTierLabel: string | null;
   serviceTierIncludedServices: string[];
+  orderQuantity?: number;
   packageThemeId: string | null;
   packageThemeName: string | null;
   packageThemeDescription: string | null;
@@ -138,14 +144,21 @@ export function parseBookingPackageOfferInput(
 ): {
   serviceTier: CateringPackageServiceTier | null;
   packageThemeId: string | null;
+  orderQuantity: number | null;
 } {
+  const serviceTier = parseServiceTier(
+    input.serviceTier,
+  );
+  const orderQuantity = parseOrderQuantity(
+    input.orderQuantity,
+    serviceTier,
+  );
   return {
-    serviceTier: parseServiceTier(
-      input.serviceTier,
-    ),
+    serviceTier,
     packageThemeId: parsePackageThemeId(
       input.packageThemeId,
     ),
+    orderQuantity,
   };
 }
 
@@ -157,10 +170,12 @@ export function bookingOfferFingerprintFields(
   input: {
     serviceTier: CateringPackageServiceTier | null;
     packageThemeId: string | null;
+    orderQuantity?: number | null;
   },
 ): {
   serviceTier?: CateringPackageServiceTier;
   packageThemeId?: string;
+  orderQuantity?: number;
 } {
   return {
     ...(input.serviceTier ?
@@ -168,6 +183,9 @@ export function bookingOfferFingerprintFields(
       {}),
     ...(input.packageThemeId ?
       {packageThemeId: input.packageThemeId} :
+      {}),
+    ...(input.orderQuantity && input.orderQuantity > 1 ?
+      {orderQuantity: input.orderQuantity} :
       {}),
   };
 }
@@ -182,8 +200,13 @@ export function resolveBookingPackageOffer(
     guestCount?: number;
     serviceTier: CateringPackageServiceTier | null;
     packageThemeId: string | null;
+    orderQuantity?: number | null;
   },
 ): ResolvedBookingPackageOffer {
+  const effectiveQuantity = parseOrderQuantity(
+    input.orderQuantity,
+    input.serviceTier,
+  ) ?? 1;
   const v2 = input.packageData.offerSchemaVersion === 2 ? resolveOfferV2(Object.fromEntries(
     ["offerSchemaVersion", "price", "serviceOptions", "serviceInclusions",
       "decorInclusions",
@@ -202,12 +225,18 @@ export function resolveBookingPackageOffer(
         "This package does not currently support the selected catering service option.",
       );
     }
+    if (effectiveQuantity > 1) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Multiple order quantities are only available for Drop-Off Catering.",
+      );
+    }
 
     return {
       basePrice: calculatePackageSubtotal(input.packageData, requireStoredMoney(
         input.packageData.price,
         "Package price",
-      ), input.guestCount),
+      ), input.guestCount, 1),
       selection: selectionSnapshot(
         null,
         [],
@@ -237,19 +266,73 @@ export function resolveBookingPackageOffer(
     );
   }
 
+  if (effectiveQuantity > 1) {
+    if (input.serviceTier !== "drop_off") {
+      throw new HttpsError(
+        "failed-precondition",
+        "Multiple order quantities are only available for Drop-Off Catering.",
+      );
+    }
+    const maxOrderLimit = dropOffOrderLimit(
+      input.packageData.pricingModel,
+      input.packageData.maxDropOffOrderQuantity,
+    );
+    if (effectiveQuantity > maxOrderLimit) {
+      throw new HttpsError(
+        "failed-precondition",
+        maxOrderLimit <= 1
+          ? "This Drop-Off package allows only 1 package per order."
+          : `This Drop-Off package allows up to ${maxOrderLimit} packages per order.`,
+      );
+    }
+  }
+
   return {
-    basePrice: calculatePackageSubtotal(input.packageData, selectedOption.price, input.guestCount),
-    selection: {...selectionSnapshot(
-      input.serviceTier,
-      v2?.serviceInclusions ?? selectedOption.includedServices,
-      resolveTheme(
-        input.packageData.themeOptions,
+    basePrice: calculatePackageSubtotal(
+      input.packageData,
+      selectedOption.price,
+      input.guestCount,
+      effectiveQuantity,
+    ),
+    selection: {
+      ...selectionSnapshot(
         input.serviceTier,
-        input.packageThemeId,
+        v2?.serviceInclusions ?? selectedOption.includedServices,
+        resolveTheme(
+          input.packageData.themeOptions,
+          input.serviceTier,
+          input.packageThemeId,
+        ),
       ),
-    ), ...(v2 ? {packageOfferSnapshotV2: {...v2, revision: input.packageData.revision,
-      pricingModel: input.packageData.pricingModel ?? "legacy"}} : {})},
+      ...(input.serviceTier === "drop_off" && effectiveQuantity > 1
+        ? {orderQuantity: effectiveQuantity}
+        : {}),
+      ...(v2 ? {packageOfferSnapshotV2: {...v2, revision: input.packageData.revision,
+        pricingModel: input.packageData.pricingModel ?? "legacy"}} : {}),
+    },
   };
+}
+
+function parseOrderQuantity(
+  value: unknown,
+  serviceTier: CateringPackageServiceTier | null,
+): number | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (!isDropOffOrderQuantity(value)) {
+    throw new HttpsError(
+      "invalid-argument",
+      `Enter a whole order quantity from 1 to ${MAX_DROP_OFF_ORDER_QUANTITY}.`,
+    );
+  }
+  if (value > 1 && serviceTier !== "drop_off") {
+    throw new HttpsError(
+      "invalid-argument",
+      "Multiple order quantities are only available for Drop-Off Catering.",
+    );
+  }
+  return value;
 }
 
 function parseServiceTier(
@@ -617,9 +700,29 @@ export function calculatePackageSubtotal(
   data: Readonly<Record<string, unknown>>,
   unitPrice: number,
   guestCount?: number,
+  orderQuantity = 1,
 ): number {
   const price = requireStoredMoney(unitPrice, "Package price");
-  if (data.pricingModel === undefined) return price;
+  if (!isDropOffOrderQuantity(orderQuantity)) {
+    throw new HttpsError(
+      "invalid-argument",
+      `Enter a whole order quantity from 1 to ${MAX_DROP_OFF_ORDER_QUANTITY}.`,
+    );
+  }
+  if (data.pricingModel === undefined) {
+    if (orderQuantity === 1) return price;
+    if (Math.abs(unitPrice * 100 - Math.round(unitPrice * 100)) > 1e-8) {
+      throw new HttpsError("failed-precondition", "Package price must use at most two decimal places.");
+    }
+    const legacyCents = Math.round(price * 100) * orderQuantity;
+    if (!Number.isSafeInteger(legacyCents) || legacyCents > MAX_PACKAGE_PRICE * 100) {
+      throw new HttpsError("failed-precondition", "Package subtotal exceeds the supported booking limit.");
+    }
+    return legacyCents / 100;
+  }
+  if (Math.abs(unitPrice * 100 - Math.round(unitPrice * 100)) > 1e-8) {
+    throw new HttpsError("failed-precondition", "Package price must use at most two decimal places.");
+  }
   if (data.pricingModel !== "per_pax" && data.pricingModel !== "per_bundle") {
     throw new HttpsError("failed-precondition", "Package pricing model is invalid.");
   }
@@ -630,10 +733,11 @@ export function calculatePackageSubtotal(
     (guestCount as number) > (data.maximumGuests as number)) {
     throw new HttpsError("invalid-argument", "Guest count must be within the package guest range.");
   }
-  if (Math.abs(unitPrice * 100 - Math.round(unitPrice * 100)) > 1e-8) {
-    throw new HttpsError("failed-precondition", "Package price must use at most two decimal places.");
+  if (data.pricingModel === "per_pax" && orderQuantity !== 1) {
+    throw new HttpsError("failed-precondition", "Per-guest packages do not support multiple order quantities.");
   }
-  const cents = Math.round(price * 100) * (data.pricingModel === "per_pax" ? guestCount! : 1);
+  const multiplier = data.pricingModel === "per_pax" ? guestCount! : orderQuantity;
+  const cents = Math.round(price * 100) * multiplier;
   if (!Number.isSafeInteger(cents) || cents > MAX_PACKAGE_PRICE * 100) {
     throw new HttpsError("failed-precondition", "Package subtotal exceeds the supported booking limit.");
   }

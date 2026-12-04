@@ -454,7 +454,7 @@ describe("provider onboarding Location and coverage", () => {
     );
     assert.match(
       form,
-      /Add at least one city, municipality, or province you serve\./u,
+      /Select at least one city or municipality in Leyte, or choose All of Leyte\./u,
     );
 
     assert.match(
@@ -542,27 +542,34 @@ describe("provider onboarding Location and coverage", () => {
       locationMap,
       /Click the map to place the red pin/u,
     );
+    const areaSelector = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "src/components/provider/provider-service-area-selector.tsx",
+      ),
+      "utf8",
+    );
     assert.match(
       locationField,
+      /ProviderServiceAreaSelector/u,
+    );
+    assert.match(
+      areaSelector,
       /Areas you serve/u,
     );
     assert.match(
-      locationField,
-      /Add a city, municipality, or province/u,
+      areaSelector,
+      /Selected cities &amp; municipalities/u,
     );
     assert.match(
-      locationField,
-      /Example: Ormoc City, Kananga, or Leyte/u,
+      areaSelector,
+      /All of Leyte/u,
     );
-    assert.match(
-      locationField,
-      /Add area/u,
-    );
-    assert.match(
+    assert.doesNotMatch(
       locationField,
       /No specific distance limit/u,
     );
-    assert.match(
+    assert.doesNotMatch(
       locationField,
       /Set a maximum travel distance/u,
     );

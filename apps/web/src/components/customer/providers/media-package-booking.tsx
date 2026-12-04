@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  evaluateProviderServiceAreaCoverage,
+  formatProviderServiceAreasSummary,
+} from "@feasta/shared-types";
 import {FirebaseError} from "firebase/app";
 import {httpsCallable} from "firebase/functions";
 import {ArrowRight} from "lucide-react";
@@ -9,6 +13,7 @@ import {useEffect, useId, useMemo, useRef, useState, type FormEvent} from "react
 import {BookingPaymentAgreementReview} from "@/components/customer/bookings/booking-payment-agreement-review";
 import {PreBookingCancellationCutoffNotice} from "@/components/customer/bookings/cancellation-cutoff-notice";
 import {CustomerEventAddressMap, type EventMapCoordinates} from "@/components/customer/bookings/customer-event-address-map";
+import {EventServiceAreaInput} from "@/components/customer/bookings/event-service-area-input";
 import {ProviderDatePicker} from "@/components/customer/bookings/provider-date-picker";
 import {SharedEventDetailsCard} from "@/components/customer/event-list/shared-event-details-card";
 import {CustomerAuthLink} from "@/components/customer/layout/customer-auth-provider";
@@ -65,7 +70,7 @@ type Review = {
 };
 
 export function MediaPackageBooking({
-  providerId, serviceId, serviceName, revision, occasions, defaultLocation, guestCapacity, providerName, authenticated, returnTo, requestClassName,
+  providerId, serviceId, serviceName, revision, occasions, defaultLocation, guestCapacity, providerName, providerServiceAreas = [], authenticated, returnTo, requestClassName,
 }: {
   providerId: string;
   serviceId: string;
@@ -75,6 +80,7 @@ export function MediaPackageBooking({
   defaultLocation: string;
   guestCapacity: string | null;
   providerName: string;
+  providerServiceAreas?: readonly string[];
   authenticated: boolean;
   returnTo: string;
   requestClassName: string;
@@ -163,6 +169,24 @@ export function MediaPackageBooking({
     }
     if (!details.eventLocation || !details.eventAddress) {
       setError("Enter the event location and complete address.");
+      return;
+    }
+    const coverage = evaluateProviderServiceAreaCoverage(
+      providerServiceAreas,
+      details.eventLocation,
+    );
+    if (coverage.status === "out_of_coverage") {
+      const coveredSummary = formatProviderServiceAreasSummary(coverage.providerAreas, 4);
+      setError(
+        `${providerName} does not serve ${coverage.eventArea.label}.${coveredSummary ? ` Covered areas: ${coveredSummary}.` : ""}`,
+      );
+      return;
+    }
+    if (coverage.status === "unrecognized_event_area") {
+      const coveredSummary = formatProviderServiceAreasSummary(coverage.providerAreas, 4);
+      setError(
+        `Choose a supported city or municipality in Leyte.${coveredSummary ? ` Covered areas: ${coveredSummary}.` : ""}`,
+      );
       return;
     }
     if (details.eventEndTime <= details.eventTime) {
@@ -419,10 +443,20 @@ export function MediaPackageBooking({
                 <div className="grid gap-2 text-sm font-bold">
                   <span className="flex flex-wrap justify-between gap-x-2">
                     <label htmlFor={locationId}>Event location</label>
-                    <span id={locationHintId} className="font-normal text-feasta-text-secondary">City, municipality, or venue</span>
+                    <span id={locationHintId} className="font-normal text-feasta-text-secondary">City or municipality in Leyte</span>
                   </span>
-                  <Input id={locationId} name="eventLocation" className="font-normal" value={eventLocation} maxLength={180} placeholder="e.g. Ormoc City"
-                    aria-describedby={locationHintId} onChange={(event) => setEventLocation(event.target.value)} required />
+                  <EventServiceAreaInput
+                    id={locationId}
+                    name="eventLocation"
+                    className="font-normal"
+                    value={eventLocation}
+                    providerName={providerName}
+                    providerServiceAreas={providerServiceAreas}
+                    placeholder="e.g. Ormoc City"
+                    ariaDescribedBy={locationHintId}
+                    onChange={setEventLocation}
+                    required
+                  />
                 </div>
 
                 <div className="grid gap-2 text-sm font-bold">

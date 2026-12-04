@@ -68,7 +68,7 @@ function matches(entry: PlanningEntry, selection: Record<string, unknown>): bool
   if (marketplace && (config.customTheme !== "" ||
       ![null, undefined, "none"].includes(config.themeChoice as string | null | undefined) ||
       config.willArrangeOwnAddOns !== false || config.customerArrangedAddOnsNote !== "" ||
-      ["packageThemeId", "serviceTier", "sharedContractVersion", "expectedPackageRevision"]
+      ["packageThemeId", "serviceTier", "orderQuantity", "sharedContractVersion", "expectedPackageRevision"]
         .some(k => config[k] !== undefined && config[k] !== null) ||
       ["selectedFoods", "selectedDecorations", "selectedFurniture", "selectedAddOns",
         "foodChoiceSelections"]

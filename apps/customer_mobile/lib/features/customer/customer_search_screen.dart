@@ -1839,16 +1839,26 @@ class _AvailabilityResultsState extends State<_AvailabilityResults> {
       }
       final results =
           snapshot.data ?? const <String, MarketplaceAvailability>{};
-      final providers =
-          [
-            ...(checking && _displayedProviders.isNotEmpty
-                ? _displayedProviders
-                : widget.providers),
-          ]..sort(
-            (a, b) => (results[b.id]?.available == true ? 1 : 0).compareTo(
-              results[a.id]?.available == true ? 1 : 0,
-            ),
-          );
+      // While checking, keep the prior list visible. After a successful check,
+      // hide providers that are unavailable for the selected date/time.
+      final sourceProviders = checking && _displayedProviders.isNotEmpty
+          ? _displayedProviders
+          : widget.providers;
+      final providers = checking
+          ? List.of(sourceProviders)
+          : sourceProviders
+                .where((provider) => results[provider.id]?.available == true)
+                .toList();
+      if (!checking && providers.isEmpty) {
+        return FeastaEmptyState(
+          icon: Icons.event_busy_outlined,
+          title: 'No providers available for this date',
+          message:
+              'Providers matching your search are at capacity, blocked, or otherwise unavailable for this schedule. Try another date or clear the event date to browse.',
+          actionLabel: 'Retry availability',
+          onAction: () => setState(() => _check = _load()),
+        );
+      }
       return ListView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -1865,7 +1875,7 @@ class _AvailabilityResultsState extends State<_AvailabilityResults> {
           Text(
             checking && results.isEmpty
                 ? 'Checking provider availability'
-                : '${results.values.where((r) => r.available).length} available providers',
+                : '${providers.length} available provider${providers.length == 1 ? '' : 's'}',
             style: const TextStyle(
               fontWeight: FontWeight.bold,
               color: AppColors.primary,
@@ -1876,8 +1886,10 @@ class _AvailabilityResultsState extends State<_AvailabilityResults> {
             '${widget.event.eventDate} • ${widget.event.eventTime}–${widget.event.eventEndTime} Philippine time • ${widget.event.guestCount} guests',
           ),
           const SizedBox(height: 8),
-          const Text(
-            'This is not a reservation; availability is checked again when booking.',
+          Text(
+            checking
+                ? 'This is not a reservation; availability is checked again when booking.'
+                : 'Only providers available for your selected date are shown. Availability is checked again when booking.',
           ),
           const SizedBox(height: 16),
           ProviderCardGrid(

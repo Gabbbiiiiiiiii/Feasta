@@ -20,10 +20,22 @@ import {useCustomerEventListCloudAsync} from "@/lib/customer/event-list/use-cust
 import {toWebItem} from "@/lib/customer/event-list/customer-event-list-cloud-contract";
 
 
+import {
+  evaluateProviderServiceAreaCoverage,
+  formatProviderServiceAreasSummary,
+} from "@feasta/shared-types";
 import Link from "next/link";
-import type {FoodChoiceSelectionV2} from "@feasta/shared-types/provider-package-v2";
+import {
+  dropOffOrderLimit,
+  isDropOffOrderQuantity,
+  type FoodChoiceSelectionV2,
+} from "@feasta/shared-types/provider-package-v2";
 import {customerPackageEstimate} from "@feasta/shared-types/customer-package-v2";
-import {normalizeConfiguration, useCustomerEventList} from "@/lib/customer/event-list/customer-event-list";
+import {
+  normalizeConfiguration,
+  useCustomerEventList,
+} from "@/lib/customer/event-list/customer-event-list";
+import {DropOffQuantityStepper} from "@/components/customer/event-list/drop-off-quantity-stepper";
 import {eventListConfigurationDraft} from "@/lib/customer/event-list/configuration-edit";
 import {canonicalConfigurationDraft, projectCanonicalBookingReview} from "@/lib/customer/event-list/configuration-edit";
 import {readCustomerEventListCloud} from "@/lib/customer/event-list/customer-event-list-cloud-transport";
@@ -47,6 +59,7 @@ import {
 } from "@/lib/catering/catering-schedule";
 
 import {CustomerEventAddressMap, type EventMapCoordinates} from "@/components/customer/bookings/customer-event-address-map";
+import {ProviderBusinessLocationMap} from "@/components/provider/provider-business-location-map";
 import {
   ArrowLeft,
   ArrowRight,
@@ -56,6 +69,7 @@ import {
   Clock3,
   Info,
   History,
+  LoaderCircle,
   Plus,
   MapPin,
   Palette,
@@ -67,6 +81,7 @@ import {
 } from "lucide-react";
 
 import {useRouter} from "next/navigation";
+import {markCustomerNavigationPending} from "@/lib/customer/navigation/customer-navigation-pending";
 import {BookingOfferSelection} from "@/components/customer/bookings/booking-offer-selection";
 import {useCustomizationDraft} from "@/lib/customer/bookings/use-customization-draft";
 import {bookingSubmissionDeadlineNotice} from "@/lib/customer/bookings/booking-submission-deadline";
@@ -103,6 +118,7 @@ import {
   abandonUnresolvedCustomerBookingSubmission,
   bookingSubmissionRequiresPreviousRequestRecovery,
   bookingSubmissionRequiresRefundPolicyRefresh,
+  hasPreviousBookingRequest,
   submitCustomerBookingRequest,
   reconcileCustomerBookingSubmission,
   type SubmitPackageBookingRequestInput,
@@ -260,6 +276,7 @@ function EventCustomizationExperienceSession({
 
   const [pendingLeaveHref, setPendingLeaveHref] =
     useState<string | null>(null);
+  const [isLeaving, setIsLeaving] = useState(false);
 
   const plannedOccasion = initialPlanningContext?.eventType;
   const plannedVenue = initialPlanningContext?.eventVenue;
@@ -332,6 +349,7 @@ function EventCustomizationExperienceSession({
   const [freshAttempt, setFreshAttempt] = useState(false);
   const [unresolvedRequest, setUnresolvedRequest] = useState(false);
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
+  const [submissionCheckVersion, setSubmissionCheckVersion] = useState(0);
 
 const [
   submissionError,
@@ -366,6 +384,7 @@ const submissionIdentityRef =
   const [eventListRestoreNotice, setEventListRestoreNotice] = useState<string | null>(null);
   const [restoredContractChanged, setRestoredContractChanged] = useState(false);
   const [serviceTier, setServiceTier] = useState<CateringPackageServiceTier | null>(initialServiceTier ?? null);
+  const [orderQuantity, setOrderQuantity] = useState<number>(1);
   const [packageThemeId, setPackageThemeId] = useState<string | null>(null);
   const [themeInspiration, setThemeInspiration] = useState<BookingThemeInspiration>(
     emptyBookingThemeInspiration(),
@@ -384,6 +403,17 @@ const submissionIdentityRef =
     packageThemeId,
     themeInspiration,
   }), [packageRecord, serviceTier, packageThemeId, themeInspiration]);
+  const dropOffMaxOrderQuantity =
+    offerSelection.serviceTier === "drop_off"
+      ? dropOffOrderLimit(
+          packageRecord.pricingModel,
+          packageRecord.maxDropOffOrderQuantity,
+        )
+      : 1;
+  const effectiveOrderQuantity =
+    offerSelection.serviceTier === "drop_off" && dropOffMaxOrderQuantity > 1
+      ? Math.max(1, Math.min(dropOffMaxOrderQuantity, orderQuantity))
+      : 1;
 
   const savedDraft = useCustomizationDraft({
     owner: draftOwner, providerId: provider.id, packageId: packageRecord.id,
@@ -434,6 +464,9 @@ const submissionIdentityRef =
     value: {event: draft, customization: customizationDraft, addonIds: selectedEventServiceIds,
       ownAddons: willArrangeOwnAddOns, ownAddonsNote: customerArrangedAddOnsNote,
       serviceTier: offerSelection.serviceTier,
+      ...(offerSelection.serviceTier === "drop_off" && effectiveOrderQuantity > 1
+        ? {orderQuantity: effectiveOrderQuantity}
+        : {}),
       packageThemeId: offerSelection.packageThemeId,
       themeInspiration: offerSelection.themeInspiration},
     restore: (saved) => {
@@ -442,6 +475,11 @@ const submissionIdentityRef =
         setCustomizationDraft(saved.customization);
         setSelectedEventServiceIds(saved.addonIds);
         setServiceTier(saved.serviceTier ?? null);
+        setOrderQuantity(
+          saved.serviceTier === "drop_off" && isDropOffOrderQuantity(saved.orderQuantity)
+            ? saved.orderQuantity
+            : 1,
+        );
         setPackageThemeId(saved.packageThemeId ?? null);
         setThemeInspiration(saved.themeInspiration ?? emptyBookingThemeInspiration());
         setWillArrangeOwnAddOns(saved.ownAddons ?? false);
@@ -457,6 +495,9 @@ const submissionIdentityRef =
         packageThemeId: saved.packageThemeId,
         themeInspiration: saved.themeInspiration,
       });
+      const restoredMaxQty = restoredOffer.serviceTier === "drop_off"
+        ? dropOffOrderLimit(packageRecord.pricingModel, packageRecord.maxDropOffOrderQuantity)
+        : 1;
       setDraft({...saved.event, eventType: (packageRecord.occasionMatchIds ?? [packageRecord.eventType]).includes(saved.event.eventType ?? "")
         ? saved.event.eventType : packageRecord.eventType ?? ""});
       setCustomizationDraft({
@@ -467,6 +508,13 @@ const submissionIdentityRef =
       });
       setSelectedEventServiceIds(saved.addonIds);
       setServiceTier(restoredOffer.serviceTier);
+      setOrderQuantity(
+        restoredOffer.serviceTier === "drop_off" &&
+          restoredMaxQty > 1 &&
+          isDropOffOrderQuantity(saved.orderQuantity)
+          ? Math.min(restoredMaxQty, saved.orderQuantity)
+          : 1,
+      );
       setPackageThemeId(restoredOffer.packageThemeId);
       setThemeInspiration(publishedSetups
         ? clearStaleSetupReference(restoredOffer.themeInspiration, publishedSetups.map((setup) => setup.id))
@@ -482,6 +530,7 @@ const submissionIdentityRef =
     ownAddons: willArrangeOwnAddOns,
     ownAddonsNote: customerArrangedAddOnsNote,
     serviceTier: offerSelection.serviceTier,
+    orderQuantity: effectiveOrderQuantity,
     packageThemeId: offerSelection.packageThemeId,
     themeInspiration: offerSelection.themeInspiration,
   });
@@ -699,9 +748,15 @@ const submissionIdentityRef =
       packageRecord.id,
     )}`;
 
-  const estimatedServicePrice = customerPackageEstimate(offerSelection.serviceTier
+  const estimatedUnitServicePrice = customerPackageEstimate(offerSelection.serviceTier
     ? offerSelection.displayedServicePrice : packageRecord.price,
   Number(draft.guestCount), packageRecord.pricingModel);
+  const estimatedServicePrice =
+    estimatedUnitServicePrice !== null &&
+    offerSelection.serviceTier === "drop_off" &&
+    effectiveOrderQuantity > 1
+      ? Math.round(Math.round(estimatedUnitServicePrice * 100) * effectiveOrderQuantity) / 100
+      : estimatedUnitServicePrice;
 
   // Tier cards already display these published inclusions.
   const additionalIncludedServices = customization.services.filter((service) =>
@@ -748,6 +803,8 @@ const submissionIdentityRef =
       ? ["The saved event type is no longer supported."] : []),
     ...(restoredContractChanged ? ["The package contract or revision has changed."] : []),
     ...(serviceTier && serviceTier !== offerSelection.serviceTier ? ["The saved service level is no longer offered."] : []),
+    ...(offerSelection.serviceTier === "drop_off" && orderQuantity > dropOffMaxOrderQuantity
+      ? [`Saved Drop-Off quantity (${orderQuantity}) exceeds this provider's current maximum (${dropOffMaxOrderQuantity} per order).`] : []),
     ...(packageThemeId && packageThemeId !== offerSelection.packageThemeId ? ["The saved theme is no longer applicable."] : []),
     ...(foodChoiceSelectionError(packageRecord.foodChoiceGroups ?? [], customizationDraft.foodChoiceSelections ?? [])
       ? ["Food-choice groups or dishes require correction."] : []),
@@ -768,7 +825,7 @@ const submissionIdentityRef =
   useEffect(() => {
     if (!reviewNavigationPending.current || eventListRestoreBlocked) return;
     if (hasRestoredOptionProblems ||
-        Object.keys(validateEventDetails(draft, packageRecord.minimumGuests, packageRecord.maximumGuests, offerSelection.serviceTier)).length ||
+        Object.keys(validateEventDetails(draft, packageRecord.minimumGuests, packageRecord.maximumGuests, offerSelection.serviceTier, provider.serviceAreas, provider.businessName)).length ||
         bookingSubmissionDeadlineNotice(draft) ||
         (offerSelection.availableTiers.length > 0 && !offerSelection.serviceTier)) {
       reviewNavigationPending.current = false;
@@ -788,6 +845,7 @@ const submissionIdentityRef =
     return () => window.clearTimeout(timer);
   }, [eventListRestoreBlocked, hasRestoredOptionProblems, draft, packageRecord.minimumGuests,
     packageRecord.maximumGuests, offerSelection.availableTiers.length, offerSelection.serviceTier,
+    provider.serviceAreas, provider.businessName,
     availabilityIsCurrent, primaryProviderAvailability, calendarBlockedDate]);
 
   function confirmRestoredOptions() {
@@ -801,6 +859,11 @@ const submissionIdentityRef =
       selectedFurniture: customizationDraft.selectedFurniture.filter(item => customization.furniture.includes(item)),
     });
     setServiceTier(offerSelection.serviceTier);
+    setOrderQuantity((current) =>
+      offerSelection.serviceTier === "drop_off" && dropOffMaxOrderQuantity > 1
+        ? Math.max(1, Math.min(dropOffMaxOrderQuantity, current))
+        : 1,
+    );
     setPackageThemeId(offerSelection.packageThemeId);
     setThemeInspiration(publishedSetups ? clearStaleSetupReference(themeInspiration, publishedSetups.map(setup => setup.id)) : themeInspiration);
     setSelectedEventServiceIds(selectedEventServiceIds.filter(id => eventServices.some(service => service.id === id)));
@@ -819,6 +882,7 @@ const submissionIdentityRef =
     if (!canSaveEventList || eventListRestoreBlocked || restoredOptionsNeedReview) return;
     if (eventListSaveBusy.current || isSubmitting || step !== 3 ||
         (hasSavedConfiguration && eventListFeedback?.success && eventListFeedback.signature === eventListSaveSignature)) return;
+    const effectiveDraft = draft;
     eventListSaveBusy.current = true;
     setSavingEventList(true);
     const generation = eventListSaveGeneration.current;
@@ -850,7 +914,7 @@ const submissionIdentityRef =
         feedback("Already in Event List. Open Event List to edit the saved configuration.", true);
         return;
       }
-      const errors = validateEventDetails(draft, packageRecord.minimumGuests, packageRecord.maximumGuests, offerSelection.serviceTier);
+      const errors = validateEventDetails(effectiveDraft, packageRecord.minimumGuests, packageRecord.maximumGuests, offerSelection.serviceTier, provider.serviceAreas, provider.businessName);
       const choiceError = foodChoiceSelectionError(packageRecord.foodChoiceGroups ?? [], customizationDraft.foodChoiceSelections ?? []);
       if (Object.keys(errors).length || choiceError || unresolvedServiceIds.length ||
           (offerSelection.availableTiers.length > 0 && !offerSelection.serviceTier) ||
@@ -859,11 +923,15 @@ const submissionIdentityRef =
         return;
       }
       const configuration = normalizeConfiguration({
-        event: {...draft, eventType: draft.eventType ?? packageRecord.eventType,
-          guestCount: Number(draft.guestCount)},
+        event: {...effectiveDraft, eventType: effectiveDraft.eventType ?? packageRecord.eventType,
+          guestCount: Number(effectiveDraft.guestCount)},
         sharedContractVersion: packageRecord.sharedContractVersion ?? null,
         expectedPackageRevision: packageRecord.revision ?? null,
-        serviceTier: offerSelection.serviceTier, packageThemeId: offerSelection.packageThemeId,
+        serviceTier: offerSelection.serviceTier,
+        ...(offerSelection.serviceTier === "drop_off" && dropOffMaxOrderQuantity > 1
+          ? {orderQuantity: effectiveOrderQuantity}
+          : {}),
+        packageThemeId: offerSelection.packageThemeId,
         themeInspiration: offerSelection.themeInspiration,
         foodChoiceSelections: customizationDraft.foodChoiceSelections ?? [],
         selectedFoods: customizationDraft.selectedFoods,
@@ -874,8 +942,14 @@ const submissionIdentityRef =
         willArrangeOwnAddOns, customerArrangedAddOnsNote,
         estimatedTotal: estimatedServicePrice === null || selectedEventServices.some((service) => service.price === null)
           ? null : estimatedServicePrice + selectedEventServicesSubtotal,
-        pricingContext: {currency: "PHP", pricingModel: packageRecord.pricingModel ?? null,
-          displayedServicePrice: offerSelection.serviceTier ? offerSelection.displayedServicePrice : packageRecord.price},
+        pricingContext: {
+          currency: "PHP",
+          pricingModel: packageRecord.pricingModel ?? null,
+          displayedServicePrice: offerSelection.serviceTier ? offerSelection.displayedServicePrice : packageRecord.price,
+          ...(offerSelection.serviceTier === "drop_off"
+            ? {maxDropOffOrderQuantity: dropOffMaxOrderQuantity}
+            : {}),
+        },
       });
       if (!configuration) {
         feedback("This configuration could not be validated. Review your selections before retrying.");
@@ -950,7 +1024,9 @@ const submissionIdentityRef =
     field: keyof EventDetailsDraft,
     value: string,
   ) {
-    if (field === "eventLocation" || field === "eventAddress") {
+    if (field === "eventAddress") {
+      // Street-address edits invalidate the saved pin only. Coverage city stays
+      // until the customer confirms a different venue on the map.
       setEventMapCoordinates(null);
       setEventMapOpen(false);
     }
@@ -983,6 +1059,61 @@ const submissionIdentityRef =
 
       return next;
     });
+  }
+
+  function confirmEventMapLocation(location: {
+    address: string;
+    city: string;
+    province: string;
+    latitude: number;
+    longitude: number;
+  }) {
+    const eventLocation = [location.city, location.province]
+      .filter(Boolean)
+      .join(", ");
+    const coverage = evaluateProviderServiceAreaCoverage(
+      provider.serviceAreas,
+      eventLocation,
+    );
+    const coveredSummary = formatProviderServiceAreasSummary(
+      coverage.providerAreas,
+      4,
+    );
+
+    if (coverage.status === "out_of_coverage") {
+      setErrors((current) => ({
+        ...current,
+        eventLocation:
+          `${provider.businessName} does not serve ${coverage.eventArea.label}.${coveredSummary ? ` Covered areas: ${coveredSummary}.` : ""} Choose a covered venue on the map.`,
+      }));
+      return;
+    }
+
+    if (coverage.status === "unrecognized_event_area") {
+      setErrors((current) => ({
+        ...current,
+        eventLocation:
+          `We could not match that map pin to a supported city or municipality in Leyte.${coveredSummary ? ` Covered areas: ${coveredSummary}.` : ""} Move the pin and confirm again.`,
+      }));
+      return;
+    }
+
+    setDraft((current) => ({
+      ...current,
+      eventAddress: location.address,
+      eventLocation,
+    }));
+    setErrors((current) => {
+      const next = {...current};
+      delete next.eventAddress;
+      delete next.eventLocation;
+      return next;
+    });
+    setEventMapCoordinates({
+      latitude: location.latitude,
+      longitude: location.longitude,
+    });
+    setEventMapOpen(false);
   }
 
   function toggleCustomization(
@@ -1123,6 +1254,10 @@ function buildSubmissionInput(
       ? {serviceTier: offerSelection.serviceTier}
       : {}),
 
+    ...(offerSelection.serviceTier === "drop_off" && effectiveOrderQuantity > 1
+      ? {orderQuantity: effectiveOrderQuantity}
+      : {}),
+
     ...(offerSelection.packageThemeId
       ? {packageThemeId: offerSelection.packageThemeId}
       : {}),
@@ -1175,6 +1310,9 @@ function currentSubmissionDraftKey(): string {
 
     serviceTier:
       offerSelection.serviceTier,
+
+    orderQuantity:
+      effectiveOrderQuantity,
 
     packageThemeId:
       offerSelection.packageThemeId,
@@ -1238,6 +1376,7 @@ function navigateToSubmittedBooking(
     submitted: result.bookingId,
   });
 
+  markCustomerNavigationPending();
   router.replace(
     `/customer/bookings?${parameters.toString()}`,
   );
@@ -1279,6 +1418,7 @@ async function checkPreviousRequest() {
     setRecoveryNotice(error instanceof Error ? error.message : "Unable to check the previous request. Check again.");
   } finally {
     setIsSubmitting(false);
+    setSubmissionCheckVersion((version) => version + 1);
   }
 }
 
@@ -1303,6 +1443,7 @@ async function startNewAttemptAfterUnresolved() {
     setRecoveryNotice(error instanceof Error ? error.message : "Unable to start a new attempt. Check again.");
   } finally {
     setIsSubmitting(false);
+    setSubmissionCheckVersion((version) => version + 1);
   }
 }
 
@@ -1344,6 +1485,8 @@ async function handleSubmitBooking() {
       packageRecord.minimumGuests,
       packageRecord.maximumGuests,
       offerSelection.serviceTier,
+      provider.serviceAreas,
+      provider.businessName,
     );
 
   if (
@@ -1511,6 +1654,7 @@ async function handleSubmitBooking() {
     );
   } finally {
     setIsSubmitting(false);
+    setSubmissionCheckVersion((version) => version + 1);
   }
 }
 
@@ -1521,6 +1665,8 @@ async function handleSubmitBooking() {
         packageRecord.minimumGuests,
         packageRecord.maximumGuests,
         offerSelection.serviceTier,
+        provider.serviceAreas,
+        provider.businessName,
       );
     if (
       offerSelection.availableTiers.length > 0 &&
@@ -1583,6 +1729,7 @@ async function handleSubmitBooking() {
       selectedFurniture: previous.selectedFurniture.filter(item => [...sharedCustomization.furniture,
         ...(packageRecord.serviceOptions?.[nextTier]?.furnitureInclusions ?? [])].includes(item))}));
     setServiceTier(next.serviceTier);
+    if (next.serviceTier !== "drop_off") setOrderQuantity(1);
     setPackageThemeId(next.packageThemeId);
     setThemeInspiration(next.themeInspiration);
     setOfferSelectionError(null);
@@ -1639,12 +1786,19 @@ async function handleSubmitBooking() {
     setStep(3);
   }
 
+  function beginLeaveNavigation(href: string) {
+    if (isLeaving) return;
+    setIsLeaving(true);
+    markCustomerNavigationPending();
+    router.push(href);
+  }
+
   function requestLeave(href: string) {
   if (
     isSubmitting ||
     submissionResult
   ) {
-    router.push(href);
+    beginLeaveNavigation(href);
     return;
   }
 
@@ -1657,7 +1811,7 @@ async function handleSubmitBooking() {
     !savedDraft.isReady ||
     !hasMeaningfulChanges
   ) {
-    router.push(href);
+    beginLeaveNavigation(href);
     return;
   }
 
@@ -1693,7 +1847,7 @@ function saveAndReturnToBestFit(href: string) {
   }
 
   cancelLeave();
-  router.push(href);
+  beginLeaveNavigation(href);
 }
 
 function cancelLeave() {
@@ -1724,7 +1878,7 @@ function leaveWithSavedDraft() {
   setLeaveDialogOpen(false);
   setPendingLeaveHref(null);
 
-  router.push(href);
+  beginLeaveNavigation(href);
 }
 
 function discardAndLeave() {
@@ -1743,14 +1897,110 @@ function discardAndLeave() {
   setLeaveDialogOpen(false);
   setPendingLeaveHref(null);
 
-  router.push(href);
+  beginLeaveNavigation(href);
 }
 
+  const leaveNavigationRef = useRef({
+    leaveDialogOpen,
+    isLeaving,
+    isSubmitting,
+    submissionResult,
+    requestLeave,
+  });
+  leaveNavigationRef.current = {
+    leaveDialogOpen,
+    isLeaving,
+    isSubmitting,
+    submissionResult,
+    requestLeave,
+  };
+
+  useEffect(() => {
+    function onDocumentClick(event: MouseEvent) {
+      const state = leaveNavigationRef.current;
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey ||
+        state.leaveDialogOpen ||
+        state.isLeaving ||
+        state.isSubmitting ||
+        state.submissionResult
+      ) {
+        return;
+      }
+
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a[href]");
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      if (anchor.target === "_blank" || anchor.hasAttribute("download")) return;
+
+      let url: URL;
+      try {
+        url = new URL(anchor.href, window.location.href);
+      } catch {
+        return;
+      }
+
+      if (url.origin !== window.location.origin) return;
+      if (!url.pathname.startsWith("/customer")) return;
+
+      const current = `${window.location.pathname}${window.location.search}`;
+      const next = `${url.pathname}${url.search}`;
+      if (current === next) return;
+
+      event.preventDefault();
+      state.requestLeave(next);
+    }
+
+    document.addEventListener("click", onDocumentClick, true);
+    return () => document.removeEventListener("click", onDocumentClick, true);
+  }, []);
+
+  void submissionCheckVersion;
+  const bookingCustomerId = draftOwner.startsWith("customer:")
+    ? draftOwner.slice(9)
+    : undefined;
+  const hasPendingPreviousRequest =
+    !planningOnly &&
+    !submissionResult &&
+    savedDraft.isReady &&
+    Boolean(
+      typeof hasPreviousBookingRequest === "function" &&
+        hasPreviousBookingRequest(
+          bookingCustomerId,
+          savedDraft.restoredSubmissionId,
+        ),
+    );
+  const showPreviousRequestRecovery =
+    !planningOnly &&
+    !submissionResult &&
+    savedDraft.isReady &&
+    ((hasPendingPreviousRequest && !freshAttempt) || unresolvedRequest);
+
   return (
-    <div className="mx-auto grid w-full max-w-[1240px] min-w-0 gap-4 [overflow-wrap:anywhere] sm:gap-5">
+    <div className="relative mx-auto grid w-full max-w-[1240px] min-w-0 gap-4 [overflow-wrap:anywhere] sm:gap-5">
+      {isLeaving ? (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+          className="fixed inset-0 z-[80] grid place-items-center bg-background/55 backdrop-blur-[1px]"
+        >
+          <div className="grid justify-items-center gap-3 rounded-[24px] border border-feasta-border-soft bg-white px-6 py-5 shadow-2xl">
+            <LoaderCircle className="size-6 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
+            <p className="text-sm font-semibold text-foreground">Leaving customization…</p>
+          </div>
+        </div>
+      ) : null}
       <header className="grid min-w-0 gap-2">
       <button
         type="button"
+        disabled={isLeaving}
         onClick={() =>
           bestFitReturnHref
             ? step === 3 ? returnToBestFit(bestFitReturnHref) : requestLeave(bestFitReturnHref)
@@ -1881,12 +2131,46 @@ function discardAndLeave() {
               ? "Saving draft?"
               : savedDraft.status}
           </p>
-        {savedDraft.choices.length ? <div className="flex flex-wrap gap-2" aria-label="Saved event plans">
-          {savedDraft.choices.map((choice) => <Button key={choice.key} variant="secondary" onClick={() => savedDraft.resume(choice)}>
-            Continue draft{choice.value.event.eventDate ? ` for ${formatPhilippineDate(choice.value.event.eventDate)}` : " without a date"}
-          </Button>)}
-        </div> : null}
       </header>
+
+      {(() => {
+        if (!draft.eventLocation.trim()) return null;
+        const earlyCoverage = evaluateProviderServiceAreaCoverage(
+          provider.serviceAreas,
+          draft.eventLocation,
+        );
+        if (earlyCoverage.status !== "out_of_coverage") return null;
+        const coveredSummary = formatProviderServiceAreasSummary(
+          earlyCoverage.providerAreas,
+          4,
+        );
+        return (
+          <div
+            role="alert"
+            className="flex flex-col gap-3 rounded-[22px] border border-warning/40 bg-warning/10 p-4 text-sm text-foreground sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="min-w-0">
+              <p className="font-extrabold">
+                {provider.businessName} does not serve {earlyCoverage.eventArea.label}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-feasta-text-secondary">
+                {coveredSummary
+                  ? `Covered areas: ${coveredSummary}. `
+                  : ""}
+                Choose a covered venue on the map or browse providers serving{" "}
+                {earlyCoverage.eventArea.city} before customizing this package.
+              </p>
+            </div>
+            <Link
+              href={`/customer/providers?q=${encodeURIComponent(earlyCoverage.eventArea.city)}`}
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            >
+              Browse providers serving {earlyCoverage.eventArea.city}
+              <ArrowRight aria-hidden="true" className="size-3.5" />
+            </Link>
+          </div>
+        );
+      })()}
 
       <nav
         aria-label="Booking progress"
@@ -1954,29 +2238,31 @@ function discardAndLeave() {
         </ol>
       </nav>
 
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-
-        {!planningOnly && !submissionResult && savedDraft.isReady &&
-          <div className="grid w-full gap-1 sm:w-auto sm:justify-items-end">
-          <Button type="button" variant="secondary" size="compact"
-            className={`rounded-full ${unresolvedRequest ? "border-warning/30 bg-warning-subtle text-warning" : ""}`}
-            disabled={isSubmitting || !savedDraft.isReady} onClick={checkPreviousRequest}>
-            <History aria-hidden="true" className="size-4" />
-            Check Previous Request
-          </Button>
-          {unresolvedRequest ? <>
-            <Button type="button" variant="secondary" size="compact"
-              className="rounded-full" disabled={isSubmitting || !savedDraft.isReady}
-              onClick={startNewAttemptAfterUnresolved}>
-              Start a new attempt
-            </Button>
-            <p className="text-xs text-warning">
-              Didn’t get a confirmation? Check your previous request before trying again.
-            </p>
-          </> : null}
-        </div>}
-        {recoveryNotice && <p role="status" className="basis-full text-sm">{recoveryNotice}</p>}
-      </div>
+      {showPreviousRequestRecovery || recoveryNotice ? (
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          {showPreviousRequestRecovery ? (
+            <div className="grid w-full gap-1 sm:w-auto sm:justify-items-end">
+              <Button type="button" variant="secondary" size="compact"
+                className={`rounded-full ${unresolvedRequest ? "border-warning/30 bg-warning-subtle text-warning" : ""}`}
+                disabled={isSubmitting || !savedDraft.isReady} onClick={checkPreviousRequest}>
+                <History aria-hidden="true" className="size-4" />
+                Check Previous Request
+              </Button>
+              {unresolvedRequest ? <>
+                <Button type="button" variant="secondary" size="compact"
+                  className="rounded-full" disabled={isSubmitting || !savedDraft.isReady}
+                  onClick={startNewAttemptAfterUnresolved}>
+                  Start a new attempt
+                </Button>
+                <p className="text-xs text-warning">
+                  Didn’t get a confirmation? Check your previous request before trying again.
+                </p>
+              </> : null}
+            </div>
+          ) : null}
+          {recoveryNotice && <p role="status" className="basis-full text-sm">{recoveryNotice}</p>}
+        </div>
+      ) : null}
 
       {/* ============================================================
           MAIN LAYOUT
@@ -2138,6 +2424,19 @@ function discardAndLeave() {
                   </Field>
                 ) : null}
 
+                {offerSelection.serviceTier === "drop_off" &&
+                (dropOffMaxOrderQuantity > 1 ||
+                  packageRecord.pricingModel === "per_bundle") ? (
+                  <div className="rounded-xl border border-feasta-border-soft bg-feasta-canvas/70 px-4 py-3">
+                    <DropOffQuantityStepper
+                      quantity={effectiveOrderQuantity}
+                      maxQuantity={dropOffMaxOrderQuantity}
+                      packageName={packageRecord.name}
+                      onChange={setOrderQuantity}
+                    />
+                  </div>
+                ) : null}
+
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field
                     label={
@@ -2215,91 +2514,150 @@ function discardAndLeave() {
                   }
                 />
 
-                <Field
-                  label="Event location"
-                  hint="City, municipality, or venue"
-                  error={
-                    errors.eventLocation
-                  }
+                <section
+                  className="grid min-w-0 gap-2"
+                  aria-labelledby="event-venue-title"
                 >
-                  <Input
-                    maxLength={180}
-                    placeholder="e.g. Ormoc City"
-                    value={
-                      draft.eventLocation
-                    }
-                    onChange={(event) =>
-                      updateDraft(
-                        "eventLocation",
-                        event.currentTarget
-                          .value,
-                      )
-                    }
-                    aria-invalid={Boolean(
-                      errors.eventLocation,
-                    )}
-                  />
-                </Field>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <h3 id="event-venue-title" className="text-sm font-bold text-foreground">
+                      Event venue &amp; street details
+                    </h3>
+                    <p className="text-xs font-medium text-feasta-text-tertiary">
+                      Pin your location on the map, then confirm your street details.
+                    </p>
+                  </div>
 
-                <Field
-                  label="Complete event address"
-                  hint={`${draft.eventAddress.length}/500 characters`}
-                  error={
-                    errors.eventAddress
-                  }
-                >
-                  <Textarea
-                    maxLength={500}
-                    rows={2}
-                    className="min-h-20"
-                    placeholder="Street, barangay, landmark, venue details..."
-                    value={
-                      draft.eventAddress
+                  {(() => {
+                    const coveredSummary = formatProviderServiceAreasSummary(
+                      provider.serviceAreas,
+                      5,
+                    );
+                    const covered =
+                      draft.eventLocation.trim() && !errors.eventLocation;
+                    if (!covered && !coveredSummary && !errors.eventLocation) {
+                      return null;
                     }
-                    onChange={(event) =>
-                      updateDraft(
-                        "eventAddress",
-                        event.currentTarget
-                          .value,
-                      )
+                    if (errors.eventLocation) {
+                      return (
+                        <p
+                          role="alert"
+                          className="rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs font-semibold text-destructive"
+                        >
+                          {errors.eventLocation}
+                        </p>
+                      );
                     }
-                    aria-invalid={Boolean(
-                      errors.eventAddress,
-                    )}
-                  />
-                </Field>
+                    return (
+                      <p
+                        role="status"
+                        className="flex items-start gap-1.5 rounded-lg border border-primary/15 bg-primary-tint px-3 py-2 text-xs font-bold text-primary-strong"
+                      >
+                        <MapPin
+                          aria-hidden="true"
+                          className="mt-0.5 size-3.5 shrink-0 text-primary"
+                        />
+                        <span>
+                          {covered
+                            ? `${provider.businessName} serves ${draft.eventLocation.trim()}.`
+                            : null}
+                          {covered && coveredSummary ? " " : null}
+                          {coveredSummary ? (
+                            <span className={covered ? "font-semibold text-primary-strong/80" : undefined}>
+                              {covered ? `(Covered areas: ${coveredSummary})` : `Covered areas: ${coveredSummary}`}
+                            </span>
+                          ) : null}
+                          {covered && eventMapCoordinates ? " Map pin saved." : null}
+                        </span>
+                      </p>
+                    );
+                  })()}
 
-                <div className="grid gap-3">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    aria-expanded={eventMapOpen}
-                    onClick={() => setEventMapOpen((open) => !open)}
-                  >
-                    {eventMapOpen ? "Close map" : "Choose on map"}
-                  </Button>
+                  <div className="grid min-w-0 gap-3 sm:grid-cols-2 sm:items-stretch">
+                    <div className="grid min-w-0 gap-1.5">
+                      <p className="text-xs font-bold text-foreground">
+                        1. Map location
+                      </p>
+                      <div
+                        className={[
+                          "relative flex min-h-28 items-center justify-center overflow-hidden rounded-xl border",
+                          errors.eventLocation
+                            ? "border-destructive/35"
+                            : draft.eventLocation.trim()
+                              ? "border-primary/25"
+                              : "border-feasta-border-soft",
+                          "bg-feasta-canvas",
+                        ].join(" ")}
+                      >
+                        <div className="pointer-events-none absolute inset-0">
+                          <ProviderBusinessLocationMap
+                            previewOnly
+                            initialCoordinates={eventMapCoordinates}
+                            disabled
+                            ariaLabel="Event location map preview"
+                            markerTitle="Event location"
+                            onConfirm={() => undefined}
+                            onCancel={() => undefined}
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="compact"
+                          className="relative z-10 h-8 min-h-8 gap-1.5 rounded-full bg-primary/82 px-3 text-[11px] font-bold leading-none shadow-[0_6px_18px_rgb(9_59_38/0.22)] hover:bg-primary/92"
+                          aria-expanded={eventMapOpen}
+                          aria-invalid={Boolean(errors.eventLocation) || undefined}
+                          onClick={() => setEventMapOpen((open) => !open)}
+                        >
+                          <MapPin aria-hidden="true" className="size-3.5" />
+                          {eventMapOpen
+                            ? "Close map"
+                            : eventMapCoordinates
+                              ? "View or edit map location"
+                              : "Choose on map"}
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="grid min-w-0 gap-1.5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                        <p className="text-xs font-bold text-foreground">
+                          2. Street &amp; landmark details
+                        </p>
+                        <span className="text-xs font-medium text-feasta-text-tertiary">
+                          {draft.eventAddress.length}/500 characters
+                        </span>
+                      </div>
+                      <Textarea
+                        aria-label="Street details"
+                        maxLength={500}
+                        rows={2}
+                        className="min-h-28"
+                        placeholder="Enter building, barangay, landmark, or hall name..."
+                        value={draft.eventAddress}
+                        onChange={(event) =>
+                          updateDraft(
+                            "eventAddress",
+                            event.currentTarget.value,
+                          )
+                        }
+                        aria-invalid={Boolean(errors.eventAddress) || undefined}
+                      />
+                      {errors.eventAddress ? (
+                        <span role="alert" className="text-xs font-semibold text-destructive">
+                          {errors.eventAddress}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
                   {eventMapOpen ? (
                     <CustomerEventAddressMap
                       coordinates={eventMapCoordinates}
                       onCancel={() => setEventMapOpen(false)}
-                      onConfirm={(location) => {
-                        setDraft((current) => ({
-                          ...current,
-                          eventAddress: location.address,
-                          eventLocation: [location.city, location.province].filter(Boolean).join(", "),
-                        }));
-                        setErrors((current) => {
-                          const next = {...current};
-                          delete next.eventAddress;
-                          delete next.eventLocation;
-                          return next;
-                        });
-                        setEventMapCoordinates({latitude: location.latitude, longitude: location.longitude});
-                        setEventMapOpen(false);
-                      }}
+                      onConfirm={confirmEventMapLocation}
                     />
                   ) : null}
-                </div>
+                </section>
 
                 <Field
                   label="Special requests"
@@ -3448,7 +3806,7 @@ function BookingReview({
 
           <div className="mt-4">
             <ReviewValue
-              label="Complete address"
+              label="Street details"
               value={
                 eventDraft.eventAddress
               }
@@ -4432,6 +4790,8 @@ function validateEventDetails(
   minimumGuests: number | null,
   maximumGuests: number | null,
   serviceTier?: CateringPackageServiceTier | null,
+  providerServiceAreas?: readonly string[],
+  providerName?: string,
 ): EventDetailsErrors {
   const errors: EventDetailsErrors = {};
 
@@ -4488,13 +4848,29 @@ function validateEventDetails(
       .length < 1
   ) {
     errors.eventLocation =
-      "Enter the event location.";
+      "Choose your event on the map so we can confirm this provider serves that area.";
   } else if (
     draft.eventLocation.trim()
       .length > 180
   ) {
     errors.eventLocation =
       "Event location must be 180 characters or fewer.";
+  } else if (providerServiceAreas && providerServiceAreas.length > 0) {
+    const coverage = evaluateProviderServiceAreaCoverage(
+      providerServiceAreas,
+      draft.eventLocation,
+    );
+    const coveredSummary = formatProviderServiceAreasSummary(
+      coverage.providerAreas,
+      4,
+    );
+    if (coverage.status === "out_of_coverage") {
+      errors.eventLocation =
+        `${providerName ?? "This provider"} does not serve ${coverage.eventArea.label}.${coveredSummary ? ` Covered areas: ${coveredSummary}.` : ""} Choose a covered venue on the map.`;
+    } else if (coverage.status === "unrecognized_event_area") {
+      errors.eventLocation =
+        `We could not match that venue to a supported city or municipality in Leyte.${coveredSummary ? ` Covered areas: ${coveredSummary}.` : ""} Choose the venue again on the map.`;
+    }
   }
 
   if (
@@ -4502,13 +4878,13 @@ function validateEventDetails(
       .length < 1
   ) {
     errors.eventAddress =
-      "Enter the complete event address.";
+      "Enter the street details for this venue.";
   } else if (
     draft.eventAddress.trim()
       .length > 500
   ) {
     errors.eventAddress =
-      "Event address must be 500 characters or fewer.";
+      "Street details must be 500 characters or fewer.";
   }
 
   if (

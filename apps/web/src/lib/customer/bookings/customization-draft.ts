@@ -1,4 +1,7 @@
-import type {FoodChoiceSelectionV2} from "@feasta/shared-types/provider-package-v2";
+import {
+  isDropOffOrderQuantity,
+  type FoodChoiceSelectionV2,
+} from "@feasta/shared-types/provider-package-v2";
 import {parseStoredFoodChoices} from "./food-choice-selection";
 import type {CateringPackageServiceTier} from "@/lib/catering/catering-service-tier";
 import {
@@ -13,6 +16,7 @@ export type CustomizationDraft = {
   customization: {foodChoiceSelections?: FoodChoiceSelectionV2[]; selectedFoods: string[]; selectedDecorations: string[]; selectedFurniture: string[]};
   addonIds: string[];
   serviceTier?: CateringPackageServiceTier | null;
+  orderQuantity?: number | null;
   packageThemeId?: string | null;
   themeInspiration?: BookingThemeInspiration;
   ownAddons?: boolean;
@@ -28,6 +32,9 @@ export function customizationDraftEditSignature(value: CustomizationDraft) {
     ownAddons: value.ownAddons ?? false,
     ownAddonsNote: value.ownAddonsNote ?? "",
     serviceTier: value.serviceTier ?? null,
+    orderQuantity: value.serviceTier === "drop_off" && isDropOffOrderQuantity(value.orderQuantity)
+      ? value.orderQuantity
+      : 1,
     packageThemeId: value.packageThemeId ?? null,
     themeInspiration: value.themeInspiration ?? emptyBookingThemeInspiration(),
   };
@@ -73,6 +80,9 @@ export function parseCustomizationDraft(value: unknown): CustomizationDraft | nu
     customization: {...(foodChoiceSelections.length ? {foodChoiceSelections} : {}), selectedFoods: [...customization.selectedFoods], selectedDecorations: [...customization.selectedDecorations], selectedFurniture: [...customization.selectedFurniture]},
     addonIds: [...new Set(record.addonIds)],
     serviceTier: storedOffer.serviceTier,
+    ...(storedOffer.serviceTier === "drop_off" && isDropOffOrderQuantity(record.orderQuantity)
+      ? {orderQuantity: record.orderQuantity}
+      : {}),
     packageThemeId: storedOffer.packageThemeId,
     themeInspiration: storedOffer.themeInspiration,
     ownAddons: record.ownAddons === true,

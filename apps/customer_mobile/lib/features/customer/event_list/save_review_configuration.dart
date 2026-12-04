@@ -27,7 +27,7 @@ CustomerEventListEntry reviewEventListEntry({
     providerId: provider.id,
     date: data.eventDate,
     startMinutes: minutes(start),
-    endMinutes: end == null ? null : minutes(end),
+    endMinutes: minutes(end),
     guests: data.guestCount,
     city: data.eventLocation,
     address: data.eventAddress,
@@ -52,6 +52,12 @@ CustomerEventListEntry reviewEventListEntry({
     );
   }
   final date = data.eventDate;
+  final maxOrderLimit = data.serviceTier == 'drop_off'
+      ? dropOffPackageOrderLimit(package)
+      : 1;
+  final effectiveQty = data.serviceTier == 'drop_off' && maxOrderLimit > 1
+      ? data.orderQuantity.clamp(1, maxOrderLimit)
+      : 1;
   final configuration = CustomerEventListConfiguration.fromJson({
     'event': {
       'eventType': data.eventType,
@@ -67,6 +73,8 @@ CustomerEventListEntry reviewEventListEntry({
     'sharedContractVersion': data.sharedContractVersion,
     'expectedPackageRevision': data.expectedPackageRevision ?? package.revision,
     'serviceTier': data.serviceTier,
+    if (data.serviceTier == 'drop_off' && maxOrderLimit > 1)
+      'orderQuantity': effectiveQty,
     'packageThemeId': data.packageThemeId,
     'themeChoice': data.themeChoice,
     'customTheme': data.customTheme,
@@ -95,6 +103,7 @@ CustomerEventListEntry reviewEventListEntry({
       data.selectedAddOns,
       serviceTier: data.serviceTier,
       guests: data.guestCount,
+      orderQuantity: effectiveQty,
     ),
     'pricingContext': {
       'currency': 'PHP',
@@ -103,6 +112,8 @@ CustomerEventListEntry reviewEventListEntry({
         package,
         serviceTier: data.serviceTier,
       ),
+      if (data.serviceTier == 'drop_off')
+        'maxDropOffOrderQuantity': maxOrderLimit,
     },
   });
   final rawImage = package.imageUrl;
@@ -295,7 +306,10 @@ class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
         );
       },
       onBrowseMore: () async {
-        await returnToCustomerRoot(navigator);
+        await returnToCustomerRootWithBusy(
+          navigator.context,
+          message: 'Returning to browse…',
+        );
       },
     );
   }
@@ -375,7 +389,10 @@ class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       onPressed: () async {
-                        await returnToCustomerRoot(Navigator.of(context));
+                        await returnToCustomerRootWithBusy(
+                          context,
+                          message: 'Returning to browse…',
+                        );
                       },
                       child: const Text('browse more providers.'),
                     ),

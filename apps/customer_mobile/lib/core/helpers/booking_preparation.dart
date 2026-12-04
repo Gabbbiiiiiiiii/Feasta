@@ -55,14 +55,25 @@ double? preparationBasePrice(PackageModel package, {String? serviceTier}) {
   return base is num && knownPreparationPrice(base) ? base.toDouble() : null;
 }
 
+int dropOffPackageOrderLimit(PackageModel package) {
+  if (package.pricingModel == null) return 100;
+  if (package.pricingModel == 'per_bundle') {
+    final limit = package.maxDropOffOrderQuantity;
+    if (limit != null && limit >= 1 && limit <= 100) return limit;
+  }
+  return 1;
+}
+
 double? preparationEstimate(
   PackageModel package,
   List<Map<String, dynamic>> addons, {
   String? serviceTier,
   int? guests,
+  int orderQuantity = 1,
 }) {
   final base = preparationBasePrice(package, serviceTier: serviceTier);
   if (base == null) return null;
+  if (orderQuantity < 1 || orderQuantity > 100) return null;
   if (package.pricingModel == 'per_pax' &&
       (guests == null ||
           guests < preparationMinimumGuests(package) ||
@@ -70,10 +81,10 @@ double? preparationEstimate(
               guests > preparationMaximumGuests(package)!))) {
     return null;
   }
-  var total =
-      (base * 100).round() *
-      (package.pricingModel == 'per_pax' ? guests! : 1) /
-      100;
+  final effectiveMultiplier = package.pricingModel == 'per_pax'
+      ? guests!
+      : (serviceTier == 'drop_off' ? orderQuantity : 1);
+  var total = (base * 100).round() * effectiveMultiplier / 100;
   if (total > 10000000) return null;
   for (final addon in addons) {
     final price = addon['price'];
@@ -98,6 +109,8 @@ String? validatePreparation({
   String? serviceTier,
   String? themeId,
   String? eventType,
+  List<String>? providerServiceAreas,
+  String? providerName,
   DateTime? now,
   bool validatePackageOptions = true,
 }) {
@@ -149,7 +162,18 @@ String? validatePreparation({
   if (normalizeBestFitArea(city) == null) {
     return 'Enter the city or municipality for your event.';
   }
-  if (address.trim().isEmpty) return 'Please enter the complete event address.';
+  if (providerServiceAreas != null && providerServiceAreas.isNotEmpty) {
+    final coverage = evaluateServiceAreaCoverage(providerServiceAreas, city);
+    final summary = coverage.coveredSummary;
+    final coveredSuffix = summary != null ? ' Covered areas: $summary.' : '';
+    if (coverage.status == ServiceAreaCoverageStatus.outOfCoverage) {
+      return '${providerName ?? 'This provider'} does not serve ${city.trim()}.$coveredSuffix';
+    }
+    if (coverage.status == ServiceAreaCoverageStatus.unrecognizedEventArea) {
+      return 'Choose a supported city or municipality in Leyte.$coveredSuffix';
+    }
+  }
+  if (address.trim().isEmpty) return 'Please enter the street details for this venue.';
   if (address.trim().length > 500 || city.trim().length > 180) {
     return 'Event location or address is too long.';
   }
@@ -269,6 +293,7 @@ EventCustomizationData snapshotCustomization(EventCustomizationData value) =>
       customerArrangedAddOnsNote: value.customerArrangedAddOnsNote,
       specialRequest: value.specialRequest,
       serviceTier: value.serviceTier,
+      orderQuantity: value.orderQuantity,
       packageThemeId: value.packageThemeId,
       themeChoice: value.themeChoice,
       customTheme: value.customTheme,

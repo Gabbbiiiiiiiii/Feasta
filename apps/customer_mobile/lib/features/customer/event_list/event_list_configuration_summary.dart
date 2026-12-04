@@ -51,6 +51,7 @@ class EventListConfigurationSummary extends StatelessWidget {
         formatSharedEventClock(config.event.eventEndTime) ??
         config.event.eventEndTime;
     final serviceLabel = preparationServiceLabels[config.serviceTier];
+    final orderQty = config.effectiveOrderQuantity;
     final addOnCount = config.selectedAddOns.length;
 
     return Padding(
@@ -100,6 +101,28 @@ class EventListConfigurationSummary extends StatelessWidget {
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: AppColors.secondaryTextAccessible,
+                    ),
+                  ),
+                ),
+              if (config.serviceTier == 'drop_off' && orderQty > 1)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySubtle,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: AppColors.primary.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Text(
+                    '×$orderQty packages',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryStrong,
                     ),
                   ),
                 ),

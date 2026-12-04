@@ -227,7 +227,7 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
     try {
       const input = asRecord(request.data);
       const selectionFields = new Set(["clientRequestId", "providerId", "packageId", "cateringSelectionType",
-        "serviceTier", "packageThemeId", "eventType", "eventDate", "eventTime", "eventEndTime", "eventLocation", "eventAddress",
+        "serviceTier", "orderQuantity", "packageThemeId", "eventType", "eventDate", "eventTime", "eventEndTime", "eventLocation", "eventAddress",
         "sharedContractVersion", "expectedPackageRevision", "guestCount", "foodChoiceSelections",
         "selectedFoods", "selectedDecorations", "selectedFurniture", "menuSelections",
         "addonIds", "specialRequest",
@@ -264,6 +264,7 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
       const {
         serviceTier,
         packageThemeId,
+        orderQuantity,
       } = cateringSelectionType === "package"
         ? parseBookingPackageOfferInput(
             input,
@@ -271,6 +272,7 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
         : {
             serviceTier: null,
             packageThemeId: null,
+            orderQuantity: null,
           };
 
       const clientRequestId = requireId(
@@ -460,6 +462,7 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
             ? bookingOfferFingerprintFields({
                 serviceTier,
                 packageThemeId,
+                orderQuantity,
               })
             : {
                 cateringSelectionType,
@@ -789,6 +792,7 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                 packageData,
                 serviceTier,
                 packageThemeId,
+                orderQuantity,
               });
 
             packagePrice =
@@ -1602,6 +1606,7 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                       resolvedGuestCount,
                     services:
                       candidate.services,
+                    eventLocation,
                   },
                   existingBookings:
                     snapshot.docs.map(
@@ -2223,6 +2228,7 @@ function assertCateringSelectionShape(
     "selectedDecorations" in input ||
     "selectedFurniture" in input ||
     "serviceTier" in input ||
+    "orderQuantity" in input ||
     "packageThemeId" in input ||
     "eventEndTime" in input ||
     "guestCount" in input
@@ -2868,6 +2874,20 @@ function assertProviderAvailable(
 ): void {
   if (availability.available) {
     return;
+  }
+
+  const outOfServiceArea = availability.issues.find(
+    (entry) => entry.code === "OUT_OF_SERVICE_AREA",
+  );
+  if (outOfServiceArea) {
+    throw new HttpsError(
+      "failed-precondition",
+      outOfServiceArea.message,
+      {
+        reason: "provider-out-of-service-area",
+        code: "PROVIDER_OUT_OF_SERVICE_AREA",
+      },
+    );
   }
 
   if (

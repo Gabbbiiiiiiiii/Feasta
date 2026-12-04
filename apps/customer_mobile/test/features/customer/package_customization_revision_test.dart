@@ -125,10 +125,10 @@ void main() {
     final mapButton = find.widgetWithText(OutlinedButton, 'Choose on Map');
     expect(
       tester.getTopLeft(cityField).dy,
-      lessThan(tester.getTopLeft(find.text('Complete event address')).dy),
+      lessThan(tester.getTopLeft(find.text('Street details')).dy),
     );
     expect(
-      tester.getTopLeft(find.text('Complete event address')).dy,
+      tester.getTopLeft(find.text('Street details')).dy,
       lessThan(tester.getTopLeft(find.text('Enter address manually')).dy),
     );
     expect(

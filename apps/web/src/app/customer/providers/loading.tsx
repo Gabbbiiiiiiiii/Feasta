@@ -1,7 +1,5 @@
+import {ProviderDirectoryLoading} from "@/components/customer/providers/provider-directory-loading";
+
 export default function CustomerProvidersLoading() {
-  return (
-    <p className="sr-only" role="status" aria-label="Loading providers">
-      Loading marketplace providers.
-    </p>
-  );
+  return <ProviderDirectoryLoading />;
 }

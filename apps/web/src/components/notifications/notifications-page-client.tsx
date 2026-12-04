@@ -271,7 +271,20 @@ export function NotificationsPageClient({role}: {role: ShellRole}) {
         </div>
 
         {loading && notifications.length === 0 ? (
-          <p role="status" className="px-6 py-16 text-center text-muted-foreground">Loading notifications…</p>
+          <div
+            role="status"
+            aria-busy="true"
+            aria-label="Loading notifications"
+            className="grid gap-3 px-6 py-8"
+          >
+            <span className="sr-only">Loading notifications…</span>
+            {Array.from({length: 4}, (_, index) => (
+              <div
+                key={index}
+                className="h-20 animate-pulse rounded-xl bg-muted motion-reduce:animate-none"
+              />
+            ))}
+          </div>
         ) : notifications.length === 0 ? (
           <div className="grid justify-items-center gap-3 px-6 py-16 text-center">
             <span className="inline-flex size-14 items-center justify-center rounded-full bg-secondary">

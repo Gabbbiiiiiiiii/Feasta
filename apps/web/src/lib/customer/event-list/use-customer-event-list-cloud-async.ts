@@ -16,6 +16,8 @@ import {
   planCloudRemove,
   planCloudClear,
   planCloudSchedule,
+  planCloudReschedule,
+  planCloudDropOffQuantityUpdate,
   planCloudCanonicalConfigurationEdit,
 } from "./customer-event-list-cloud-mutations";
 import {
@@ -302,6 +304,22 @@ export function useCustomerEventListCloudAsync() {
     [runConfirmedMutation],
   );
 
+  const rescheduleEventListAsync = useCallback(
+    (eventDate: string): Promise<CloudSaveOutcome> =>
+      runConfirmedMutation((document) => planCloudReschedule(
+        document, eventDate, newEventListRequestId(),
+      )),
+    [runConfirmedMutation],
+  );
+
+  const updateDropOffQuantityAsync = useCallback(
+    (identity: string, orderQuantity: number): Promise<CloudSaveOutcome> =>
+      runConfirmedMutation((document) => planCloudDropOffQuantityUpdate(
+        document, identity, orderQuantity, newEventListRequestId(),
+      )),
+    [runConfirmedMutation],
+  );
+
   const retryUncertainAsync = useCallback(
     async (): Promise<CloudSaveOutcome> => {
       if (!CUSTOMER_EVENT_LIST_CLOUD_ENABLED) {
@@ -381,6 +399,8 @@ export function useCustomerEventListCloudAsync() {
     removeCanonicalEntryAsync,
     clearListAsync,
     writeScheduleAsync,
+    rescheduleEventListAsync,
+    updateDropOffQuantityAsync,
     initializeCloudListAsync,
     retryUncertainAsync,
   };

@@ -158,7 +158,7 @@ export function PackageResults({
         </div>
       </header>
 
-      <div className="grid min-w-0 grid-cols-2 items-start gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4">
+      <div className="grid min-w-0 grid-cols-1 items-stretch gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
         {page.packages.map((packageRecord) => (
           <PublicPackageCard
             key={packageRecord.detailHref ?? packageRecord.id}

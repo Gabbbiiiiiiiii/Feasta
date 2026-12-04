@@ -1,6 +1,23 @@
 "use client";
 
 import {eventListItemPrice} from "@/lib/customer/event-list/customer-event-list";
+import {
+  canAdjustDropOffOrderQuantity,
+  dropOffOrderLimitForConfiguration,
+  effectiveDropOffOrderQuantity,
+  recalculateDropOffConfiguration,
+} from "@/lib/customer/event-list/event-list-interactive-helpers";
+import {fromWebItem} from "@/lib/customer/event-list/customer-event-list-cloud-contract";
+import {
+  checkProviderEventDateReadiness,
+  type ProviderEventDateReadiness,
+} from "@/lib/customer/event-list/event-list-provider-readiness";
+import {useDebouncedDropOffQuantity} from "@/lib/customer/event-list/use-debounced-drop-off-quantity";
+import {DropOffQuantityStepper} from "./drop-off-quantity-stepper";
+import {
+  EventListReviewCardSkeleton,
+  EventListReviewItemSkeleton,
+} from "./event-list-deleting-skeleton";
 
 import {useCustomerEventListSession} from "@/lib/customer/event-list/customer-event-list";
 import {CUSTOMER_EVENT_LIST_CLOUD_ENABLED} from "@/lib/customer/event-list/customer-event-list-cloud-transport";
@@ -23,6 +40,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import Link from "next/link";
+import {EventServiceAreaInput} from "@/components/customer/bookings/event-service-area-input";
 import {ConfigurationSummary} from "./configuration-summary";
 import {canonicalPackageEditHref} from "@/lib/customer/event-list/configuration-edit";
 import {eventListPackageEditHref} from "@/lib/customer/event-list/configuration-edit";
@@ -55,6 +73,7 @@ import {
   abandonUnresolvedCustomerBookingSubmission,
   bookingSubmissionRequiresPreviousRequestRecovery,
   bookingSubmissionRequiresRefundPolicyRefresh,
+  hasPreviousBookingRequest,
   submitCustomerBookingRequest,
   reconcileCustomerBookingSubmission,
   type SubmitCustomMenuBookingRequestInput,
@@ -164,21 +183,84 @@ function CustomerEventListReviewSession({
   const readOnlyCloud = cloudProjections.filter(
     (entry) => entry.status === "read_only",
   );
-  const items = CUSTOMER_EVENT_LIST_CLOUD_ENABLED ? cloudItems : localList.items;
+  const [providerReadiness, setProviderReadiness] = useState<
+    ReadonlyMap<string, ProviderEventDateReadiness>
+  >(new Map());
+  const [deletingAtRevision, setDeletingAtRevision] = useState<
+    Readonly<Record<string, number>>
+  >({});
+  const [clearingAtRevision, setClearingAtRevision] = useState<number | null>(
+    null,
+  );
+  const [
+    submissionError,
+    setSubmissionError,
+  ] =
+    useState<string | null>(
+      null,
+    );
+  const {
+    optimistic: optimisticQuantities,
+    savingKeys: quantitySavingKeys,
+    setQuantity: setDropOffQuantity,
+  } = useDebouncedDropOffQuantity({
+    onCommit: async (key, nextQuantity) => {
+      if (CUSTOMER_EVENT_LIST_CLOUD_ENABLED) {
+        await cloudList.updateDropOffQuantityAsync(key, nextQuantity);
+      } else if (!localList.updateDropOffQuantity(key, nextQuantity)) {
+        throw new Error("Could not update order quantity.");
+      }
+    },
+    onError: (message) => {
+      setSubmissionError(message);
+    },
+  });
+  const baseItems = CUSTOMER_EVENT_LIST_CLOUD_ENABLED ? cloudItems : localList.items;
+  const items = useMemo(
+    () =>
+      baseItems.map((item) => {
+        if (item.type === "custom_menu" || !item.configuration) return item;
+        const key = CUSTOMER_EVENT_LIST_CLOUD_ENABLED
+          ? fromWebItem(item).identity
+          : item.packageId;
+        const overrideQty = optimisticQuantities[key];
+        if (overrideQty === undefined) return item;
+        const recalculated = recalculateDropOffConfiguration(
+          item.configuration,
+          overrideQty,
+        );
+        return recalculated ? {...item, configuration: recalculated} : item;
+      }),
+    [baseItems, optimisticQuantities],
+  );
   const readItems = () => CUSTOMER_EVENT_LIST_CLOUD_ENABLED
     ? items : localList.readItems();
 
   const submissionOwner = useRef(auth.currentUser?.uid);
+  const [pendingRequestOwnerId, setPendingRequestOwnerId] = useState<string | undefined>(
+    () => auth.currentUser?.uid,
+  );
+  const [submissionCheckVersion, setSubmissionCheckVersion] = useState(0);
   const [freshAttempt, setFreshAttempt] = useState(false);
   const [unresolvedRequest, setUnresolvedRequest] = useState(false);
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
   useEffect(() => {
     let mounted = true;
-    void auth.authStateReady?.().then(() => {
-      if (mounted && !submissionOwner.current) submissionOwner.current = auth.currentUser?.uid;
+    void (auth.authStateReady?.() ?? Promise.resolve()).then(() => {
+      if (!mounted) return;
+      if (!submissionOwner.current) submissionOwner.current = auth.currentUser?.uid;
+      setPendingRequestOwnerId(submissionOwner.current ?? auth.currentUser?.uid);
     });
     return () => { mounted = false; };
   }, []);
+  void submissionCheckVersion;
+  const hasPendingPreviousRequest = Boolean(
+    pendingRequestOwnerId &&
+      typeof hasPreviousBookingRequest === "function" &&
+      hasPreviousBookingRequest(pendingRequestOwnerId),
+  );
+  const showPreviousRequestRecovery =
+    (hasPendingPreviousRequest && !freshAttempt) || unresolvedRequest;
   const router =
     useRouter();
 
@@ -187,6 +269,46 @@ function CustomerEventListReviewSession({
   const schedule = CUSTOMER_EVENT_LIST_CLOUD_ENABLED
     ? (cloudList.state.document?.schedule as CustomerEventListSchedule | null ?? null)
     : localSchedule;
+  const readinessTargets = useMemo(() => {
+    const map = new Map<
+      string,
+      {providerId: string; providerName: string; eventDate: string; eventLocation: string}
+    >();
+    for (const item of items) {
+      if (!item || item.type === "custom_menu" || !item.configuration) continue;
+      if (!item.configuration.event.eventDate) continue;
+      if (!map.has(item.providerId)) {
+        map.set(item.providerId, {
+          providerId: item.providerId,
+          providerName: item.providerName,
+          eventDate: item.configuration.event.eventDate,
+          eventLocation: item.configuration.event.eventLocation,
+        });
+      }
+    }
+    return [...map.values()];
+  }, [items]);
+
+  useEffect(() => {
+    if (readinessTargets.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      readinessTargets.map((target) =>
+        checkProviderEventDateReadiness({
+          providerId: target.providerId,
+          providerName: target.providerName,
+          eventDate: target.eventDate,
+          eventLocation: target.eventLocation,
+        }),
+      ),
+    ).then((results) => {
+      if (cancelled) return;
+      setProviderReadiness(new Map(results.map((r) => [r.providerId, r])));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [readinessTargets]);
 
   const [
     eventDialogOpen,
@@ -261,14 +383,6 @@ function CustomerEventListReviewSession({
     setIsSubmitting,
   ] =
     useState(false);
-
-  const [
-    submissionError,
-    setSubmissionError,
-  ] =
-    useState<string | null>(
-      null,
-    );
 
   const [
     menuEditOpen,
@@ -883,17 +997,40 @@ function CustomerEventListReviewSession({
     );
   }
 
+  const currentCloudRevision = cloudList.state.document?.revision ?? -1;
+  const isItemDeleting = (key: string) =>
+    CUSTOMER_EVENT_LIST_CLOUD_ENABLED &&
+    deletingAtRevision[key] !== undefined &&
+    deletingAtRevision[key] === currentCloudRevision;
+  const clearingList =
+    CUSTOMER_EVENT_LIST_CLOUD_ENABLED &&
+    clearingAtRevision !== null &&
+    clearingAtRevision === currentCloudRevision;
+
   async function removeItem(
     item: CustomerEventListItem,
   ) {
+    const deleteKey = customerEventListItemKey(item);
+    const rev = currentCloudRevision;
+    if (CUSTOMER_EVENT_LIST_CLOUD_ENABLED) {
+      setDeletingAtRevision((current) => ({...current, [deleteKey]: rev}));
+    }
     try {
       if (CUSTOMER_EVENT_LIST_CLOUD_ENABLED) {
         await cloudList.removeItemAsync(item);
         setRecoveryNotice("Removal sent. Waiting for cloud confirmation.");
       } else {
-        localList.removeItem(customerEventListItemKey(item));
+        localList.removeItem(deleteKey);
       }
     } catch (error) {
+      if (CUSTOMER_EVENT_LIST_CLOUD_ENABLED) {
+        setDeletingAtRevision((current) => {
+          if (current[deleteKey] !== rev) return current;
+          const next = {...current};
+          delete next[deleteKey];
+          return next;
+        });
+      }
       setSubmissionError(error instanceof Error ? error.message :
         "Removal could not be confirmed.");
       return;
@@ -967,6 +1104,7 @@ function CustomerEventListReviewSession({
       setRecoveryNotice(error instanceof Error ? error.message : "Unable to check the previous request. Check again.");
     } finally {
       setIsSubmitting(false);
+      setSubmissionCheckVersion((version) => version + 1);
     }
   }
 
@@ -986,6 +1124,7 @@ function CustomerEventListReviewSession({
       setRecoveryNotice(error instanceof Error ? error.message : "Unable to start a new attempt. Check again.");
     } finally {
       setIsSubmitting(false);
+      setSubmissionCheckVersion((version) => version + 1);
     }
   }
 
@@ -1224,6 +1363,7 @@ function CustomerEventListReviewSession({
       setIsSubmitting(
         false,
       );
+      setSubmissionCheckVersion((version) => version + 1);
     }
   }
 
@@ -1286,9 +1426,15 @@ function CustomerEventListReviewSession({
           <h1 className="text-2xl font-extrabold text-foreground">
             Your Event List is empty
           </h1>
-          <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={checkPreviousRequest}>Check Previous Request</button>
-          {unresolvedRequest ? <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={startNewAttemptAfterUnresolved}>Start a new attempt</button> : null}
-          {recoveryNotice ? <p role="status">{recoveryNotice}</p> : null}
+          {showPreviousRequestRecovery || recoveryNotice ? (
+            <div className="mt-3 flex flex-col items-center gap-2">
+              {showPreviousRequestRecovery ? (
+                <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={checkPreviousRequest}>Check Previous Request</button>
+              ) : null}
+              {unresolvedRequest ? <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={startNewAttemptAfterUnresolved}>Start a new attempt</button> : null}
+              {recoveryNotice ? <p role="status">{recoveryNotice}</p> : null}
+            </div>
+          ) : null}
 
           <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-feasta-text-secondary">
             Browse providers, packages, and menu items before reviewing your event.
@@ -1335,11 +1481,15 @@ function CustomerEventListReviewSession({
   return (
     <>
       <main className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-8 sm:px-6 lg:px-8">
-        <div>
-          <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={checkPreviousRequest}>Check Previous Request</button>
-          {unresolvedRequest ? <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={startNewAttemptAfterUnresolved}>Start a new attempt</button> : null}
-          {recoveryNotice ? <p role="status">{recoveryNotice}</p> : null}
-        </div>
+        {showPreviousRequestRecovery || recoveryNotice ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {showPreviousRequestRecovery ? (
+              <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={checkPreviousRequest}>Check Previous Request</button>
+            ) : null}
+            {unresolvedRequest ? <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={startNewAttemptAfterUnresolved}>Start a new attempt</button> : null}
+            {recoveryNotice ? <p role="status">{recoveryNotice}</p> : null}
+          </div>
+        ) : null}
         <header>
           <Link
             href="/customer/providers"
@@ -1426,8 +1576,20 @@ function CustomerEventListReviewSession({
                           size="compact"
                           onClick={() => {
                             setClearConfirmOpen(false);
-                            void cloudList.clearListAsync().catch(error =>
-                              setSubmissionError(error instanceof Error ? error.message : "Clear failed."));
+                            const rev = currentCloudRevision;
+                            setClearingAtRevision(rev);
+                            void cloudList
+                              .clearListAsync()
+                              .catch((error) => {
+                                setClearingAtRevision((current) =>
+                                  current === rev ? null : current,
+                                );
+                                setSubmissionError(
+                                  error instanceof Error
+                                    ? error.message
+                                    : "Clear failed.",
+                                );
+                              });
                           }}
                         >
                           Clear Event List
@@ -1595,6 +1757,12 @@ function CustomerEventListReviewSession({
           >
             {readOnlyCloud.map((entry) =>
               entry.status === "read_only" ? (
+                clearingList ? (
+                  <EventListReviewCardSkeleton
+                    key={entry.preserved.identity}
+                    label="Clearing Event List"
+                  />
+                ) : (
                 <section
                   key={entry.preserved.identity}
                   className="overflow-hidden rounded-[24px] border border-feasta-border-soft bg-white shadow-[0_8px_28px_rgb(0_75_59/0.04)]"
@@ -1698,6 +1866,7 @@ function CustomerEventListReviewSession({
                     </article>
                   </div>
                 </section>
+                )
               ) : null
             )}
           </div>
@@ -1733,7 +1902,10 @@ function CustomerEventListReviewSession({
             }
 
             const providerReviewHref =
-              singlePackage && singlePackage.configuration && !cloudStateBlocked
+              singlePackage &&
+              singlePackage.configuration &&
+              !cloudStateBlocked &&
+              Object.keys(quantitySavingKeys).length === 0
                 ? `/customer/packages/${encodeURIComponent(singlePackage.packageId)}/book?${new URLSearchParams(
                     {
                       eventListProvider: singlePackage.providerId,
@@ -1746,6 +1918,28 @@ function CustomerEventListReviewSession({
               singlePackage && !singlePackage.configuration
                 ? `/customer/packages/${encodeURIComponent(singlePackage.packageId)}/book`
                 : null;
+            const readiness = providerReadiness.get(group.providerId);
+            const readinessBlocked =
+              readiness?.status === "unavailable" ||
+              readiness?.status === "out_of_coverage";
+
+            const isGroupDeleting =
+              clearingList ||
+              group.items.every((entry) =>
+                isItemDeleting(customerEventListItemKey(entry)),
+              );
+            if (isGroupDeleting) {
+              return (
+                <EventListReviewCardSkeleton
+                  key={group.providerId}
+                  label={
+                    clearingList
+                      ? "Clearing Event List"
+                      : `Removing ${group.providerName} from Event List`
+                  }
+                />
+              );
+            }
 
             return (
               <section
@@ -1759,9 +1953,22 @@ function CustomerEventListReviewSession({
                     </span>
 
                     <div className="min-w-0">
-                      <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-primary-strong">
-                        Provider
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-primary-strong">
+                          Provider
+                        </p>
+                        {readiness && readiness.status !== "unknown" ? (
+                          <span
+                            className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              readinessBlocked
+                                ? "bg-destructive/10 text-destructive"
+                                : "bg-primary-tint text-primary-strong"
+                            }`}
+                          >
+                            {readiness.label}
+                          </span>
+                        ) : null}
+                      </div>
 
                       <h2 className="truncate text-base font-extrabold text-foreground">
                         {group.providerName}
@@ -1785,7 +1992,16 @@ function CustomerEventListReviewSession({
 
                 <div className="grid gap-3 p-4 sm:p-5">
                   {group.items.map((item) =>
-                    item.type === "custom_menu" ? (
+                    isItemDeleting(customerEventListItemKey(item)) ? (
+                      <EventListReviewItemSkeleton
+                        key={item.type === "custom_menu" ? item.key : item.packageId}
+                        label={`Removing ${
+                          item.type === "custom_menu"
+                            ? item.menuItemName
+                            : item.packageName
+                        } from Event List`}
+                      />
+                    ) : item.type === "custom_menu" ? (
                       <article
                         key={item.key}
                         className="grid min-w-0 gap-3 rounded-[16px] border border-feasta-border-soft bg-white p-3 sm:grid-cols-[4rem_minmax(0,1fr)_auto]"
@@ -1877,6 +2093,37 @@ function CustomerEventListReviewSession({
                           </Link>
 
                           <ConfigurationSummary item={item} />
+
+                          {item.configuration &&
+                          canAdjustDropOffOrderQuantity(item.configuration) ? (
+                            <div className="mt-2.5 max-w-sm rounded-xl border border-feasta-border-soft/80 bg-feasta-canvas/60 px-3 py-2">
+                              <DropOffQuantityStepper
+                                quantity={effectiveDropOffOrderQuantity(
+                                  item.configuration,
+                                )}
+                                maxQuantity={dropOffOrderLimitForConfiguration(
+                                  item.configuration,
+                                )}
+                                packageName={item.packageName}
+                                disabled={cloudStateBlocked}
+                                saving={Boolean(
+                                  quantitySavingKeys[
+                                    CUSTOMER_EVENT_LIST_CLOUD_ENABLED
+                                      ? fromWebItem(item).identity
+                                      : item.packageId
+                                  ],
+                                )}
+                                onChange={(nextQty) => {
+                                  setDropOffQuantity(
+                                    CUSTOMER_EVENT_LIST_CLOUD_ENABLED
+                                      ? fromWebItem(item).identity
+                                      : item.packageId,
+                                    nextQty,
+                                  );
+                                }}
+                              />
+                            </div>
+                          ) : null}
                         </div>
 
                         <div className="flex flex-row items-center justify-between gap-2 sm:flex-col sm:items-end sm:justify-start">
@@ -2658,22 +2905,16 @@ function EventDetailsDialog({
             error={
               errors.eventLocation
             }
-            hint="Venue name, city, municipality, or general delivery/service location."
+            hint="City or municipality in Leyte where the event takes place."
           >
-            <Input
-              maxLength={180}
+            <EventServiceAreaInput
               placeholder="e.g. Ormoc City"
               value={
                 draft.eventLocation
               }
-              onChange={(
-                event,
-              ) =>
-                onChange(
-                  "eventLocation",
-                  event.currentTarget
-                    .value,
-                )
+              ariaInvalid={Boolean(errors.eventLocation)}
+              onChange={(value) =>
+                onChange("eventLocation", value)
               }
             />
           </FormField>

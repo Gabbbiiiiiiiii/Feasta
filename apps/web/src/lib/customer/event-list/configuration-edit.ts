@@ -58,7 +58,9 @@ export function eventListConfigurationDraft(config: CustomerEventListConfigurati
       selectedFurniture: [...config.selectedFurniture], foodChoiceSelections: config.foodChoiceSelections?.map(row =>
         ({groupId: row.groupId, optionIds: [...row.optionIds]})) ?? []},
     addonIds: config.selectedEventServices.map(service => service.id),
-    serviceTier: config.serviceTier, packageThemeId: config.packageThemeId,
+    serviceTier: config.serviceTier,
+    ...(typeof config.orderQuantity === "number" ? {orderQuantity: config.orderQuantity} : {}),
+    packageThemeId: config.packageThemeId,
     themeInspiration: config.themeInspiration, ownAddons: config.willArrangeOwnAddOns,
     ownAddonsNote: config.customerArrangedAddOnsNote,
   };

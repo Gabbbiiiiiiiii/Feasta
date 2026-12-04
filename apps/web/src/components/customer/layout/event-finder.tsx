@@ -36,6 +36,7 @@ import {
   parseProviderDiscoveryFilters,
   providerDiscoveryHref,
 } from "@/lib/customer/providers/provider-query";
+import {markCustomerNavigationPending} from "@/lib/customer/navigation/customer-navigation-pending";
 
 const controlClass =
   "h-12 min-h-12 min-w-0 w-full rounded-xl border border-feasta-border-soft bg-feasta-canvas px-4 py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20";
@@ -173,6 +174,7 @@ export function EventFinder({
   occasionOptions?: readonly ActiveOccasionOption[];
 }) {
   const router = useRouter();
+  const [navigating, setNavigating] = useState(false);
   const parameters = new URLSearchParams(query);
 
   const planning = parseCustomerPlanningContext(
@@ -297,6 +299,8 @@ export function EventFinder({
       Object.fromEntries(next),
     );
 
+    setNavigating(true);
+    markCustomerNavigationPending();
     router.push(providerDiscoveryHref(filters));
     onFind();
   }
@@ -673,6 +677,8 @@ export function EventFinder({
         <Button
           type="submit"
           aria-label="Find Services"
+          loading={navigating}
+          loadingLabel="Finding services…"
           disabled={category === "none" || (!allSelected && (selectedCategories.length > 30 || categoriesValue.length > 1024))}
           className="flex h-12 min-h-12 w-full max-w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold shadow-brand-soft sm:h-14 sm:px-5"
         >

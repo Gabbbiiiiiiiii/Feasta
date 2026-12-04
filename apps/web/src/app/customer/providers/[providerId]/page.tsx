@@ -38,6 +38,15 @@ export default async function PublicProviderDetailPage({
   const initialTab = parseProviderStorefrontTab(
     typeof query.tab === "string" ? query.tab : undefined,
   );
+  const directVenueCity =
+    typeof query.eventVenueCity === "string" ? query.eventVenueCity.trim() : "";
+  const directVenueProvince =
+    typeof query.eventVenueProvince === "string"
+      ? query.eventVenueProvince.trim() || undefined
+      : undefined;
+  const plannedVenue = directVenueCity
+    ? {city: directVenueCity, province: directVenueProvince}
+    : null;
   const authenticatedCustomer = account?.role === "customer" &&
     account.emailVerified;
   const favoriteProviderIds = authenticatedCustomer
@@ -50,6 +59,7 @@ export default async function PublicProviderDetailPage({
       reviewPage={reviewPage}
       backHref={backHref}
       initialTab={initialTab}
+      plannedVenue={plannedVenue}
       serviceCategoryOptions={serviceCategoryOptions}
       favoriteState={{
         authenticated: authenticatedCustomer,

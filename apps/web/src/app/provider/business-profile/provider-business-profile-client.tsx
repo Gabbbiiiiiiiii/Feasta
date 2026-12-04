@@ -15,6 +15,7 @@ import Link from "next/link";
 import {useMemo, useRef, useState} from "react";
 
 import {
+  canonicalizeProviderServiceAreas,
   normalizePhilippinePhone,
   type ProviderBusinessRegistrationType,
 } from "@feasta/shared-types";
@@ -24,6 +25,7 @@ import {feastaToast} from "@/components/feedback/toast";
 import {FormField} from "@/components/forms/form-field";
 import {PageHeading} from "@/components/layout/page-heading";
 import {ProviderBusinessImageField} from "@/components/provider/provider-business-image-field";
+import {ProviderServiceAreaSelector} from "@/components/provider/provider-service-area-selector";
 import {ImagePlaceholder} from "@/components/shared/image-placeholder";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -52,13 +54,17 @@ type ProfileForm = {
   address: string;
   city: string;
   province: string;
+  serviceAreas: string[];
   businessRegistrationType: ProviderBusinessRegistrationType | null;
 };
 
-type ProfileField = Exclude<keyof ProfileForm, "businessRegistrationType">;
+type ProfileField = Exclude<
+  keyof ProfileForm,
+  "businessRegistrationType" | "serviceAreas"
+>;
 type MediaType = "logo" | "cover";
 type FormErrors = Partial<Record<
-  ProfileField | MediaType | "businessRegistrationType",
+  ProfileField | MediaType | "businessRegistrationType" | "serviceAreas",
   string
 >>;
 
@@ -101,6 +107,12 @@ export function ProviderBusinessProfileClient({
   function updateField(field: ProfileField, value: string) {
     setForm((current) => ({...current, [field]: value}));
     setErrors((current) => ({...current, [field]: undefined}));
+    clearStatus();
+  }
+
+  function updateServiceAreas(areas: string[]) {
+    setForm((current) => ({...current, serviceAreas: areas}));
+    setErrors((current) => ({...current, serviceAreas: undefined}));
     clearStatus();
   }
 
@@ -469,6 +481,16 @@ export function ProviderBusinessProfileClient({
           </section>
         </div>
 
+        <ProviderServiceAreaSelector
+          serviceAreas={form.serviceAreas}
+          businessCity={form.city}
+          businessProvince={form.province}
+          disabled={saving}
+          error={errors.serviceAreas}
+          description="Keep your covered cities and municipalities in Leyte accurate. Customers outside these areas will be blocked from requesting a booking."
+          onChange={updateServiceAreas}
+        />
+
         <section className="grid gap-5 rounded-card border border-border bg-card p-5 shadow-card sm:p-6" aria-labelledby="media-title">
           <SectionHeading icon={ImageIcon} id="media-title" title="Business Media" description="Use a recognizable logo and a wide cover photo. Media is uploaded through FEASTA's secured provider image workflow." />
           <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)]">
@@ -562,12 +584,16 @@ function SectionHeading({
 }
 
 function profileForm(profile: ProviderBusinessProfile): ProfileForm {
+  const canonical = canonicalizeProviderServiceAreas(profile.serviceAreas);
   return {
     businessPhone: profile.businessPhone,
     description: profile.description,
     address: profile.address,
     city: profile.city,
     province: profile.province,
+    serviceAreas: canonical.valid
+      ? [...canonical.serviceAreas]
+      : [...profile.serviceAreas],
     businessRegistrationType: profile.businessRegistrationType,
   };
 }
@@ -610,14 +636,23 @@ function validateForm(form: ProfileForm): {
       "Select how your business is legally registered.";
   }
 
+  const canonicalAreas = canonicalizeProviderServiceAreas(form.serviceAreas);
+  if (!canonicalAreas.valid) {
+    errors.serviceAreas =
+      canonicalAreas.unsupported.length > 0
+        ? "Remove unrecognized areas and select official cities or municipalities in Leyte, or choose All of Leyte."
+        : "Select at least one city or municipality in Leyte, or choose All of Leyte.";
+  }
+
   return {
-    value: Object.keys(errors).length === 0 && businessPhone
+    value: Object.keys(errors).length === 0 && businessPhone && canonicalAreas.valid
       ? {
         businessPhone,
         description,
         address,
         city,
         province,
+        serviceAreas: [...canonicalAreas.serviceAreas],
         businessRegistrationType: form.businessRegistrationType,
       }
       : null,
@@ -664,6 +699,12 @@ function changedInput(
     "province",
   ] as const) {
     if (canonical[field] !== next[field]) input[field] = next[field];
+  }
+  if (
+    canonical.serviceAreas.length !== next.serviceAreas.length ||
+    canonical.serviceAreas.some((area, index) => area !== next.serviceAreas[index])
+  ) {
+    input.serviceAreas = [...next.serviceAreas];
   }
   if (logo !== undefined) input.logo = logo;
   if (coverImage !== undefined) input.coverImage = coverImage;

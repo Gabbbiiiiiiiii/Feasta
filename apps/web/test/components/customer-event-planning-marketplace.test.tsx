@@ -228,16 +228,19 @@ describe("availability-aware marketplace", () => {
     ["LEAD_TIME_NOT_MET", "Requires booking at least 7 days in advance."],
     ["BLOCKED_DATE", "Not available on this date."],
     ["TIME_CONFLICT", "Not available during the selected time."],
+    ["MAX_EVENTS_REACHED", "This provider has reached the maximum number of bookings for your selected date. Please choose another date or provider."],
     ["GUEST_CAPACITY_EXCEEDED", "Guest count exceeds this provider's supported capacity."],
-  ] as const)("renders customer-safe %s feedback and browsing-only behavior", async (reasonCode, message) => {
+  ] as const)("hides providers that return customer-safe %s for the selected date", async (reasonCode, message) => {
     mocks.checkMarketplaceAvailability.mockResolvedValueOnce([
       availability(false, reasonCode, message),
     ]);
     render(<ProviderResults page={page} filters={filters(context)} authenticatedCustomer />);
-    expect(await screen.findByText(message)).toBeVisible();
-    expect(screen.getByLabelText("Unavailable")).toBeVisible();
-    expect(screen.getByText("Browsing only for this event")).toBeVisible();
-    expect(screen.getByRole("link", {name: /view maria's catering public provider profile/iu})).toBeVisible();
+    expect(await screen.findByRole("heading", {name: "No providers available for this date."})).toBeVisible();
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByText("Browsing only for this event")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", {name: /view maria's catering public provider profile/iu})).not.toBeInTheDocument();
+    expect(screen.getByRole("link", {name: "Browse without this date"})).toBeVisible();
   });
 
   it("prevents an older response from overwriting a newer event context", async () => {

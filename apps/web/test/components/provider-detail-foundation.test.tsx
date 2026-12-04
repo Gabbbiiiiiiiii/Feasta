@@ -173,11 +173,50 @@ describe("public provider profile presentation", () => {
     expect(section.getAllByRole("article")).toHaveLength(count);
     expect(section.getByText(/^published packages?$/u))
       .toHaveTextContent(new RegExp(`^${count} published packages?$`, "u"));
+    expect(section.queryByRole("navigation", {
+      name: "Provider packages pagination",
+    })).not.toBeInTheDocument();
     for (const packageRecord of packages) {
       expect(section.getByRole("link", {
         name: `View ${packageRecord.name} package details`,
       })).toHaveAttribute("href", `/customer/packages/${packageRecord.id}`);
     }
+  });
+
+  it("paginates provider packages without dropping destinations", () => {
+    const packages = Array.from({length: 10}, (_, index) => ({
+      ...detail.packages[0]!,
+      id: `package-${index}`,
+      name: `Published package ${index}`,
+    }));
+    render(<ProviderProfile detail={{provider, packages}} />);
+    const section = within(screen.getByRole("region", {
+      name: "Ready-made starting points for your event.",
+    }));
+    expect(section.getByText(/^published packages?$/u))
+      .toHaveTextContent(/^10 published packages$/u);
+    expect(section.getAllByRole("article")).toHaveLength(8);
+    expect(section.getByRole("link", {
+      name: "View Published package 0 package details",
+    })).toBeVisible();
+    expect(section.queryByRole("link", {
+      name: "View Published package 8 package details",
+    })).not.toBeInTheDocument();
+
+    const pagination = section.getByRole("navigation", {
+      name: "Provider packages pagination",
+    });
+    expect(within(pagination).getByText("Page 1 of 2")).toBeVisible();
+    fireEvent.click(within(pagination).getByRole("button", {name: /next/iu}));
+
+    expect(section.getAllByRole("article")).toHaveLength(2);
+    expect(section.getByRole("link", {
+      name: "View Published package 8 package details",
+    })).toHaveAttribute("href", "/customer/packages/package-8");
+    expect(section.getByRole("link", {
+      name: "View Published package 9 package details",
+    })).toHaveAttribute("href", "/customer/packages/package-9");
+    expect(within(pagination).getByText("Page 2 of 2")).toBeVisible();
   });
 
   it("shows an explicit package empty state without fabricating offers", () => {
@@ -232,7 +271,7 @@ describe("public provider profile presentation", () => {
     expect(screen.getByRole("heading", {level: 3, name: packageName}))
       .toHaveClass("break-words");
     expect(screen.getByText(packageDescription))
-      .toHaveClass("line-clamp-2");
+      .toHaveClass("line-clamp-1");
     expect(screen.getAllByText(
       "Multi Day Destination Wedding Celebration",
     )[0]).toHaveClass("break-words");
@@ -544,7 +583,14 @@ describe("public provider detail security contracts", () => {
       "sm:grid-cols-[auto_minmax(0,1fr)]",
     );
     expect(profile).not.toMatch(/-mt-10|-mt-12/u);
-    expect(profile).toContain('layout="provider-profile"');
+    expect(profile).toContain("ProviderPackageGrid");
+    const packageGrid = readFileSync(join(
+      root,
+      "src/components/customer/packages/provider-package-grid.tsx",
+    ), "utf8");
+    expect(packageGrid).toContain('layout="marketplace"');
+    expect(packageGrid).toContain("xl:grid-cols-4");
+    expect(packageGrid).toContain("Provider packages pagination");
     expect(profile).toContain(
       "md:grid-cols-[minmax(0,1fr)_18rem]",
     );

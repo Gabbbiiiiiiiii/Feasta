@@ -1358,7 +1358,7 @@ void main() {
       await tester.tap(find.text('Back'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Complete event address'),
+        find.text('Street details'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -1379,7 +1379,7 @@ void main() {
       await tester.tap(find.text('Back'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Complete event address'),
+        find.text('Street details'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -1412,7 +1412,7 @@ void main() {
       expect(find.byType(EventCustomizationScreen), findsOneWidget);
       await openStep(tester, '1 Details');
       await tester.scrollUntilVisible(
-        find.text('Complete event address'),
+        find.text('Street details'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -1447,7 +1447,7 @@ void main() {
       await tester.pumpAndSettle();
       await openStep(tester, '1 Details');
       await tester.scrollUntilVisible(
-        find.text('Complete event address'),
+        find.text('Street details'),
         200,
         scrollable: find.byType(Scrollable).first,
       );

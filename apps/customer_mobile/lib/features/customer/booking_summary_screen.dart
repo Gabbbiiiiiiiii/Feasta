@@ -907,6 +907,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
           provider: widget.provider,
           package: widget.eventPackage,
           serviceTier: widget.customization.serviceTier,
+          orderQuantity: widget.customization.orderQuantity,
           packageThemeId: widget.customization.packageThemeId,
           eventType: widget.customization.eventType,
           eventDate: widget.customization.eventDate,
@@ -1140,6 +1141,11 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
                     ? data.serviceTier!
                     : serviceOptionTitle(data.serviceTier!, service),
               ),
+              if (data.serviceTier == 'drop_off' && data.orderQuantity > 1)
+                _SummaryRow(
+                  label: 'Drop-Off quantity',
+                  value: '${data.orderQuantity} packages',
+                ),
               if (theme.isNotEmpty) _SummaryRow(label: 'Theme', value: theme),
               _SelectionGroup(
                 icon: Icons.restaurant_outlined,
@@ -1233,6 +1239,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
             addons: data.selectedAddOns,
             serviceTier: data.serviceTier,
             guests: data.guestCount,
+            orderQuantity: data.orderQuantity,
             hasUnconfirmedRequests:
                 data.willArrangeOwnAddOns ||
                 data.specialRequest.trim().isNotEmpty,
@@ -1714,6 +1721,7 @@ class _SummaryPrice extends StatefulWidget {
     required this.addons,
     this.serviceTier,
     this.guests,
+    this.orderQuantity = 1,
     this.hasUnconfirmedRequests = false,
   });
   final String providerId;
@@ -1721,6 +1729,7 @@ class _SummaryPrice extends StatefulWidget {
   final List<Map<String, dynamic>> addons;
   final String? serviceTier;
   final int? guests;
+  final int orderQuantity;
   final bool hasUnconfirmedRequests;
 
   @override
@@ -1754,6 +1763,7 @@ class _SummaryPriceState extends State<_SummaryPrice> {
     final addons = widget.addons;
     final serviceTier = widget.serviceTier;
     final guests = widget.guests;
+    final orderQuantity = widget.orderQuantity;
     final hasUnconfirmedRequests = widget.hasUnconfirmedRequests;
     final services = preparationServices(package);
     final base = preparationEstimate(
@@ -1761,6 +1771,7 @@ class _SummaryPriceState extends State<_SummaryPrice> {
       const [],
       serviceTier: serviceTier,
       guests: guests,
+      orderQuantity: orderQuantity,
     );
     final needsSelection =
         services.isNotEmpty && !services.containsKey(serviceTier);
@@ -1787,6 +1798,11 @@ class _SummaryPriceState extends State<_SummaryPrice> {
               value: services.containsKey(serviceTier)
                   ? serviceOptionTitle(serviceTier!, services[serviceTier]!)
                   : 'Choose a service option',
+            ),
+          if (serviceTier == 'drop_off' && orderQuantity > 1)
+            _EstimateRow(
+              label: 'Drop-Off quantity',
+              value: '$orderQuantity packages',
             ),
           _EstimateRow(
             label: 'Estimated service price',
@@ -1859,6 +1875,7 @@ class _SummaryPriceState extends State<_SummaryPrice> {
                 addons,
                 serviceTier: serviceTier,
                 guests: guests,
+                orderQuantity: orderQuantity,
               ).replaceFirst('Known estimate: ', ''),
             ),
           ),

@@ -232,17 +232,15 @@ Future<BestFitResult> loadBestFit(
       if (item.available && providers.containsKey(item.providerId))
         item.providerId: providers[item.providerId]!,
   };
-  final area = normalizeBestFitArea(
-    event.venue.city,
-    province: event.venue.province,
-  );
   final serving = available.values
       .where(
         (provider) =>
-            area != null &&
-            provider.serviceAreas.any(
-              (value) => sameMunicipality(normalizeBestFitArea(value), area),
-            ),
+            evaluateServiceAreaCoverage(
+              provider.serviceAreas,
+              event.venue.city,
+              province: event.venue.province,
+            ).status ==
+            ServiceAreaCoverageStatus.covered,
       )
       .toList();
   var incomplete = false;

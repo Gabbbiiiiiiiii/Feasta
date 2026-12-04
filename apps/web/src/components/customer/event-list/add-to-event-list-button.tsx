@@ -1,8 +1,9 @@
 "use client";
 
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
 import {Check, Plus} from "lucide-react";
 
+import {EventListDateCheckDialog} from "@/components/customer/event-list/event-list-date-check-dialog";
 import {CUSTOMER_EVENT_LIST_CLOUD_ENABLED} from "@/lib/customer/event-list/customer-event-list-cloud-transport";
 import {fromWebItem, toWebItem} from "@/lib/customer/event-list/customer-event-list-cloud-contract";
 import {
@@ -11,27 +12,52 @@ import {
   type EventListItemAddedPayload,
 } from "@/lib/customer/event-list/event-list-add-feedback";
 import {useCustomerEventListCloudAsync} from "@/lib/customer/event-list/use-customer-event-list-cloud-async";
+import {activeEventListPlan} from "@/lib/customer/event-list/event-list-interactive-helpers";
 import {
   customerEventListItemKey,
   useCustomerEventList,
+  type CustomerEventListSchedule,
   type CustomerPackageEventListItem,
 } from "@/lib/customer/event-list/customer-event-list";
 
 export function AddToEventListButton({
   item,
+  providerServiceAreas,
   className = "",
   label = "Add to List",
 }: {
   item: CustomerPackageEventListItem;
+  providerServiceAreas?: readonly string[];
   className?: string;
   label?: string;
 }) {
-  const {items, addItem, readSchedule} = useCustomerEventList();
+  const {items, addItem, readSchedule, rescheduleDate} = useCustomerEventList();
   const cloud = useCustomerEventListCloudAsync();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [dateDialogOpen, setDateDialogOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const pendingFeedbackRef = useRef<EventListItemAddedPayload | null>(null);
+
+  const cloudSupportedItems = useMemo(
+    () =>
+      cloud.state.document?.entries.flatMap((entry) => {
+        const projection = toWebItem(entry);
+        return projection.status === "supported" ? [projection.item] : [];
+      }) ?? [],
+    [cloud.state.document],
+  );
+  const activeSchedule = CUSTOMER_EVENT_LIST_CLOUD_ENABLED
+    ? ((cloud.state.document?.schedule as CustomerEventListSchedule | null) ?? null)
+    : (readSchedule?.() ?? null);
+  const activePlan = useMemo(
+    () =>
+      activeEventListPlan(
+        CUSTOMER_EVENT_LIST_CLOUD_ENABLED ? cloudSupportedItems : items,
+        activeSchedule,
+      ),
+    [cloudSupportedItems, items, activeSchedule],
+  );
 
   const canonicalIdentity = CUSTOMER_EVENT_LIST_CLOUD_ENABLED
     ? fromWebItem(item).identity
@@ -62,7 +88,7 @@ export function AddToEventListButton({
     }
   }, [confirmedCloud]);
 
-  async function handleSave() {
+  async function executeSave() {
     if (saving || added || pending) return;
     setSaveError(null);
     const feedbackPayload: EventListItemAddedPayload = {
@@ -113,6 +139,23 @@ export function AddToEventListButton({
     }
   }
 
+  function handleTriggerClick() {
+    if (saving || added || pending) return;
+    if (!uncertain && activePlan) {
+      setDateDialogOpen(true);
+      return;
+    }
+    void executeSave();
+  }
+
+  async function handleReschedule(nextDate: string) {
+    if (CUSTOMER_EVENT_LIST_CLOUD_ENABLED) {
+      await cloud.rescheduleEventListAsync(nextDate);
+    } else if (!rescheduleDate(nextDate)) {
+      throw new Error("Could not update the Event List date.");
+    }
+  }
+
   const displayLabel = added ? "Added to List" : pending ? "Saving to List…" :
     uncertain ? "Retry Save" : label;
   return (
@@ -124,7 +167,7 @@ export function AddToEventListButton({
           !uncertain && !["missing", "ready"].includes(cloud.state.status))}
         aria-pressed={added}
         aria-busy={Boolean(pending)}
-        onClick={() => { void handleSave(); }}
+        onClick={handleTriggerClick}
         className={[
           "inline-flex min-h-12 w-full items-center justify-center gap-2",
           "rounded-full border px-5 text-sm font-bold outline-none",
@@ -146,6 +189,22 @@ export function AddToEventListButton({
           {saveError}
         </p>
       )}
+      {activePlan ? (
+        <EventListDateCheckDialog
+          open={dateDialogOpen}
+          onOpenChange={setDateDialogOpen}
+          targetProviderId={item.providerId}
+          targetProviderName={item.providerName}
+          targetPackageId={item.packageId}
+          targetPackageName={item.packageName}
+          targetProviderServiceAreas={providerServiceAreas}
+          activePlan={activePlan}
+          onRescheduleEventList={handleReschedule}
+          onConfirmAdd={async () => {
+            await executeSave();
+          }}
+        />
+      ) : null}
     </>
   );
 }

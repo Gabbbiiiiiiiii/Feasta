@@ -23,6 +23,7 @@ const REASON_CODES = new Set([
   "TIME_CONFLICT",
   "GUEST_CAPACITY_BELOW_MINIMUM",
   "GUEST_CAPACITY_EXCEEDED",
+  "OUT_OF_SERVICE_AREA",
 ]);
 
 export type CustomerProviderAvailabilityReasonCode =
@@ -37,7 +38,8 @@ export type CustomerProviderAvailabilityReasonCode =
   | "MAX_EVENTS_REACHED"
   | "TIME_CONFLICT"
   | "GUEST_CAPACITY_BELOW_MINIMUM"
-  | "GUEST_CAPACITY_EXCEEDED";
+  | "GUEST_CAPACITY_EXCEEDED"
+  | "OUT_OF_SERVICE_AREA";
 
 export type CustomerProviderAvailability = {
   providerId: string;
@@ -54,6 +56,8 @@ export type CustomerProviderAvailabilityInput = {
   eventEndTime?: string | null;
   serviceTier?: string | null;
   guestCount: number;
+  eventLocation?: string | null;
+  eventProvince?: string | null;
 };
 
 type AvailabilityResponse = {
@@ -123,7 +127,7 @@ function legacyAvailabilityPayload(
   error: unknown,
 ): CustomerProviderAvailabilityInput | null {
   if (!isInvalidArgumentError(error)) return null;
-  if (!input.serviceTier) return null;
+  if (!input.serviceTier && !input.eventLocation && !input.eventProvince) return null;
   const eventTime = canonicalizeClock(input.eventTime);
   const eventEndTime =
     canonicalizeClock(input.eventEndTime) ??

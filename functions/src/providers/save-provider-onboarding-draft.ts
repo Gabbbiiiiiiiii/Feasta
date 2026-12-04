@@ -1,3 +1,4 @@
+import {canonicalizeProviderServiceAreas} from "@feasta/shared-types/provider-service-area";
 import {advanceProviderEligibilityInTransaction} from "../shared/provider-eligibility-revision.js";
 import {getAuth} from "firebase-admin/auth";
 import type {Transaction} from "firebase-admin/firestore";
@@ -1262,7 +1263,7 @@ function validateStep(
         ),
       };
     }
-    case 4:
+    case 4: {
       rejectUnknownFields(data, [
         "address",
         "city",
@@ -1271,6 +1272,14 @@ function validateStep(
         "maxServiceDistanceKm",
         "locationCoordinates",
       ]);
+      const rawServiceAreas = requiredStringList(data.serviceAreas, "serviceAreas");
+      const canonicalAreas = canonicalizeProviderServiceAreas(rawServiceAreas);
+      if (!canonicalAreas.valid) {
+        throw new HttpsError(
+          "invalid-argument",
+          "Select at least one supported city or municipality in Leyte, or choose All of Leyte.",
+        );
+      }
       return {
         address: requireString(data.address, "address", {
           minLength: 3,
@@ -1284,7 +1293,9 @@ function validateStep(
           minLength: 2,
           maxLength: 100,
         }),
-        serviceAreas: requiredStringList(data.serviceAreas, "serviceAreas"),
+        serviceAreas: canonicalAreas.serviceAreas,
+        serviceAreaKeys: canonicalAreas.serviceAreaKeys,
+        serviceAreaScope: canonicalAreas.scope,
         maxServiceDistanceKm: optionalNumber(
           data.maxServiceDistanceKm,
           "maxServiceDistanceKm",
@@ -1293,6 +1304,7 @@ function validateStep(
         ),
         locationCoordinates: optionalCoordinates(data.locationCoordinates),
       };
+    }
     case 5: {
       rejectUnknownFields(data, [
         "minGuestsPerEvent",

@@ -34,6 +34,7 @@ test("business profile update allowlist contains public editable fields only", (
     "address",
     "city",
     "province",
+    "serviceAreas",
     "logo",
     "coverImage",
     "businessRegistrationType",

@@ -105,7 +105,7 @@ void main() {
       expect(validate(package, guests: count), contains('Guest count'));
     }
     expect(validate(package, city: 'Cebu City'), contains('Ormoc City'));
-    expect(validate(package, address: ''), contains('complete event address'));
+    expect(validate(package, address: ''), contains('street details'));
     expect(
       validate(package, foods: ['Unpublished choice']),
       contains('options changed'),

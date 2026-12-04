@@ -28,10 +28,10 @@ describe("explainable page-scoped best fit", () => {
     const ranked = rankProviderBestFits([unavailable, unknown, provider], filters, evidence);
     expect(ranked.map((item) => item.availability)).toEqual(["available", "unknown", "unavailable"]);
     expect(ranked[2].recommended).toBe(false);
-    expect(ranked[0].explanations).toContain("Available for your selected schedule");
+    expect(ranked[0].explanations).toContain("Free on your selected date");
     expect(rankProviderBestFits([unknown, provider], filters).map((item) => item.provider.id)).toEqual([unknown.id, provider.id]);
     expect(fit().availability).toBe("unknown");
-    expect(fit().explanations).not.toContain("Available for your selected schedule");
+    expect(fit().explanations).not.toContain("Free on your selected date");
   });
 
   it("distinguishes occasion matches, unknown fields and explicit contradictions", () => {

@@ -9,6 +9,7 @@ String preparationEstimateText(
   List<Map<String, dynamic>> addons, {
   String? serviceTier,
   int? guests,
+  int orderQuantity = 1,
 }) {
   final services = preparationServices(package);
   if (services.isNotEmpty && !services.containsKey(serviceTier)) {
@@ -19,6 +20,7 @@ String preparationEstimateText(
     addons,
     serviceTier: serviceTier,
     guests: guests,
+    orderQuantity: orderQuantity,
   );
   return total == null
       ? 'Estimate unavailable - published pricing needs confirmation'
@@ -31,6 +33,7 @@ class BookingPreparationPrice extends StatelessWidget {
     required this.addons,
     this.serviceTier,
     this.guests,
+    this.orderQuantity = 1,
     this.hasUnconfirmedRequests = false,
     super.key,
   });
@@ -38,6 +41,7 @@ class BookingPreparationPrice extends StatelessWidget {
   final List<Map<String, dynamic>> addons;
   final String? serviceTier;
   final int? guests;
+  final int orderQuantity;
   final bool hasUnconfirmedRequests;
   @override
   Widget build(BuildContext context) {
@@ -47,6 +51,7 @@ class BookingPreparationPrice extends StatelessWidget {
       const [],
       serviceTier: serviceTier,
       guests: guests,
+      orderQuantity: orderQuantity,
     );
     final needsSelection =
         services.isNotEmpty && !services.containsKey(serviceTier);
@@ -75,6 +80,11 @@ class BookingPreparationPrice extends StatelessWidget {
           ),
           if (guests != null && guests! > 0)
             _PriceRow(label: 'Guests', value: '$guests'),
+          if (serviceTier == 'drop_off' && orderQuantity > 1)
+            _PriceRow(
+              label: 'Drop-Off quantity',
+              value: '$orderQuantity packages',
+            ),
           if (addons.isEmpty)
             const _PriceRow(
               label: 'Additional priced services',
@@ -92,6 +102,7 @@ class BookingPreparationPrice extends StatelessWidget {
               addons,
               serviceTier: serviceTier,
               guests: guests,
+              orderQuantity: orderQuantity,
             ),
             textAlign: TextAlign.end,
             style: Theme.of(

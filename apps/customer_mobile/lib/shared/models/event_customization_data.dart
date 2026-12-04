@@ -3,6 +3,7 @@ class EventCustomizationData {
   final int? expectedPackageRevision;
   final List<Map<String, dynamic>> foodChoiceSelections;
   final String? serviceTier;
+  final int orderQuantity;
   final String? packageThemeId;
   final String? themeChoice;
   final String customTheme;
@@ -30,6 +31,7 @@ class EventCustomizationData {
     this.expectedPackageRevision,
     this.foodChoiceSelections = const [],
     this.serviceTier,
+    this.orderQuantity = 1,
     this.packageThemeId,
     this.themeChoice,
     this.customTheme = '',

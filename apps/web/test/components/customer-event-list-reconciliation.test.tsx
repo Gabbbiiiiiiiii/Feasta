@@ -26,6 +26,8 @@ vi.mock("@/app/customer/providers/menu-item-actions", () => ({loadCustomerMenuIt
 vi.mock("@/lib/customer/bookings/customer-booking-submission-client", () => ({submitCustomerBookingRequest: mocks.submit,
   reconcileCustomerBookingSubmission: mocks.reconcile,
   abandonUnresolvedCustomerBookingSubmission: mocks.abandon,
+  hasPreviousBookingRequest: () => localStorage.getItem("test:previous-request") === "yes",
+  bookingSubmissionRequiresPreviousRequestRecovery: () => false,
   bookingSubmissionRequiresRefundPolicyRefresh: () => false}));
 vi.mock("@/lib/customer/bookings/customer-refund-policy-client", async original => ({
   ...await original<typeof import("@/lib/customer/bookings/customer-refund-policy-client")>(),
@@ -68,7 +70,13 @@ beforeEach(() => {
   writeCustomerEventListSchedule({eventType: "wedding", eventDate: "2026-09-20", eventTime: "18:00", eventLocation: "Ormoc City", eventAddress: "Ballroom, Ormoc City"});
 });
 
+it("hides Check Previous Request when no interrupted request exists", () => {
+  render(<CustomerEventListReview />);
+  expect(screen.queryByRole("button", {name: "Check Previous Request"})).toBeNull();
+});
+
 it.each(["confirmed_created", "confirmed_rejected", "unresolved"])("recovers Event List %s without automatic submission or clearing selections", async outcome => {
+  localStorage.setItem("test:previous-request", "yes");
   mocks.reconcile.mockResolvedValue({outcome, booking: {bookingId: "booking_existing", created: false}});
   render(<CustomerEventListReview />);
   fireEvent.click(screen.getByRole("button", {name: "Check Previous Request"}));
@@ -81,6 +89,7 @@ it.each(["confirmed_created", "confirmed_rejected", "unresolved"])("recovers Eve
 
 it("keeps recovery available after all Event List selections are removed", async () => {
   clearCustomerEventList();
+  localStorage.setItem("test:previous-request", "yes");
   mocks.reconcile.mockResolvedValue({outcome: "unresolved"});
   render(<CustomerEventListReview />);
   fireEvent.click(screen.getByRole("button", {name: "Check Previous Request"}));
@@ -91,6 +100,7 @@ it("keeps recovery available after all Event List selections are removed", async
 
 it("starts a fresh Event List attempt after abandoning an unresolved request", async () => {
   const user = userEvent.setup();
+  localStorage.setItem("test:previous-request", "yes");
   mocks.reconcile.mockResolvedValue({outcome: "unresolved"});
   mocks.abandon.mockResolvedValue({outcome: "confirmed_rejected"});
   render(<CustomerEventListReview />);
@@ -131,7 +141,9 @@ it("submits the existing custom-menu payload only after both acknowledgments", a
 });
 
 it("requires renewed policy and agreement acknowledgments after confirmed rejection", async () => {
-  const user = userEvent.setup(); render(<CustomerEventListReview />);
+  const user = userEvent.setup();
+  localStorage.setItem("test:previous-request", "yes");
+  render(<CustomerEventListReview />);
   await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(2));
   for (const checkbox of await screen.findAllByRole("checkbox", {name: /I (have )?reviewed/})) await user.click(checkbox);
   mocks.reconcile.mockResolvedValue({outcome: "confirmed_rejected"});

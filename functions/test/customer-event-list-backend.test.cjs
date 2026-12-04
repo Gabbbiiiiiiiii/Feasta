@@ -320,3 +320,49 @@ test('safe-integer revision exhaustion fails closed',async()=>{
   await assert.rejects(mutate(f,uid,command('clear',{},d.revision)),e=>e.code==='failed-precondition');
   assert.equal(f.commits.length,0);
 });
+test('drop-off orderQuantity is allowed within limit and rejected for non-drop-off or over-limit',async()=>{
+  const d=document();
+  const validDropOff=copy(d.entries[0]);
+  validDropOff.selectionId='drop_off_pkg';
+  validDropOff.identity='catering_package:provider_123:drop_off_pkg';
+  validDropOff.configuration.serviceTier='drop_off';
+  validDropOff.configuration.packageThemeId=null;
+  validDropOff.configuration.orderQuantity=3;
+  validDropOff.configuration.pricingContext={currency:'PHP',pricingModel:'per_bundle',displayedServicePrice:5100,maxDropOffOrderQuantity:5};
+  validDropOff.configuration.estimatedTotal=15800;
+  const f=new MemoryFirestore(d);
+  await mutate(f,uid,command('add',{entry:validDropOff},0,'request_dropoff_0001'));
+  assert.equal(f.records.get(path).entries[0].configuration.orderQuantity,3);
+
+  const nonDropOff=copy(validDropOff);
+  nonDropOff.selectionId='buffet_pkg';
+  nonDropOff.identity='catering_package:provider_123:buffet_pkg';
+  nonDropOff.configuration.serviceTier='buffet_setup';
+  await assert.rejects(mutate(f,uid,command('add',{entry:nonDropOff},1,'request_dropoff_0002')),e=>e.code==='invalid-argument');
+
+  const overLimit=copy(validDropOff);
+  overLimit.configuration.orderQuantity=6;
+  await assert.rejects(mutate(f,uid,command('update',{entry:overLimit},1,'request_dropoff_0003')),e=>e.code==='invalid-argument');
+
+  const perPax=copy(validDropOff);
+  perPax.configuration.pricingContext.pricingModel='per_pax';
+  perPax.configuration.orderQuantity=2;
+  await assert.rejects(mutate(f,uid,command('update',{entry:perPax},1,'request_dropoff_0004')),e=>e.code==='invalid-argument');
+});
+test('atomic reschedule updates schedule and all configured entries while preserving times and opaque fields',async()=>{
+  const d=document();
+  const f=new MemoryFirestore(d);
+  const result=await mutate(f,uid,command('reschedule',{eventDate:'2030-07-15'},0,'request_reschedule_01'));
+  assert.equal(result.revision,1);
+  assert.equal(result.changed,true);
+  const updated=f.records.get(path);
+  assert.equal(updated.schedule.eventDate,'2030-07-15');
+  assert.equal(updated.schedule.eventTime,'10:00');
+  for(const entry of updated.entries) {
+    if(entry.configuration) {
+      assert.equal(entry.configuration.event.eventDate,'2030-07-15');
+      assert.equal(entry.configuration.event.eventTime,'10:00');
+    }
+  }
+  await assert.rejects(mutate(f,uid,command('reschedule',{eventDate:'2030-02-30'},1,'request_reschedule_02')),e=>e.code==='invalid-argument');
+});

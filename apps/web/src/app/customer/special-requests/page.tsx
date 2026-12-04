@@ -79,7 +79,22 @@ export default function MySpecialRequestsPage() {
           <RefreshCw aria-hidden="true" className="size-4" />
           Refresh
         </Button>} />
-      {view.kind === "loading" && <p role="status">Loading special requests…</p>}
+      {view.kind === "loading" && (
+        <div
+          role="status"
+          aria-busy="true"
+          aria-label="Loading special requests"
+          className="grid gap-3"
+        >
+          <span className="sr-only">Loading special requests…</span>
+          {Array.from({length: 3}, (_, index) => (
+            <div
+              key={index}
+              className="h-36 animate-pulse rounded-card border border-border bg-card motion-reduce:animate-none"
+            />
+          ))}
+        </div>
+      )}
       {view.kind === "signedOut" && <p><Link className="underline" href="/login">Sign in</Link> to view your requests.</p>}
       {view.kind === "error" && <div className="space-y-3" role="alert">
         <p>Unable to load your requests.</p>

@@ -223,7 +223,7 @@ function MobileNavigationLink({
         aria-current={active ? "page" : undefined}
         aria-label={item.label}
         className={cn(
-          "flex min-h-14 min-w-12 flex-col items-center justify-center gap-1 rounded-lg px-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "relative flex min-h-14 min-w-12 flex-col items-center justify-center gap-1 rounded-lg px-1 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           active
             ? "bg-primary text-primary-foreground"
             : "text-muted-foreground active:bg-secondary",

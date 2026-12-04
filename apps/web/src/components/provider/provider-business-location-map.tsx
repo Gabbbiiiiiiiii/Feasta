@@ -55,6 +55,7 @@ export function ProviderBusinessLocationMap({
   pinHint = "Click the map to place the red pin on your exact business location. Click another point to adjust it.",
   compact = false,
   expandable = false,
+  previewOnly = false,
   locateLabel = "Locate me",
   unavailableMessage = "Search for your address instead.",
 }: {
@@ -67,9 +68,13 @@ export function ProviderBusinessLocationMap({
   pinHint?: string;
   compact?: boolean;
   expandable?: boolean;
+  /** Display-only Google Map tile (no chrome, no gestures). */
+  previewOnly?: boolean;
   locateLabel?: string;
   unavailableMessage?: string;
 }) {
+  const isPreview = previewOnly;
+  const isCompact = compact || isPreview;
   const mapElementRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
   const currentLocationMarkerRef =
@@ -175,9 +180,11 @@ export function ProviderBusinessLocationMap({
           center,
           zoom: initialCoordinates ? 17 : 13,
           clickableIcons: false,
-          fullscreenControl: !compact,
-          gestureHandling: "greedy",
-          mapTypeControl: !compact,
+          fullscreenControl: !isCompact,
+          gestureHandling: isPreview ? "none" : "greedy",
+          draggable: !isPreview,
+          keyboardShortcuts: !isPreview,
+          mapTypeControl: !isCompact,
           mapTypeControlOptions: {
             mapTypeIds: [
               google.maps.MapTypeId.ROADMAP,
@@ -185,8 +192,8 @@ export function ProviderBusinessLocationMap({
             ],
             style: google.maps.MapTypeControlStyle.HORIZONTAL_BAR,
           },
-          streetViewControl: !compact,
-          zoomControl: !compact,
+          streetViewControl: !isCompact,
+          zoomControl: !isCompact,
         });
 
         mapRef.current = map;
@@ -421,7 +428,7 @@ export function ProviderBusinessLocationMap({
 
       mapRef.current = null;
     };
-  }, [compact, disabled, initialCoordinates, markerTitle, unavailableMessage]);
+  }, [isCompact, isPreview, disabled, initialCoordinates, markerTitle, unavailableMessage]);
 
   function applyDetectedPosition(position: GeolocationPosition) {
     const map = mapRef.current;
@@ -616,9 +623,29 @@ export function ProviderBusinessLocationMap({
 
   const locateDisabled = disabled || locating || mapStatus !== "ready";
 
+  if (isPreview) {
+    return (
+      <div className="relative min-w-0 overflow-hidden bg-secondary">
+        <div
+          ref={mapElementRef}
+          className="h-28 w-full max-w-full overflow-hidden"
+          aria-label={ariaLabel}
+          aria-hidden="true"
+        />
+        {mapStatus === "loading" ? (
+          <div className="absolute inset-0 grid place-items-center bg-background/50">
+            <p className="text-xs font-semibold text-muted-foreground">
+              Loading map...
+            </p>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
-    <div className={compact ? "grid min-w-0 gap-1.5" : "grid min-w-0 gap-3 sm:gap-4"}>
-      {compact ? null : (
+    <div className={isCompact ? "grid min-w-0 gap-1.5" : "grid min-w-0 gap-3 sm:gap-4"}>
+      {isCompact ? null : (
         <div className="flex flex-col gap-3 rounded-xl border border-input bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-bold text-foreground">
@@ -651,13 +678,13 @@ export function ProviderBusinessLocationMap({
           ref={mapElementRef}
           className={expanded
             ? "h-[60dvh] min-h-[320px] max-h-[700px] w-full max-w-full overflow-hidden"
-            : compact
+            : isCompact
               ? "h-32 w-full max-w-full overflow-hidden sm:h-36"
               : "h-[clamp(15rem,34dvh,22.5rem)] w-full max-w-full overflow-hidden"}
           aria-label={ariaLabel}
         />
 
-        {compact ? (
+        {isCompact ? (
           <div className="absolute right-2 top-2 z-10 flex flex-wrap justify-end gap-2">
             {expandable ? (
               <Button
@@ -701,7 +728,7 @@ export function ProviderBusinessLocationMap({
           </div>
         ) : null}
 
-        {!compact && mapStatus === "ready" ? (
+        {!isCompact && mapStatus === "ready" ? (
           <div className="pointer-events-none absolute bottom-8 left-2 right-14 sm:bottom-10 sm:left-3 sm:right-16">
             <div className="mx-auto max-w-md rounded-lg bg-background/95 px-3 py-2 text-center text-xs font-semibold leading-5 text-foreground shadow">
               {pinHint}
@@ -710,7 +737,7 @@ export function ProviderBusinessLocationMap({
         ) : null}
       </div>
 
-      {compact ? (
+      {isCompact ? (
         <p className="text-[11px] leading-4 text-muted-foreground">{pinHint}</p>
       ) : null}
 
@@ -724,7 +751,7 @@ export function ProviderBusinessLocationMap({
       ) : null}
 
       {resolvedLocation ? (
-        compact ? (
+        isCompact ? (
           <p className="truncate text-xs font-semibold text-foreground">
             {resolvedLocation.address}
           </p>
@@ -754,24 +781,24 @@ export function ProviderBusinessLocationMap({
         </p>
       ) : null}
 
-      <div className={compact
+      <div className={isCompact
         ? "flex flex-row justify-end gap-2"
         : "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"}
       >
         <Button
           type="button"
           variant="secondary"
-          size={compact ? "compact" : "default"}
+          size={isCompact ? "compact" : "default"}
           disabled={disabled}
           onClick={onCancel}
-          className={compact ? "h-8 min-h-8 px-3 text-xs" : undefined}
+          className={isCompact ? "h-8 min-h-8 px-3 text-xs" : undefined}
         >
           Cancel
         </Button>
 
         <Button
           type="button"
-          size={compact ? "compact" : "default"}
+          size={isCompact ? "compact" : "default"}
           disabled={
             disabled ||
             locating ||
@@ -784,7 +811,7 @@ export function ProviderBusinessLocationMap({
               onConfirm(resolvedLocation);
             }
           }}
-          className={compact ? "h-8 min-h-8 px-3 text-xs" : undefined}
+          className={isCompact ? "h-8 min-h-8 px-3 text-xs" : undefined}
         >
           Confirm this location
         </Button>

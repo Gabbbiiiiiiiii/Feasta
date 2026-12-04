@@ -462,6 +462,82 @@ test(
   },
 );
 
+test(
+  "multiplies Drop-Off per_bundle price by orderQuantity within provider threshold",
+  () => {
+    const pkg = tieredPackage({
+      pricingModel: "per_bundle",
+      minimumGuests: 10,
+      maximumGuests: 50,
+      maxDropOffOrderQuantity: 5,
+    });
+    const parsed = parseBookingPackageOfferInput({
+      serviceTier: "drop_off",
+      orderQuantity: 3,
+    });
+    assert.equal(parsed.orderQuantity, 3);
+    assert.equal(
+      bookingOfferFingerprintFields(parsed).orderQuantity,
+      3,
+    );
+
+    const resolved = resolveBookingPackageOffer({
+      packageData: pkg,
+      guestCount: 20,
+      serviceTier: "drop_off",
+      packageThemeId: null,
+      orderQuantity: 3,
+    });
+    assert.equal(resolved.basePrice, 24_000);
+    assert.equal(resolved.selection.orderQuantity, 3);
+  },
+);
+
+test(
+  "rejects orderQuantity above provider threshold or on non-drop-off / per_pax offers",
+  () => {
+    assert.throws(
+      () => parseBookingPackageOfferInput({
+        serviceTier: "buffet_setup",
+        orderQuantity: 2,
+      }),
+      {code: "invalid-argument"},
+    );
+
+    assert.throws(
+      () => resolveBookingPackageOffer({
+        packageData: tieredPackage({
+          pricingModel: "per_bundle",
+          minimumGuests: 10,
+          maximumGuests: 50,
+          maxDropOffOrderQuantity: 3,
+        }),
+        guestCount: 20,
+        serviceTier: "drop_off",
+        packageThemeId: null,
+        orderQuantity: 4,
+      }),
+      {code: "failed-precondition"},
+    );
+
+    assert.throws(
+      () => resolveBookingPackageOffer({
+        packageData: tieredPackage({
+          pricingModel: "per_pax",
+          minimumGuests: 10,
+          maximumGuests: 50,
+          maxDropOffOrderQuantity: 5,
+        }),
+        guestCount: 20,
+        serviceTier: "drop_off",
+        packageThemeId: null,
+        orderQuantity: 2,
+      }),
+      {code: "failed-precondition"},
+    );
+  },
+);
+
 function roundCurrency(value) {
   return Math.round(
     (value + Number.EPSILON) * 100,

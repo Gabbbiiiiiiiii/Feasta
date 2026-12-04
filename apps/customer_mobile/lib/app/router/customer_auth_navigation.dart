@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_radius.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_typography.dart';
 import '../../features/authentication/application/customer_auth_scope.dart';
 import '../../features/authentication/domain/auth_account_state.dart';
 import 'customer_route_guard.dart';
@@ -76,6 +80,69 @@ Future<bool> returnToCustomerRoot(
   }
   final request = owner._request ??= _CustomerRootReturn(owner, onReached);
   return request.run();
+}
+
+/// Same as [returnToCustomerRoot], with an immediate busy overlay so taps do not
+/// feel ignored while exit guards prepare or the stack pops.
+Future<bool> returnToCustomerRootWithBusy(
+  BuildContext context, {
+  VoidCallback? onReached,
+  String message = 'Going back…',
+}) async {
+  final navigator = Navigator.of(context);
+  final overlay = navigator.overlay;
+  if (overlay == null) {
+    return returnToCustomerRoot(navigator, onReached: onReached);
+  }
+
+  final entry = OverlayEntry(
+    builder: (context) => AbsorbPointer(
+      child: Material(
+        color: AppColors.overlay,
+        child: Center(
+          child: Semantics(
+            liveRegion: true,
+            label: message,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.large),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.md,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(message, style: AppTypography.body),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  overlay.insert(entry);
+  try {
+    return await returnToCustomerRoot(navigator, onReached: onReached);
+  } finally {
+    entry.remove();
+  }
 }
 
 class _CustomerRootReturn {

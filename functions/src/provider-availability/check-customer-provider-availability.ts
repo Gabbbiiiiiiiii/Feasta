@@ -46,6 +46,8 @@ const INPUT_FIELDS = [
   "eventEndTime",
   "guestCount",
   "serviceTier",
+  "eventLocation",
+  "eventProvince",
 ] as const;
 const SAFE_DOCUMENT_ID = /^[A-Za-z0-9_-]{8,160}$/u;
 
@@ -57,6 +59,8 @@ type CustomerAvailabilityInput = {
   eventEndTime: string | null;
   serviceTier: string | null;
   guestCount: number;
+  eventLocation: string | null;
+  eventProvince: string | null;
 };
 
 type ResolvedAddon = {
@@ -305,6 +309,8 @@ export async function checkCustomerProviderAvailabilityForInput(
           serviceTier: input.serviceTier,
           guestCount: input.guestCount,
           services: candidate.services,
+          ...(input.eventLocation ? {eventLocation: input.eventLocation} : {}),
+          ...(input.eventProvince ? {eventProvince: input.eventProvince} : {}),
         },
         existingBookings: bookingSnapshot.docs.map((document) => ({
           ...document.data(),
@@ -343,6 +349,15 @@ export function customerSafeAvailabilityResult(
   }
 
   const issue = availability.issues[0];
+
+  if (issue?.code === "OUT_OF_SERVICE_AREA") {
+    return {
+      providerId,
+      available: false,
+      reasonCode: "OUT_OF_SERVICE_AREA",
+      message: issue.message,
+    };
+  }
 
   return customerSafeUnavailableResult(
     providerId,
@@ -392,6 +407,8 @@ export function customerSafeAvailabilityMessage(
     return "Choose a valid event date.";
   case "EVENT_TIME_INVALID":
     return "Choose a valid event time range.";
+  case "OUT_OF_SERVICE_AREA":
+    return "This provider does not serve your selected event area.";
   case "PROVIDER_NOT_OPERATIONAL":
   case "PROVIDER_SCHEDULE_INVALID":
     return "Provider unavailable for this event.";
@@ -506,6 +523,9 @@ export function parseCustomerAvailabilityInput(
     throw new HttpsError("invalid-argument", "guestCount is invalid.");
   }
 
+  const eventLocation = optionalAreaText(input.eventLocation, "eventLocation", 180);
+  const eventProvince = optionalAreaText(input.eventProvince, "eventProvince", 100);
+
   return {
     packageId,
     addonIds,
@@ -514,7 +534,19 @@ export function parseCustomerAvailabilityInput(
     eventEndTime,
     serviceTier,
     guestCount,
+    eventLocation,
+    eventProvince,
   };
+}
+
+function optionalAreaText(
+  value: unknown,
+  field: string,
+  maxLength: number,
+): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  const text = requireString(value, field, {minLength: 1, maxLength});
+  return text || null;
 }
 
 function customerDocumentId(value: unknown, field: string): string {

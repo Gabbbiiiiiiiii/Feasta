@@ -42,6 +42,8 @@ const INPUT_FIELDS = [
   "eventEndTime",
   "guestCount",
   "serviceType",
+  "eventLocation",
+  "eventProvince",
 ] as const;
 
 type MarketplaceAvailabilityInput = {
@@ -51,6 +53,8 @@ type MarketplaceAvailabilityInput = {
   eventEndTime: string;
   guestCount: number;
   serviceType: "all" | "catering" | "addon" | "both";
+  eventLocation: string | null;
+  eventProvince: string | null;
 };
 
 export const checkMarketplaceProviderAvailability = onCall(
@@ -157,6 +161,8 @@ export async function checkMarketplaceProviderAvailabilityForInput(
           eventEndTime: input.eventEndTime,
           guestCount: input.guestCount,
           services,
+          ...(input.eventLocation ? {eventLocation: input.eventLocation} : {}),
+          ...(input.eventProvince ? {eventProvince: input.eventProvince} : {}),
         },
         existingBookings: bookings?.docs.map((document) => ({
           ...document.data(),
@@ -220,6 +226,9 @@ export function parseMarketplaceAvailabilityInput(
     throw new HttpsError("invalid-argument", "serviceType is invalid.");
   }
 
+  const eventLocation = optionalAreaText(input.eventLocation, "eventLocation", 180);
+  const eventProvince = optionalAreaText(input.eventProvince, "eventProvince", 100);
+
   return {
     providerIds,
     eventDate,
@@ -227,7 +236,19 @@ export function parseMarketplaceAvailabilityInput(
     eventEndTime,
     guestCount,
     serviceType: serviceType as MarketplaceAvailabilityInput["serviceType"],
+    eventLocation,
+    eventProvince,
   };
+}
+
+function optionalAreaText(
+  value: unknown,
+  field: string,
+  maxLength: number,
+): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  const text = requireString(value, field, {minLength: 1, maxLength});
+  return text || null;
 }
 
 function documentIdList(value: unknown): string[] {

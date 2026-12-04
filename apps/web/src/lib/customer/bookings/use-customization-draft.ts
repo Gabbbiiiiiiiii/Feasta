@@ -55,6 +55,9 @@ export function useCustomizationDraft({
   const [isReady, setIsReady] =
     useState(false);
 
+  const [restoredSubmissionIdState, setRestoredSubmissionIdState] =
+    useState<string | undefined>(undefined);
+
   const [savedSignature, setSavedSignature] =
     useState("");
 
@@ -102,6 +105,7 @@ export function useCustomizationDraft({
           lastSaved.current = signature;
           setSavedSignature(signature);
           setChoices([]);
+          setRestoredSubmissionIdState(undefined);
           setStatus("Event List configuration restored. Review current options and prices.");
           ready.current = true;
           setIsReady(true);
@@ -188,6 +192,7 @@ export function useCustomizationDraft({
           submission.current =
             saved.submission;
           restoredSubmissionId.current = saved.submission?.clientRequestId;
+          setRestoredSubmissionIdState(saved.submission?.clientRequestId);
 
           restoreRef.current(saved);
           latest.current = saved;
@@ -223,6 +228,7 @@ export function useCustomizationDraft({
           );
         } else {
           setFreshKey(key);
+          setRestoredSubmissionIdState(undefined);
           const initialSignature =
             JSON.stringify(latest.current);
 
@@ -497,6 +503,7 @@ export function useCustomizationDraft({
       );
 
       setSavedSignature("");
+      setRestoredSubmissionIdState(undefined);
       setStatus(
         "Draft discarded.",
       );
@@ -519,6 +526,8 @@ export function useCustomizationDraft({
 
   function clear() {
     completed.current = true;
+    restoredSubmissionId.current = undefined;
+    setRestoredSubmissionIdState(undefined);
 
     try {
       localStorage.removeItem(
@@ -665,6 +674,7 @@ export function useCustomizationDraft({
     submission.current =
       current.submission;
     restoredSubmissionId.current = current.submission?.clientRequestId;
+    setRestoredSubmissionIdState(current.submission?.clientRequestId);
 
     setChoices([]);
   }
@@ -689,6 +699,7 @@ export function useCustomizationDraft({
     clear,
     submissionId,
     previousSubmissionId: () => restoredSubmissionId.current,
+    restoredSubmissionId: restoredSubmissionIdState,
     choices,
     resume,
   };

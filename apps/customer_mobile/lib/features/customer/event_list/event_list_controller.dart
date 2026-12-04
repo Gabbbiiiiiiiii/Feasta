@@ -408,6 +408,64 @@ class EventListController extends ChangeNotifier {
         );
       }, EventListResult.saved);
 
+  Future<EventListResult> rescheduleDate(String eventDate) => _run((
+    uid,
+    guest,
+    guard,
+  ) {
+    if (uid == null) throw StateError('An authorized customer is required.');
+    if (cloudActive) {
+      return _cloud!.run(
+        'reschedule',
+        eventDate: eventDate,
+        authorizeOperation: guard,
+      );
+    }
+    return store.rescheduleDate(uid, eventDate, authorize: guard);
+  }, EventListResult.saved);
+
+  Future<EventListResult> updateDropOffQuantity(
+    EventListIdentity identity,
+    int orderQuantity,
+  ) => _run((uid, guest, guard) {
+    if (uid == null) throw StateError('An authorized customer is required.');
+    final currentList = list;
+    if (currentList == null) throw const EventListStaleException();
+    final match = currentList.entries
+        .where((e) => e.identity.key == identity.key)
+        .firstOrNull;
+    if (match == null) throw const EventListStaleException();
+    final updatedConfig = match.configuration?.copyWithDropOffQuantity(
+      orderQuantity,
+    );
+    if (updatedConfig == null) {
+      throw const FormatException('Invalid Drop-Off order quantity.');
+    }
+    final updatedEntry = CustomerEventListEntry(
+      providerId: match.providerId,
+      packageId: match.packageId,
+      packageName: match.packageName,
+      providerName: match.providerName,
+      estimatedPrice: match.estimatedPrice,
+      imageUrl: match.imageUrl,
+      configuration: updatedConfig,
+    );
+    if (cloudActive) {
+      return _cloud!.run(
+        'save',
+        entry: updatedEntry,
+        editingIdentity: identity,
+        authorizeOperation: guard,
+      );
+    }
+    return store.updateDropOffQuantity(
+      uid,
+      identity,
+      orderQuantity,
+      authorize: guard,
+    );
+  }, EventListResult.saved);
+
   /// Transfers device-local guest selections only to the current
   /// authorized customer session. Never use guest authorization here.
   Future<EventListResult> transferGuestToCustomer() {

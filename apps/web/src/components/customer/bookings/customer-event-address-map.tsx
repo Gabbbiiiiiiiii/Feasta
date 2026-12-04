@@ -13,7 +13,7 @@ export function CustomerEventAddressMap({coordinates, onConfirm, onCancel}: {
   return (
     <section aria-label="Choose event address on map" className="grid gap-3">
       <p className="text-sm text-muted-foreground">
-        Choose a point, then confirm the address. You can also close the map and enter your complete event address manually.
+        Choose a point, then confirm. We use that pin to check coverage. You can refine street details after confirming.
       </p>
       <ProviderBusinessLocationMap
         initialCoordinates={coordinates}
@@ -22,7 +22,7 @@ export function CustomerEventAddressMap({coordinates, onConfirm, onCancel}: {
         markerTitle="Event location"
         pinHint="Click the map to place the pin at your event venue. Click another point to adjust it."
         locateLabel="Use my location"
-        unavailableMessage="Enter your complete event address manually instead."
+        unavailableMessage="Enter street details manually instead."
         onConfirm={onConfirm}
         onCancel={onCancel}
       />

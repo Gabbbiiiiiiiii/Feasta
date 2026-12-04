@@ -73,6 +73,14 @@ class BookingSelection {
         ].contains(d.serviceTier)) {
       throw const FormatException('Invalid service tier.');
     }
+    if (d.orderQuantity < 1 || d.orderQuantity > 100) {
+      throw const FormatException('Invalid order quantity.');
+    }
+    if (d.orderQuantity > 1 && d.serviceTier != 'drop_off') {
+      throw const FormatException(
+        'Multiple order quantities are only available for Drop-Off Catering.',
+      );
+    }
     if (d.packageThemeId != null &&
         (!RegExp(r'^[A-Za-z0-9_-]{2,80}$').hasMatch(d.packageThemeId!) ||
             !const ['buffet_setup', 'full_service'].contains(d.serviceTier))) {
@@ -94,6 +102,8 @@ class BookingSelection {
       if (v2) 'sharedContractVersion': 2,
       if (v2) 'expectedPackageRevision': d.expectedPackageRevision,
       if (d.serviceTier != null) 'serviceTier': d.serviceTier,
+      if (d.serviceTier == 'drop_off' && d.orderQuantity > 1)
+        'orderQuantity': d.orderQuantity,
       if (d.packageThemeId != null) 'packageThemeId': d.packageThemeId,
       'eventType': type,
       // A calendar day in Manila, independent of the device timezone.

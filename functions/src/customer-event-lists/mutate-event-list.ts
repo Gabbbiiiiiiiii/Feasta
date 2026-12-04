@@ -16,7 +16,7 @@ export type MutationResult = {
 };
 const actionFields: Record<string, string[]> = {
   import: ["local"], add: ["entry"], update: ["entry"], remove: ["identity"], clear: [],
-  schedule: ["schedule"], cleanup: ["submission", "snapshots"],
+  schedule: ["schedule"], reschedule: ["eventDate"], cleanup: ["submission", "snapshots"],
 };
 function argument(message = "Invalid Event List mutation."): never {
   throw new HttpsError("invalid-argument", message);
@@ -132,6 +132,29 @@ export async function mutateAuthorizedEventList(
         document.entries = []; document.schedule = null;
       } else if (input.action === "schedule") {
         document.schedule = input.schedule as Json;
+      } else if (input.action === "reschedule") {
+        if (typeof input.eventDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(input.eventDate) ||
+            !Number.isFinite(Date.parse(input.eventDate)) ||
+            new Date(input.eventDate).toISOString().slice(0, 10) !== input.eventDate) {
+          argument("Invalid event date.");
+        }
+        const nextDate = input.eventDate;
+        if (document.schedule && typeof document.schedule === "object" && !Array.isArray(document.schedule)) {
+          document.schedule = {...document.schedule, eventDate: nextDate};
+        }
+        document.entries = document.entries.map(entry => {
+          if (!entry.configuration || typeof entry.configuration !== "object") return entry;
+          const config = entry.configuration;
+          const event = config.event;
+          if (!event || typeof event !== "object" || Array.isArray(event)) return entry;
+          return {
+            ...entry,
+            configuration: {
+              ...config,
+              event: {...event, eventDate: nextDate},
+            },
+          };
+        });
       } else if (input.action === "cleanup") {
         const snapshots = checked({...base(uid), entries: input.snapshots}, uid).entries;
         const bookingId = await proveSubmittedSnapshots(
@@ -164,7 +187,9 @@ export async function mutateAuthorizedEventList(
         cleanupReceipt = {reference: cleanupReference,
           data: {version: 1, ownerUid: uid, identities: [...consumedIdentities]}};
       }
-      if (!document.entries.length && input.action !== "schedule") document.schedule = null;
+      if (!document.entries.length && input.action !== "schedule" && input.action !== "reschedule") {
+        document.schedule = null;
+      }
       document = checked(document, uid);
       await applyPlanningCommand(uid, uid,
         {type: "replace", expectedRevision: cloud.revision, document}, adapter);

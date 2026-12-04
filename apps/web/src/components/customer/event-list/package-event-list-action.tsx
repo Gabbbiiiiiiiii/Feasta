@@ -6,12 +6,14 @@ import type {CustomerPackageEventListItem} from "@/lib/customer/event-list/custo
 
 export function PackageEventListAction({
   packageRecord,
+  providerServiceAreas,
   layout = "stacked",
 }: {
   packageRecord: Pick<
     PublicPackage,
     "id" | "providerId" | "providerName" | "name" | "price" | "imageUrl"
   >;
+  providerServiceAreas?: readonly string[];
   layout?: "stacked" | "banner";
 }) {
   const item: CustomerPackageEventListItem = {
@@ -39,6 +41,7 @@ export function PackageEventListAction({
       )}
       <AddToEventListButton
         item={item}
+        providerServiceAreas={providerServiceAreas}
         className={layout === "banner" ? "mt-4" : undefined}
       />
     </div>

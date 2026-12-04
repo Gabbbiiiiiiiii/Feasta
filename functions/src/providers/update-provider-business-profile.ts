@@ -269,6 +269,11 @@ function firestoreUpdates(
   ] as const) {
     if (field in input) updates[field] = input[field];
   }
+  if ("serviceAreas" in input) {
+    updates.serviceAreas = input.serviceAreas;
+    updates.serviceAreaKeys = input.serviceAreaKeys;
+    updates.serviceAreaScope = input.serviceAreaScope;
+  }
   if ("logo" in input) {
     updates.logoUrl = input.logo?.url ?? null;
     updates.logoPublicId = input.logo?.publicId ?? null;
@@ -287,7 +292,11 @@ function documentId(value: unknown): string | null {
 }
 
 function sameValue(left: unknown, right: unknown): boolean {
-  return left === right || (left == null && right === null);
+  if (left === right || (left == null && right == null)) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((item, index) => item === right[index]);
+  }
+  return false;
 }
 
 function stringValue(value: unknown): string {

@@ -196,19 +196,31 @@ class CustomerEventListPricingContext {
     : pricingModel = json['pricingModel'] as String?,
       displayedServicePrice = _configurationMoney(
         json['displayedServicePrice'],
-      ) {
-    _keys(json, {'currency', 'pricingModel', 'displayedServicePrice'});
+      ),
+      maxDropOffOrderQuantity = json['maxDropOffOrderQuantity'] as int? {
+    _keys(json, {
+      'currency',
+      'pricingModel',
+      'displayedServicePrice',
+      'maxDropOffOrderQuantity',
+    });
     if (json['currency'] != 'PHP' ||
-        ![null, 'per_pax', 'per_bundle'].contains(pricingModel)) {
+        ![null, 'per_pax', 'per_bundle'].contains(pricingModel) ||
+        (maxDropOffOrderQuantity != null &&
+            (maxDropOffOrderQuantity! < 1 ||
+                maxDropOffOrderQuantity! > 100))) {
       _invalid();
     }
   }
   final String? pricingModel;
   final double? displayedServicePrice;
+  final int? maxDropOffOrderQuantity;
   Map<String, dynamic> toJson() => {
     'currency': 'PHP',
     'pricingModel': pricingModel,
     'displayedServicePrice': displayedServicePrice,
+    if (maxDropOffOrderQuantity != null)
+      'maxDropOffOrderQuantity': maxDropOffOrderQuantity,
   };
 }
 
@@ -223,6 +235,7 @@ class CustomerEventListConfiguration {
       sharedContractVersion = json['sharedContractVersion'] as int?,
       expectedPackageRevision = json['expectedPackageRevision'] as int?,
       serviceTier = json['serviceTier'] as String?,
+      orderQuantity = json['orderQuantity'] as int?,
       packageThemeId = json['packageThemeId'] == null
           ? null
           : _selectionId(json['packageThemeId'], minimum: 2, maximum: 80),
@@ -253,6 +266,7 @@ class CustomerEventListConfiguration {
       'sharedContractVersion',
       'expectedPackageRevision',
       'serviceTier',
+      'orderQuantity',
       'packageThemeId',
       'themeChoice',
       'customTheme',
@@ -280,6 +294,15 @@ class CustomerEventListConfiguration {
           'buffet_setup',
           'full_service',
         ].contains(serviceTier) ||
+        (orderQuantity != null &&
+            (orderQuantity! < 1 || orderQuantity! > 100)) ||
+        (orderQuantity != null &&
+            orderQuantity! > 1 &&
+            (serviceTier != 'drop_off' ||
+                pricingContext?.pricingModel == 'per_pax' ||
+                (pricingContext?.maxDropOffOrderQuantity != null &&
+                    orderQuantity! >
+                        pricingContext!.maxDropOffOrderQuantity!))) ||
         ![null, 'custom', 'none', 'package'].contains(themeChoice)) {
       _invalid();
     }
@@ -343,7 +366,7 @@ class CustomerEventListConfiguration {
   /// Provider-specific instructions; null means use the nested event instructions.
   final String? specialRequest;
   final CustomerEventListEvent event;
-  final int? sharedContractVersion, expectedPackageRevision;
+  final int? sharedContractVersion, expectedPackageRevision, orderQuantity;
   final String? serviceTier, packageThemeId, themeChoice;
   final String customTheme;
   final List<String> selectedFoods, selectedDecorations, selectedFurniture;
@@ -353,12 +376,73 @@ class CustomerEventListConfiguration {
   final String customerArrangedAddOnsNote;
   final double? estimatedTotal;
   final CustomerEventListPricingContext? pricingContext;
+
+  int get dropOffOrderLimit {
+    if (serviceTier != 'drop_off') return 1;
+    final pricing = pricingContext;
+    if (pricing == null || pricing.pricingModel == 'per_pax') return 1;
+    if (pricing.pricingModel == null) {
+      return pricing.maxDropOffOrderQuantity ?? 100;
+    }
+    return pricing.maxDropOffOrderQuantity ?? 1;
+  }
+
+  bool get canAdjustDropOffQuantity => dropOffOrderLimit > 1;
+
+  int get effectiveOrderQuantity {
+    final limit = dropOffOrderLimit;
+    if (serviceTier != 'drop_off' || limit <= 1 || orderQuantity == null) {
+      return 1;
+    }
+    return orderQuantity!.clamp(1, limit);
+  }
+
+  CustomerEventListConfiguration? copyWithDropOffQuantity(int nextQuantity) {
+    final limit = dropOffOrderLimit;
+    if (serviceTier != 'drop_off' ||
+        limit <= 1 ||
+        nextQuantity < 1 ||
+        nextQuantity > limit) {
+      return null;
+    }
+    final allAddOnsKnown = selectedAddOns.every((a) => a.price != null);
+    final addOnSubtotal = allAddOnsKnown
+        ? selectedAddOns.fold<double>(0, (sum, a) => sum + (a.price ?? 0))
+        : 0.0;
+    double? unitPrice = pricingContext?.displayedServicePrice;
+    if (unitPrice == null &&
+        estimatedTotal != null &&
+        allAddOnsKnown &&
+        effectiveOrderQuantity > 0) {
+      final inferred =
+          (estimatedTotal! - addOnSubtotal) / effectiveOrderQuantity;
+      if (inferred.isFinite && inferred >= 0) unitPrice = inferred;
+    }
+    final nextTotal = unitPrice != null && allAddOnsKnown
+        ? ((unitPrice * 100).round() * nextQuantity +
+                  (addOnSubtotal * 100).round()) /
+              100
+        : null;
+    return CustomerEventListConfiguration.fromJson({
+      ...toJson(),
+      'orderQuantity': nextQuantity,
+      'estimatedTotal': nextTotal,
+    });
+  }
+
+  CustomerEventListConfiguration copyWithEventDate(String eventDate) =>
+      CustomerEventListConfiguration.fromJson({
+        ...toJson(),
+        'event': {...event.toJson(), 'eventDate': eventDate},
+      });
+
   Map<String, dynamic> toJson() => {
     if (specialRequest != null) 'specialRequest': specialRequest,
     'event': event.toJson(),
     'sharedContractVersion': sharedContractVersion,
     'expectedPackageRevision': expectedPackageRevision,
     'serviceTier': serviceTier,
+    if (orderQuantity != null) 'orderQuantity': orderQuantity,
     'packageThemeId': packageThemeId,
     'themeChoice': themeChoice,
     'customTheme': customTheme,

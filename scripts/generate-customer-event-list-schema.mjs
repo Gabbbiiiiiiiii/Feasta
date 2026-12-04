@@ -17,13 +17,13 @@ const eventFields = {
   eventTime: {...text(5, 5), format: 'time'}, eventEndTime: {...text(5, 5), format: 'time'},
   guestCount: integer(1, 10000), eventLocation: text(180), eventAddress: text(500), specialRequest: text(1000),
 };
-const pricing = nullable(object({currency: enumeration('PHP'), pricingModel: nullable(enumeration('per_pax', 'per_bundle')), displayedServicePrice: money}));
+const pricing = nullable(object({currency: enumeration('PHP'), pricingModel: nullable(enumeration('per_pax', 'per_bundle')), displayedServicePrice: money, maxDropOffOrderQuantity: nullable(integer(1, 100))}, ['currency', 'pricingModel', 'displayedServicePrice']));
 const food = object({groupId: {...id, max: 64}, optionIds: {...array({...id, max: 64}, 50, true), min: 1}});
 const service = object({id, providerId: id, providerName: text(200, 1), name: text(200, 1), category: nullable(text(120)), price: money, source: enumeration('catering_provider', 'feasta_addon_provider')}, ['id','providerId','providerName','name','category','price']);
 const addon = object({serviceId: id, expectedRevision: integer(1), addonId: id, providerId: id, source: enumeration('catering_provider','feasta_addon_provider'), name: text(200, 1), providerBusinessName: text(200, 1), providerType: text(120), category: text(120), price: money}, ['addonId','providerId','source','name','providerBusinessName','providerType','category','price']);
 const configFields = {
   event: object(eventFields), sharedContractVersion: nullable(enumeration(2)), expectedPackageRevision: nullable(integer(1)),
-  serviceTier: nullable(enumeration('drop_off','buffet_setup','full_service')), packageThemeId: nullable(id),
+  serviceTier: nullable(enumeration('drop_off','buffet_setup','full_service')), orderQuantity: nullable(integer(1, 100)), packageThemeId: nullable(id),
   themeInspiration: object({notes: text(1000), referenceSetupId: nullable(id)}),
   themeChoice: nullable(enumeration('custom','none','package')), customTheme: text(10000),
   foodChoiceSelections: array(food, 10), selectedFoods: names, selectedDecorations: names, selectedFurniture: names,

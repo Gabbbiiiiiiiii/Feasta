@@ -30,6 +30,8 @@ vi.mock("@/lib/customer/bookings/customer-provider-availability-client", () => (
 
 vi.mock("@/lib/customer/bookings/customer-booking-submission-client", () => ({
   submitCustomerBookingRequest: mocks.submitBooking,
+  hasPreviousBookingRequest: () => false,
+  bookingSubmissionRequiresPreviousRequestRecovery: () => false,
   bookingSubmissionRequiresRefundPolicyRefresh: (error: unknown) =>
     Boolean((error as {refreshRefundPolicies?: boolean})?.refreshRefundPolicies),
 }));
@@ -131,7 +133,7 @@ describe("Customer booking refund policy disclosure and agreement", () => {
     fireEvent.change(screen.getByLabelText("Event Start Time"), {target: {value: "18:00"}});
     fireEvent.change(screen.getByLabelText("Event End Time"), {target: {value: "22:00"}});
     fireEvent.change(screen.getByLabelText(/^Number of guests/iu), {target: {value: "100"}});
-    fireEvent.change(screen.getByLabelText(/^Complete event address/iu), {target: {value: "Guest venue"}});
+    fireEvent.change(screen.getByLabelText(/^Street details/iu), {target: {value: "Guest venue"}});
     fireEvent.click(screen.getByRole("button", {name: "Continue"}));
     const card = screen.queryByText("Event photography")?.closest("label");
     if (card) fireEvent.click(within(card).getByRole("checkbox"));
@@ -142,7 +144,7 @@ describe("Customer booking refund policy disclosure and agreement", () => {
     expect(mocks.submitBooking).not.toHaveBeenCalled();
     guest.unmount();
     render(<EventCustomizationExperience draftOwner="signed-in-customer" detail={detailFixture()} eventServices={[]} />);
-    await waitFor(() => expect(screen.getByLabelText(/^Complete event address/iu)).toHaveValue("Guest venue"));
+    await waitFor(() => expect(screen.getByLabelText(/^Street details/iu)).toHaveValue("Guest venue"));
     expect(screen.getByText(/Draft restored/)).toBeVisible();
     await waitFor(() => expect(mocks.checkAvailability).toHaveBeenCalled());
     expect(mocks.submitBooking).not.toHaveBeenCalled();
@@ -310,7 +312,7 @@ async function reachReview({selectAddon = false}: {selectAddon?: boolean} = {}) 
   fireEvent.change(screen.getByLabelText("Event End Time"), {target: {value: "22:00"}});
   fireEvent.change(screen.getByLabelText(/^Number of guests/iu), {target: {value: "100"}});
   await screen.findByText("Maria's Catering is available");
-  fireEvent.change(screen.getByLabelText(/^Complete event address/iu), {
+  fireEvent.change(screen.getByLabelText(/^Street details/iu), {
     target: {value: "Grand Ballroom, Ormoc City"},
   });
   fireEvent.click(screen.getByRole("button", {name: "Continue"}));

@@ -174,6 +174,12 @@ const customerEventListCloudSchemaJson = r'''{
                 ],
                 "nullable": true
               },
+              "orderQuantity": {
+                "type": "integer",
+                "min": 1,
+                "max": 100,
+                "nullable": true
+              },
               "packageThemeId": {
                 "type": "string",
                 "max": 160,
@@ -453,6 +459,12 @@ const customerEventListCloudSchemaJson = r'''{
                     "type": "number",
                     "min": 0,
                     "max": 1000000000000,
+                    "nullable": true
+                  },
+                  "maxDropOffOrderQuantity": {
+                    "type": "integer",
+                    "min": 1,
+                    "max": 100,
                     "nullable": true
                   }
                 },

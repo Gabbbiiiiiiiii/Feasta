@@ -214,6 +214,7 @@ class BookingAttemptCoordinator {
               selection['customerArrangedAddOnsNote'] as String,
           specialRequest: selection['specialRequest'] as String,
           serviceTier: selection['serviceTier'] as String?,
+          orderQuantity: (selection['orderQuantity'] as int?) ?? 1,
           packageThemeId: selection['packageThemeId'] as String?,
         ),
       ),

@@ -1,10 +1,11 @@
 "use client";
 
 import {usePathname} from "next/navigation";
-import {useState, useSyncExternalStore, type ReactNode} from "react";
+import {Suspense, useState, useSyncExternalStore, type ReactNode} from "react";
 
 import {CustomerPhoneVerificationModal} from "@/components/customer/auth/customer-phone-verification-modal";
 import {CustomerMarketplaceHeader} from "@/components/customer/layout/customer-marketplace-header";
+import {CustomerNavigationProgress} from "@/components/customer/layout/customer-navigation-progress";
 import type {ServiceCategoryOption} from "@/lib/service-categories/service-category-types";
 import type {ActiveOccasionOption} from "@/lib/customer/planning/active-occasion-options-service";
 import {MobileNavigation} from "@/components/layout/mobile-navigation";
@@ -71,6 +72,10 @@ export function CustomerMarketplaceShell({
       data-customer-marketplace-shell
       className="min-h-dvh overflow-x-clip bg-background text-foreground"
     >
+      <Suspense fallback={null}>
+        <CustomerNavigationProgress />
+      </Suspense>
+
       <a
         href="#main-content"
         className="

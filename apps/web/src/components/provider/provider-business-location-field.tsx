@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   LoaderCircle,
   MapPin,
-  Plus,
   Search,
   X,
 } from "lucide-react";
@@ -17,6 +16,7 @@ import {
 } from "react";
 
 import {ProviderBusinessLocationMap} from "@/components/provider/provider-business-location-map";
+import {ProviderServiceAreaSelector} from "@/components/provider/provider-service-area-selector";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {
@@ -44,30 +44,25 @@ export function ProviderBusinessLocationField({
   province,
   coordinates,
   serviceAreas,
-  maxServiceDistanceKm,
   loading,
   fieldErrors,
   onLocationChange,
   onLocationClear,
   onServiceAreasChange,
-  onMaximumDistanceChange,
 }: {
   address: string;
   city: string;
   province: string;
   coordinates: Coordinates | null;
   serviceAreas: readonly string[];
-  maxServiceDistanceKm: number | null;
   loading: boolean;
   fieldErrors: Record<string, string>;
   onLocationChange: (location: BusinessLocation) => void;
   onLocationClear: () => void;
   onServiceAreasChange: (areas: string[]) => void;
-  onMaximumDistanceChange: (distance: number | null) => void;
 }) {
   const addressId = useId();
   const suggestionsId = `${addressId}-suggestions`;
-  const areaId = useId();
   const requestId = useRef(0);
   const skipNextSearch = useRef(false);
 
@@ -80,7 +75,6 @@ export function ProviderBusinessLocationField({
   const [locationError, setLocationError] =
     useState<string | null>(null);
   const [showMapPicker, setShowMapPicker] = useState(false);
-  const [areaInput, setAreaInput] = useState("");
 
   const locationConfirmed =
     Boolean(address.trim()) &&
@@ -231,41 +225,6 @@ export function ProviderBusinessLocationField({
     if (event.key === "Escape") {
       setSuggestions([]);
       setActiveIndex(-1);
-    }
-  }
-
-  function addArea() {
-    const area = areaInput
-      .trim()
-      .replace(/\s+/gu, " ");
-
-    if (!area) return;
-
-    const exists = serviceAreas.some(
-      (current) =>
-        current.toLocaleLowerCase() ===
-        area.toLocaleLowerCase(),
-    );
-
-    if (!exists) {
-      onServiceAreasChange([...serviceAreas, area]);
-    }
-
-    setAreaInput("");
-  }
-
-  function removeArea(area: string) {
-    onServiceAreasChange(
-      serviceAreas.filter((current) => current !== area),
-    );
-  }
-
-  function handleAreaKeyDown(
-    event: KeyboardEvent<HTMLInputElement>,
-  ) {
-    if (event.key === "Enter" || event.key === ",") {
-      event.preventDefault();
-      addArea();
     }
   }
 
@@ -483,229 +442,14 @@ export function ProviderBusinessLocationField({
         ) : null}
       </section>
 
-      <section className="grid gap-4 rounded-2xl border border-input bg-card p-4 sm:p-5">
-        <div>
-          <h3 className="text-base font-bold text-foreground">
-            Areas you serve
-            <span className="text-destructive"> *</span>
-          </h3>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            Add the cities, municipalities, or provinces where
-            customers can book your services. Choose a province
-            when you serve the whole province.
-          </p>
-        </div>
-
-        <div>
-          <label
-            htmlFor={areaId}
-            className="mb-2 block text-sm font-bold text-foreground"
-          >
-            Add a city, municipality, or province
-          </label>
-
-          <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-            <Input
-              id={areaId}
-              value={areaInput}
-              disabled={loading}
-              maxLength={100}
-              placeholder="Example: Ormoc City, Kananga, or Leyte"
-              onChange={(event) =>
-                setAreaInput(event.target.value)
-              }
-              onKeyDown={handleAreaKeyDown}
-            />
-
-            <Button
-              type="button"
-              variant="secondary"
-              size="compact"
-              disabled={loading || !areaInput.trim()}
-              onClick={addArea}
-              className="h-14"
-            >
-              <Plus aria-hidden="true" className="size-4" />
-              Add area
-            </Button>
-          </div>
-
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">
-            Press Enter, type a comma, or select Add area.
-          </p>
-        </div>
-
-        {serviceAreas.length > 0 ? (
-          <div
-            className="flex flex-wrap gap-2"
-            aria-label="Selected service areas"
-          >
-            {serviceAreas.map((area) => (
-              <span
-                key={area}
-                className="inline-flex min-h-10 max-w-full items-center gap-2 rounded-full border border-input bg-secondary px-3 py-1.5 text-sm font-semibold text-foreground"
-              >
-                <MapPin
-                  aria-hidden="true"
-                  className="size-4 shrink-0 text-primary"
-                />
-                <span className="break-words">{area}</span>
-                <button
-                  type="button"
-                  disabled={loading}
-                  aria-label={`Remove ${area}`}
-                  onClick={() => removeArea(area)}
-                  className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <X
-                    aria-hidden="true"
-                    className="size-3.5"
-                  />
-                </button>
-              </span>
-            ))}
-          </div>
-        ) : null}
-
-        {fieldErrors.serviceAreas ? (
-          <p className="text-sm text-destructive" role="alert">
-            {fieldErrors.serviceAreas}
-          </p>
-        ) : (
-          <p className="text-xs font-semibold text-muted-foreground">
-            {serviceAreas.length === 0
-              ? "No service areas added yet."
-              : `${serviceAreas.length} service ${
-                  serviceAreas.length === 1 ? "area" : "areas"
-                } selected.`}
-          </p>
-        )}
-      </section>
-
-      <section className="grid gap-4 rounded-2xl border border-input bg-card p-4 sm:p-5">
-        <div>
-          <h3 className="text-base font-bold text-foreground">
-            How far are you willing to travel?
-          </h3>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            This optional limit helps FEASTA determine whether an
-            event location is within your normal travel range.
-          </p>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label
-            className={[
-              "flex cursor-pointer gap-3 rounded-xl border p-4",
-              maxServiceDistanceKm == null
-                ? "border-primary bg-secondary"
-                : "border-input",
-            ].join(" ")}
-          >
-            <input
-              type="radio"
-              name="provider-travel-limit"
-              checked={maxServiceDistanceKm == null}
-              disabled={loading}
-              onChange={() =>
-                onMaximumDistanceChange(null)
-              }
-              className="mt-1 size-4 accent-primary"
-            />
-            <span>
-              <span className="block font-bold text-foreground">
-                No specific distance limit
-              </span>
-              <span className="mt-1 block text-sm leading-5 text-muted-foreground">
-                Your selected service areas will define where
-                you normally accept bookings.
-              </span>
-            </span>
-          </label>
-
-          <label
-            className={[
-              "flex cursor-pointer gap-3 rounded-xl border p-4",
-              maxServiceDistanceKm != null
-                ? "border-primary bg-secondary"
-                : "border-input",
-            ].join(" ")}
-          >
-            <input
-              type="radio"
-              name="provider-travel-limit"
-              checked={maxServiceDistanceKm != null}
-              disabled={loading}
-              onChange={() =>
-                onMaximumDistanceChange(
-                  maxServiceDistanceKm ?? 50,
-                )
-              }
-              className="mt-1 size-4 accent-primary"
-            />
-            <span>
-              <span className="block font-bold text-foreground">
-                Set a maximum travel distance
-              </span>
-              <span className="mt-1 block text-sm leading-5 text-muted-foreground">
-                Use this if your business has a normal travel
-                radius for events.
-              </span>
-            </span>
-          </label>
-        </div>
-
-        {maxServiceDistanceKm != null ? (
-          <div className="max-w-xs">
-            <label
-              htmlFor={`${areaId}-distance`}
-              className="mb-2 block text-sm font-bold text-foreground"
-            >
-              Maximum travel distance
-            </label>
-
-            <div className="relative">
-              <Input
-                id={`${areaId}-distance`}
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={1000}
-                value={maxServiceDistanceKm}
-                disabled={loading}
-                aria-invalid={Boolean(
-                  fieldErrors.maxServiceDistanceKm,
-                )}
-                onChange={(event) => {
-                  const raw = event.target.value;
-
-                  onMaximumDistanceChange(
-                    raw === "" ? 0 : Number(raw),
-                  );
-                }}
-                className="pr-14"
-              />
-              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">
-                km
-              </span>
-            </div>
-
-            {fieldErrors.maxServiceDistanceKm ? (
-              <p
-                className="mt-2 text-sm text-destructive"
-                role="alert"
-              >
-                {fieldErrors.maxServiceDistanceKm}
-              </p>
-            ) : (
-              <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                Example: 50 km means you normally travel up to
-                50 kilometers from your business location.
-              </p>
-            )}
-          </div>
-        ) : null}
-      </section>
+      <ProviderServiceAreaSelector
+        serviceAreas={serviceAreas}
+        businessCity={city}
+        businessProvince={province}
+        disabled={loading}
+        error={fieldErrors.serviceAreas}
+        onChange={onServiceAreasChange}
+      />
     </div>
   );
 }

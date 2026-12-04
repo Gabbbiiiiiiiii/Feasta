@@ -203,6 +203,19 @@ class CloudCustomerEventList {
             (c['foodChoiceSelections'] as List).isNotEmpty) {
           _bad();
         }
+        final orderQuantity = c['orderQuantity'];
+        if (orderQuantity is num && orderQuantity > 1) {
+          if (e['kind'] != 'catering_package' ||
+              c['serviceTier'] != 'drop_off') {
+            _bad();
+          }
+          final pricing = c['pricingContext'];
+          if (pricing is Map) {
+            if (pricing['pricingModel'] == 'per_pax') _bad();
+            final maxLimit = pricing['maxDropOffOrderQuantity'];
+            if (maxLimit is num && orderQuantity > maxLimit) _bad();
+          }
+        }
         _unique(c['foodChoiceSelections'], (r) => r['groupId'] as String);
         _unique(
           c['selectedEventServices'],

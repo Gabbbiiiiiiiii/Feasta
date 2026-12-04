@@ -1,6 +1,7 @@
 "use client";
 
 import type {CustomerPackageEventListItem} from "@/lib/customer/event-list/customer-event-list";
+import {effectiveDropOffOrderQuantity} from "@/lib/customer/event-list/event-list-interactive-helpers";
 import {cateringPackageServiceTierLabel} from "@/lib/catering/catering-service-tier";
 import {
   formatCustomerEventDate,
@@ -24,6 +25,7 @@ export function ConfigurationSummary({
   }
 
   const serviceCount = config.selectedEventServices.length;
+  const orderQuantity = effectiveDropOffOrderQuantity(config);
 
   return (
     <div className="mt-2 space-y-1 text-sm">
@@ -34,6 +36,11 @@ export function ConfigurationSummary({
         {config.serviceTier ? (
           <span className="inline-flex items-center rounded-full border border-feasta-border-soft bg-feasta-canvas px-2.5 py-0.5 text-xs font-medium text-feasta-text-secondary">
             {cateringPackageServiceTierLabel(config.serviceTier)}
+          </span>
+        ) : null}
+        {config.serviceTier === "drop_off" && orderQuantity > 1 ? (
+          <span className="inline-flex items-center rounded-full border border-primary/20 bg-primary-tint/60 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-primary-strong">
+            &times;{orderQuantity} packages
           </span>
         ) : null}
       </div>

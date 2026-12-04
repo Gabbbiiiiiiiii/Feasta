@@ -21,6 +21,7 @@ const REASON_CODES = new Set([
   "TIME_CONFLICT",
   "GUEST_CAPACITY_BELOW_MINIMUM",
   "GUEST_CAPACITY_EXCEEDED",
+  "OUT_OF_SERVICE_AREA",
 ]);
 
 type MarketplaceAvailabilityResponse = {results?: unknown};

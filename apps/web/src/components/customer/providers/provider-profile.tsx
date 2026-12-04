@@ -1,3 +1,7 @@
+import {
+  evaluateProviderServiceAreaCoverage,
+  formatProviderServiceAreasSummary,
+} from "@feasta/shared-types";
 import {phpFormatter} from "@/components/shared/price-display";
 import {ServicePortfolioGallery} from "@/components/shared/service-portfolio-gallery";
 import {FreelanceServiceSummary} from "@/components/shared/freelance-service-summary";
@@ -15,15 +19,20 @@ import {
   ArrowRight,
   CalendarClock,
   CalendarDays,
+  CheckCircle2,
   MapPin,
   Sparkles,
   Store,
+  TriangleAlert,
   UsersRound,
 } from "lucide-react";
 import Link from "next/link";
 import type {ReactNode} from "react";
 
-import {PublicPackageCard} from "@/components/customer/packages/public-package-card";
+import {
+  ProviderPackageGrid,
+  type ProviderPackageGridItem,
+} from "@/components/customer/packages/provider-package-grid";
 import {CustomerProviderMenu} from "@/components/customer/providers/customer-provider-menu";
 import {ProviderSetupGallery} from "@/components/customer/providers/provider-setup-gallery";
 import {providerContentCapabilities} from "@/lib/provider/provider-content-capabilities";
@@ -53,12 +62,14 @@ export function ProviderProfile({
   initialTab,
   favoriteState,
   reviewPage = {reviews: [], nextCursor: null},
+  plannedVenue = null,
 }: {
   serviceCategoryOptions?: readonly ServiceCategoryOption[];
   detail: PublicProviderDetail;
   reviewPage?: PublicReviewPage | null;
   backHref?: string;
   initialTab?: ProviderStorefrontTabId;
+  plannedVenue?: {city: string; province?: string} | null;
   favoriteState?: {
     authenticated: boolean;
     favorited: boolean;
@@ -74,9 +85,28 @@ export function ProviderProfile({
   const backLabel = safeBackHref.startsWith(PUBLIC_PACKAGE_MARKETPLACE_PATH)
     ? "Back to packages"
     : "Back to providers";
+  const resolvedVenue =
+    plannedVenue ??
+    extractVenueFromHref(safeBackHref) ??
+    extractVenueFromHref(backHref);
+  const areaCoverage = resolvedVenue
+    ? evaluateProviderServiceAreaCoverage(
+        provider.serviceAreas,
+        resolvedVenue.city,
+        resolvedVenue.province,
+      )
+    : null;
+  const serviceAreaSummary = formatProviderServiceAreasSummary(
+    provider.serviceAreas,
+    4,
+  );
+  const isOutOfCoverage =
+    areaCoverage?.status === "out_of_coverage" ||
+    areaCoverage?.status === "unrecognized_event_area";
   const capacity = providerCapacity(provider);
   const hasPlanningInformation = Boolean(
     capacity ||
+      serviceAreaSummary ||
       provider.bookingLeadTimeDays !== null ||
       provider.operatingDays.length > 0,
   );
@@ -153,26 +183,20 @@ export function ProviderProfile({
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Badge tone="success">{provider.approvalLabel} provider</Badge>
-              <span className="max-w-full break-words rounded-full bg-secondary px-3 py-1 text-xs font-bold text-primary-strong">
-                {providerServiceTypeLabel(provider.serviceType)}
-              </span>
-              {provider.categories
-                .filter(
-                  (category) =>
-                    serviceCategoryName(
-                      category,
-                      serviceCategoryOptions,
-                    ).toLowerCase() !==
-                    providerServiceTypeLabel(provider.serviceType).toLowerCase(),
-                )
-                .map((category) => (
+              {provider.categories.length > 0 ? (
+                provider.categories.map((category) => (
                   <span
                     key={category}
                     className="inline-flex rounded-full border border-primary/10 bg-feasta-canvas px-3 py-1 text-xs font-semibold text-feasta-text-secondary"
                   >
                     {serviceCategoryName(category, serviceCategoryOptions)}
                   </span>
-                ))}
+                ))
+              ) : (
+                <span className="max-w-full break-words rounded-full bg-secondary px-3 py-1 text-xs font-bold text-primary-strong">
+                  {providerServiceTypeLabel(provider.serviceType)}
+                </span>
+              )}
             </div>
 
             <h1 className="mt-2 break-words text-2xl font-extrabold leading-[1.06] tracking-[-0.04em] text-foreground sm:text-3xl lg:text-[40px]">
@@ -192,6 +216,18 @@ export function ProviderProfile({
                     {provider.location}
                   </span>
                 </p>
+              ) : null}
+              {serviceAreaSummary ? (
+                <p className="inline-flex items-center gap-1.5 rounded-full border border-feasta-border-soft bg-feasta-canvas px-3 py-1 text-xs font-bold text-foreground">
+                  <MapPin aria-hidden="true" className="size-3.5 text-primary" />
+                  Serves: {serviceAreaSummary}
+                </p>
+              ) : null}
+              {areaCoverage?.status === "covered" ? (
+                <Badge tone="success" className="inline-flex items-center gap-1 text-xs">
+                  <CheckCircle2 aria-hidden="true" className="size-3.5" />
+                  Serves {areaCoverage.eventArea.city}
+                </Badge>
               ) : null}
             </div>
 
@@ -216,6 +252,36 @@ export function ProviderProfile({
             </div>
           ) : null}
         </div>
+        {isOutOfCoverage && resolvedVenue ? (
+          <div
+            role="alert"
+            className="mt-4 flex flex-col gap-3 rounded-2xl border border-warning/40 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex items-start gap-3">
+              <TriangleAlert
+                aria-hidden="true"
+                className="mt-0.5 size-5 shrink-0 text-warning"
+              />
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold text-foreground">
+                  Does not serve {areaCoverage?.status === "out_of_coverage" ? areaCoverage.eventArea.label : resolvedVenue.city}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-feasta-text-secondary">
+                  {serviceAreaSummary
+                    ? `${provider.businessName} only serves ${serviceAreaSummary}. Booking requests outside these areas cannot be submitted.`
+                    : `Booking requests for ${resolvedVenue.city} cannot be submitted to this provider.`}
+                </p>
+              </div>
+            </div>
+            <Link
+              href={safeBackHref}
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            >
+              Browse providers serving {areaCoverage?.status === "out_of_coverage" ? areaCoverage.eventArea.city : resolvedVenue.city}
+              <ArrowRight aria-hidden="true" className="size-3.5" />
+            </Link>
+          </div>
+        ) : null}
       </div>
     </header>
   );
@@ -432,6 +498,32 @@ export function ProviderProfile({
 
           {hasPlanningInformation ? (
             <dl className="grid min-w-0">
+              {serviceAreaSummary ? (
+                <div className="flex min-w-0 items-start gap-3 border-b border-feasta-divider p-5">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-feasta-canvas text-primary-strong">
+                    <MapPin aria-hidden="true" className="size-[18px]" />
+                  </span>
+
+                  <div className="min-w-0">
+                    <dt className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-feasta-text-tertiary">
+                      Service coverage
+                    </dt>
+
+                    <dd className="mt-1 break-words text-sm font-extrabold leading-5 text-foreground">
+                      {serviceAreaSummary}
+                    </dd>
+
+                    <p className="mt-1 text-xs leading-5 text-feasta-text-secondary">
+                      {areaCoverage?.status === "covered"
+                        ? `Covers your event area (${areaCoverage.eventArea.label}).`
+                        : isOutOfCoverage && resolvedVenue
+                          ? `Does not cover ${areaCoverage?.status === "out_of_coverage" ? areaCoverage.eventArea.label : resolvedVenue.city}.`
+                          : "Areas in Leyte where this provider accepts bookings."}
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
               {capacity ? (
                 <div className="flex min-w-0 items-start gap-3 border-b border-feasta-divider p-5">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-feasta-canvas text-primary-strong">
@@ -857,69 +949,61 @@ function PackageSection({
         </div>
 
         {packageCount > 0 ? (
-          <div className="mt-5 grid min-w-0 auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-4">
-            {packages.map((packageRecord) => (
-              <PublicPackageCard
-                key={packageRecord.id}
-                packageRecord={packageRecord}
-                marketplaceHref={marketplaceHref}
-                headingLevel="h3"
-                showProvider={false}
-                layout="provider-profile"
-              />
-            ))}
-            {mediaPackages.map((service) => {
-              const cover = service.portfolio?.photos.find(
-                ({id}) => id === service.portfolio?.coverAssetId,
-              );
-              const fullPayment =
-                service.pricingType === "fixed" &&
-                service.price !== undefined &&
-                service.price > 0 &&
-                service.revision !== undefined;
-              const priceSuffix =
-                service.pricingType === "per_hour"
-                  ? "per hour"
-                  : service.pricingType === "per_guest"
-                    ? "per guest"
-                    : service.pricingType === "per_unit"
-                      ? "per unit"
-                      : undefined;
-              return (
-                <PublicPackageCard
-                  key={`media-${service.id}`}
-                  marketplaceHref={marketplaceHref}
-                  headingLevel="h3"
-                  showProvider={false}
-                  layout="provider-profile"
-                  detailHref={mediaPackageHref(provider.id, service.id)}
-                  priceSuffix={priceSuffix}
-                  unknownPriceLabel={
-                    service.pricingType === "custom_quote"
-                      ? "Request a quote"
-                      : undefined
-                  }
-                  packageRecord={{
-                    id: service.id,
-                    providerId: provider.id,
-                    providerName: provider.businessName,
-                    name: service.name,
-                    description: service.description,
-                    imageUrl: cover?.thumbnailUrl ?? null,
-                    eventType: provider.eventTypes[0] ?? null,
-                    occasionMatchIds: provider.eventTypes,
-                    minimumGuests: provider.minimumGuests,
-                    maximumGuests: provider.maximumGuests,
-                    price:
+          <div className="mt-5">
+            <ProviderPackageGrid
+              marketplaceHref={marketplaceHref}
+              items={[
+                ...packages.map((packageRecord): ProviderPackageGridItem => ({
+                  key: packageRecord.id,
+                  packageRecord,
+                })),
+                ...mediaPackages.map((service): ProviderPackageGridItem => {
+                  const cover = service.portfolio?.photos.find(
+                    ({id}) => id === service.portfolio?.coverAssetId,
+                  );
+                  const fullPayment =
+                    service.pricingType === "fixed" &&
+                    service.price !== undefined &&
+                    service.price > 0 &&
+                    service.revision !== undefined;
+                  const priceSuffix =
+                    service.pricingType === "per_hour"
+                      ? "per hour"
+                      : service.pricingType === "per_guest"
+                        ? "per guest"
+                        : service.pricingType === "per_unit"
+                          ? "per unit"
+                          : undefined;
+                  return {
+                    key: `media-${service.id}`,
+                    detailHref: mediaPackageHref(provider.id, service.id),
+                    priceSuffix,
+                    unknownPriceLabel:
                       service.pricingType === "custom_quote"
-                        ? null
-                        : (service.price ?? null),
-                    paymentPolicy: fullPayment ? "full_payment" : null,
-                    inclusions: [],
-                  }}
-                />
-              );
-            })}
+                        ? "Request a quote"
+                        : undefined,
+                    packageRecord: {
+                      id: service.id,
+                      providerId: provider.id,
+                      providerName: provider.businessName,
+                      name: service.name,
+                      description: service.description,
+                      imageUrl: cover?.thumbnailUrl ?? null,
+                      eventType: provider.eventTypes[0] ?? null,
+                      occasionMatchIds: provider.eventTypes,
+                      minimumGuests: provider.minimumGuests,
+                      maximumGuests: provider.maximumGuests,
+                      price:
+                        service.pricingType === "custom_quote"
+                          ? null
+                          : (service.price ?? null),
+                      paymentPolicy: fullPayment ? "full_payment" : null,
+                      inclusions: [],
+                    },
+                  };
+                }),
+              ]}
+            />
           </div>
         ) : (
           <div className="mt-5 grid place-items-center rounded-[20px] border border-dashed border-feasta-border-strong bg-feasta-canvas px-5 py-8 text-center">
@@ -972,4 +1056,16 @@ function providerCapacity(
   if (maximum) return `Up to ${maximum.toLocaleString("en-PH")} guests`;
   if (minimum) return `From ${minimum.toLocaleString("en-PH")} guests`;
   return null;
+}
+
+function extractVenueFromHref(
+  href: string,
+): {city: string; province?: string} | null {
+  const queryIndex = href.indexOf("?");
+  if (queryIndex === -1) return null;
+  const params = new URLSearchParams(href.slice(queryIndex + 1));
+  const city = params.get("eventVenueCity")?.trim() ?? "";
+  if (!city) return null;
+  const province = params.get("eventVenueProvince")?.trim() || undefined;
+  return {city, province};
 }

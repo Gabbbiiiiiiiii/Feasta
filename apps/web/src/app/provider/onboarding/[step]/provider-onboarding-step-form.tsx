@@ -1,9 +1,12 @@
 "use client";
 
 import {
+  LEYTE_PROVINCE_SERVICE_AREA,
   PROVIDER_EVENT_TYPES,
   PROVIDER_OPERATING_DAYS,
+  canonicalizeProviderServiceAreas,
   isServiceCategoryCode,
+  normalizeEventServiceArea,
   normalizePhilippineMobile,
   normalizePhilippinePhone,
   normalizeProviderEmail,
@@ -1198,7 +1201,6 @@ function StepFields({
         province={values.province}
         coordinates={values.locationCoordinates}
         serviceAreas={values.serviceAreas}
-        maxServiceDistanceKm={values.maxServiceDistanceKm}
         loading={loading}
         fieldErrors={fieldErrors}
         onLocationChange={(location) => {
@@ -1209,6 +1211,17 @@ function StepFields({
             latitude: location.latitude,
             longitude: location.longitude,
           });
+          const homeArea = normalizeEventServiceArea(
+            location.city,
+            location.province,
+          );
+          if (
+            homeArea &&
+            !values.serviceAreas.includes(LEYTE_PROVINCE_SERVICE_AREA.label) &&
+            !values.serviceAreas.includes(homeArea.label)
+          ) {
+            update("serviceAreas", [...values.serviceAreas, homeArea.label]);
+          }
         }}
         onLocationClear={() => {
           update("address", "");
@@ -1218,9 +1231,6 @@ function StepFields({
         }}
         onServiceAreasChange={(areas) =>
           update("serviceAreas", areas)
-        }
-        onMaximumDistanceChange={(distance) =>
-          update("maxServiceDistanceKm", distance)
         }
       />
     );
@@ -1966,13 +1976,17 @@ function prepareStepValues(
     normalized.address = values.address.trim();
     normalized.city = values.city.trim();
     normalized.province = values.province.trim();
-    normalized.serviceAreas = [
-      ...new Set(
-        values.serviceAreas
-          .map((area) => area.trim())
-          .filter(Boolean),
-      ),
-    ];
+    normalized.maxServiceDistanceKm = null;
+    const canonicalAreas = canonicalizeProviderServiceAreas(values.serviceAreas);
+    normalized.serviceAreas = canonicalAreas.valid
+      ? canonicalAreas.serviceAreas
+      : [
+          ...new Set(
+            values.serviceAreas
+              .map((area) => area.trim())
+              .filter(Boolean),
+          ),
+        ];
 
     if (
       normalized.address.length < 3 ||
@@ -2011,19 +2025,11 @@ function prepareStepValues(
         "Choose your business location from the address suggestions or set it on the map.";
     }
 
-    if (normalized.serviceAreas.length === 0) {
+    if (!canonicalAreas.valid) {
       errors.serviceAreas =
-        "Add at least one city, municipality, or province you serve.";
-    }
-
-    if (
-      values.maxServiceDistanceKm != null &&
-      (!Number.isFinite(values.maxServiceDistanceKm) ||
-        values.maxServiceDistanceKm < 1 ||
-        values.maxServiceDistanceKm > 1000)
-    ) {
-      errors.maxServiceDistanceKm =
-        "Enter a travel distance from 1 to 1,000 km.";
+        canonicalAreas.unsupported.length > 0
+          ? "Remove unrecognized areas and select official cities or municipalities in Leyte, or choose All of Leyte."
+          : "Select at least one city or municipality in Leyte, or choose All of Leyte.";
     }
   }
   if (step === 5) {

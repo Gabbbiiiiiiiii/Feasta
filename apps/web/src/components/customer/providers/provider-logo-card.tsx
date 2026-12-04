@@ -1,3 +1,4 @@
+import {formatProviderServiceAreasSummary} from "@feasta/shared-types";
 import {ProviderRating} from "./provider-rating";
 import {
   ArrowUpRight,
@@ -23,6 +24,12 @@ import {
 } from "@/lib/service-categories/service-category-types";
 import {cn} from "@/lib/utils";
 
+export type ProviderCardAreaCoverage = {
+  status: "covered" | "out_of_coverage";
+  eventAreaLabel: string;
+  coveredSummary: string | null;
+};
+
 export function ProviderLogoCard({
   provider,
   marketplaceHref,
@@ -32,10 +39,12 @@ export function ProviderLogoCard({
   serviceCategoryOptions = [],
   fitExplanations,
   preliminaryFit = false,
+  areaCoverage = null,
 }: {
   provider: PublicProvider;
   fitExplanations?: readonly string[];
   preliminaryFit?: boolean;
+  areaCoverage?: ProviderCardAreaCoverage | null;
   marketplaceHref?: string;
   serviceCategoryOptions?: readonly ServiceCategoryOption[];
   favoriteState?: {
@@ -46,6 +55,7 @@ export function ProviderLogoCard({
   availabilityLoading?: boolean;
 }) {
   const profileHref = providerProfileHref(provider.id, marketplaceHref);
+  const serviceAreaSummary = formatProviderServiceAreasSummary(provider.serviceAreas, 2);
   const category = provider.primaryCategory ?? provider.categories[0] ?? null;
   const imageUrl = provider.logoUrl ?? provider.coverImageUrl;
   const usingLogo = Boolean(provider.logoUrl);
@@ -174,7 +184,7 @@ export function ProviderLogoCard({
               <ul aria-label="Why this provider matches" className="grid gap-1">
                 {fitExplanations.map((explanation) => <li key={explanation}>{explanation}</li>)}
               </ul>
-              {preliminaryFit ? <p className="mt-1 font-semibold">Preliminary match; availability unconfirmed.</p> : null}
+              {preliminaryFit ? <p className="mt-1 font-semibold">We haven&apos;t checked if they&apos;re free on your date yet.</p> : null}
             </div>
           ) : null}
 
@@ -182,6 +192,39 @@ export function ProviderLogoCard({
             <p className="mt-1.5 flex items-center justify-center gap-1 text-xs text-feasta-text-secondary">
               <MapPin aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
               <span className="line-clamp-2 min-w-0 break-words">{provider.location}</span>
+            </p>
+          ) : null}
+
+          {areaCoverage ? (
+            <div
+              className={cn(
+                "mt-2 flex items-start gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[11px] font-bold leading-4",
+                areaCoverage.status === "covered"
+                  ? "border-success/20 bg-success/5 text-success"
+                  : "border-warning/30 bg-warning/10 text-foreground",
+              )}
+            >
+              {areaCoverage.status === "covered" ? (
+                <CheckCircle2 aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+              ) : (
+                <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning" />
+              )}
+              <span className="min-w-0">
+                <span className="block">
+                  {areaCoverage.status === "covered"
+                    ? `Serves ${areaCoverage.eventAreaLabel}`
+                    : `Outside ${areaCoverage.eventAreaLabel}`}
+                </span>
+                {areaCoverage.status === "out_of_coverage" && areaCoverage.coveredSummary ? (
+                  <span className="mt-0.5 block font-semibold text-feasta-text-secondary">
+                    Serves: {areaCoverage.coveredSummary}
+                  </span>
+                ) : null}
+              </span>
+            </div>
+          ) : serviceAreaSummary ? (
+            <p className="mt-1 line-clamp-2 text-[11px] font-semibold leading-4 text-feasta-text-tertiary">
+              Serves: {serviceAreaSummary}
             </p>
           ) : null}
 

@@ -301,7 +301,7 @@ export function resolveMultiProviderPackageCore(
     );
   }
 
-  const {serviceTier, packageThemeId} =
+  const {serviceTier, packageThemeId, orderQuantity} =
     parseBookingPackageOfferInput(configuration);
 
   const selectedFoods = savedSelectionList(
@@ -379,6 +379,7 @@ export function resolveMultiProviderPackageCore(
     guestCount,
     serviceTier,
     packageThemeId,
+    orderQuantity,
   });
 
   if (

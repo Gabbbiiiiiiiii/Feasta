@@ -133,6 +133,22 @@ export function prepareMultiProviderAvailability(input: {
   const unavailable = assessments.find((item) => !item.result.available);
 
   if (unavailable) {
+    const outOfAreaIssue = unavailable.result.issues.find(
+      (item) => item.code === "OUT_OF_SERVICE_AREA",
+    );
+    if (outOfAreaIssue) {
+      throw new HttpsError(
+        "failed-precondition",
+        outOfAreaIssue.message,
+        {
+          reason: "provider-out-of-service-area",
+          code: "PROVIDER_OUT_OF_SERVICE_AREA",
+          providerId: unavailable.providerId,
+          issueCodes: unavailable.result.issues.map((issue) => issue.code),
+        },
+      );
+    }
+
     throw new HttpsError(
       "failed-precondition",
       "A selected provider is unavailable. Review the event schedule and try again.",

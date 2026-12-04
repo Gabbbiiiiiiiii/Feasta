@@ -1,4 +1,8 @@
 "use client";
+import {
+  dropOffOrderLimit,
+  isDropOffOrderQuantity,
+} from "@feasta/shared-types/provider-package-v2";
 import {stable} from "../../../../../../functions/src/customer-event-lists/contract";
 
 import type {
@@ -132,6 +136,7 @@ export function planCloudCanonicalConfigurationEdit(
   const allowedFields = new Set([
     "event",
     "serviceTier",
+    "orderQuantity",
     "packageThemeId",
     "themeInspiration",
     "selectedFoods",
@@ -252,6 +257,114 @@ export function planCloudSchedule(
     ...base(cloud, requestId),
     action: "schedule",
     schedule: validated.schedule,
+  };
+}
+
+export function planCloudReschedule(
+  document: PlanningDocument,
+  eventDate: string,
+  requestId: string,
+): CustomerEventListMutationInput {
+  const cloud = confirmed(document);
+  const normalizedDate = eventDate.trim();
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/u.test(normalizedDate) ||
+    !Number.isFinite(Date.parse(normalizedDate)) ||
+    new Date(normalizedDate).toISOString().slice(0, 10) !== normalizedDate
+  ) {
+    throw new Error("Choose a valid event date.");
+  }
+
+  return {
+    ...base(cloud, requestId),
+    action: "reschedule",
+    eventDate: normalizedDate,
+  };
+}
+
+export function planCloudDropOffQuantityUpdate(
+  document: PlanningDocument,
+  identity: string,
+  orderQuantity: number,
+  requestId: string,
+): CustomerEventListMutationInput {
+  const cloud = confirmed(document);
+  const existing = cloud.entries.find((entry) => entry.identity === identity);
+  if (!existing) {
+    throw new Error("The saved selection no longer exists.");
+  }
+  if (existing.kind !== "catering_package" || !existing.configuration) {
+    throw new Error("Order quantity can only be updated on a configured Drop-Off package.");
+  }
+  const config = existing.configuration;
+  if (config.serviceTier !== "drop_off") {
+    throw new Error("Order quantity is only available for Drop-Off Catering.");
+  }
+  const pricing = (config.pricingContext ?? null) as Record<string, unknown> | null;
+  const pricingModel = pricing?.pricingModel;
+  const maxLimit =
+    pricingModel === "per_pax"
+      ? 1
+      : pricingModel === null || pricingModel === undefined
+        ? (isDropOffOrderQuantity(pricing?.maxDropOffOrderQuantity)
+            ? pricing.maxDropOffOrderQuantity
+            : dropOffOrderLimit(undefined, undefined))
+        : dropOffOrderLimit(pricingModel, pricing?.maxDropOffOrderQuantity);
+
+  if (maxLimit <= 1 || !isDropOffOrderQuantity(orderQuantity) || orderQuantity > maxLimit) {
+    throw new Error(
+      maxLimit <= 1
+        ? "This Drop-Off package allows only 1 package per order."
+        : `Choose a quantity from 1 to ${maxLimit}.`,
+    );
+  }
+
+  const prevQuantity = isDropOffOrderQuantity(config.orderQuantity)
+    ? config.orderQuantity
+    : 1;
+  const eventServices = Array.isArray(config.selectedEventServices)
+    ? (config.selectedEventServices as Array<{price?: unknown}>)
+    : [];
+  const addOns = Array.isArray(config.selectedAddOns)
+    ? (config.selectedAddOns as Array<{price?: unknown}>)
+    : [];
+  const extras = [...eventServices, ...addOns];
+  const allExtrasKnown = extras.every((row) => typeof row.price === "number" && Number.isFinite(row.price));
+  const extrasSubtotal = allExtrasKnown
+    ? extras.reduce((sum, row) => sum + Number(row.price), 0)
+    : 0;
+
+  let unitPrice: number | null = null;
+  if (typeof pricing?.displayedServicePrice === "number" && Number.isFinite(pricing.displayedServicePrice) && pricing.displayedServicePrice >= 0) {
+    unitPrice = pricing.displayedServicePrice;
+  } else if (typeof config.estimatedTotal === "number" && allExtrasKnown && prevQuantity > 0) {
+    const inferred = (config.estimatedTotal - extrasSubtotal) / prevQuantity;
+    if (Number.isFinite(inferred) && inferred >= 0) unitPrice = inferred;
+  }
+
+  const nextEstimatedTotal =
+    unitPrice !== null && allExtrasKnown
+      ? Math.round(Math.round(unitPrice * 100) * orderQuantity + Math.round(extrasSubtotal * 100)) / 100
+      : null;
+
+  const candidate: PlanningEntry = {
+    ...existing,
+    configuration: {
+      ...config,
+      orderQuantity,
+      estimatedTotal: nextEstimatedTotal,
+    },
+  };
+
+  const validated = decodeDocument(
+    {...cloud, entries: [candidate]},
+    cloud.ownerUid,
+  ).entries[0];
+
+  return {
+    ...base(cloud, requestId),
+    action: "update",
+    entry: validated,
   };
 }
 

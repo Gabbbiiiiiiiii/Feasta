@@ -29,6 +29,7 @@ export type CustomerEventListMutationAction =
   | "remove"
   | "clear"
   | "schedule"
+  | "reschedule"
   | "cleanup";
 
 export type CustomerEventListMutationInput = {

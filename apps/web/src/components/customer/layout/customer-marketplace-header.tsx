@@ -405,7 +405,7 @@ function MarketplaceNavigationContent({
             setOpen(false);
             setSearchOpen((current) => !current);
           }}
-          className="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-feasta-text-secondary shadow-sm hover:bg-primary-tint hover:text-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="relative z-20 ml-auto grid size-10 shrink-0 place-items-center rounded-xl bg-white text-feasta-text-secondary shadow-sm hover:bg-primary-tint hover:text-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {searchOpen ? <X aria-hidden="true" className="size-[18px]" /> : <Search aria-hidden="true" className="size-[18px]" />}
         </button>
@@ -617,8 +617,8 @@ function CustomerMenuLink({href, label, icon, active, detailsRef, count}: {
       onClick={() => detailsRef.current?.removeAttribute("open")}
     >
       <span className="shrink-0 text-feasta-text-secondary [&_svg]:size-[18px]">{icon}</span>
-      {label}
-      {count ? <span className="ml-auto rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-bold text-warning">
+      <span className="min-w-0 flex-1">{label}</span>
+      {count ? <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-xs font-bold text-warning">
         {count}<span className="sr-only"> offers to review</span>
       </span> : null}
     </Link>

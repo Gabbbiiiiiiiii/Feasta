@@ -10,7 +10,7 @@ import {
 } from "./enums.js";
 import {
   PROVIDER_SERVICE_AREAS,
-  normalizeProviderServiceArea,
+  canonicalizeProviderServiceAreas,
 } from "./provider-service-area.js";
 
 import {
@@ -913,21 +913,15 @@ function serviceAreaList(
     issues.push({field: "serviceAreas", code: "invalid"});
     return [];
   }
+  if (value.length === 0) return [];
 
-  const normalized = value.map((item) =>
-    normalizeProviderServiceArea(item)
-  );
-
-  if (normalized.some((area) => area === null)) {
+  const canonical = canonicalizeProviderServiceAreas(value);
+  if (!canonical.valid) {
     issues.push({field: "serviceAreas", code: "invalid"});
     return [];
   }
 
-  return [
-    ...new Set(
-      normalized.map((area) => area!.label),
-    ),
-  ];
+  return canonical.serviceAreas;
 }
 function serviceCategoryList(
   value: unknown,

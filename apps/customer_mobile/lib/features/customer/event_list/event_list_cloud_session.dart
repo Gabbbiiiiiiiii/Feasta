@@ -197,6 +197,7 @@ class EventListCloudSession {
     int? expectedRevision,
     EventListIdentity? editingIdentity,
     Map<String, dynamic>? schedule,
+    String? eventDate,
     void Function()? authorizeOperation,
   }) async {
     if (busy || !_busyOwners.add(uid)) {
@@ -282,6 +283,16 @@ class EventListCloudSession {
         final candidate = {...current, 'schedule': schedule};
         CloudCustomerEventList.fromJson(candidate, ownerUid: uid);
         command['schedule'] = schedule;
+      }
+      if (action == 'reschedule') {
+        final normalizedDate = eventDate?.trim() ?? '';
+        final parsed = DateTime.tryParse(normalizedDate);
+        if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(normalizedDate) ||
+            parsed == null ||
+            parsed.toIso8601String().substring(0, 10) != normalizedDate) {
+          throw const FormatException('Choose a valid event date.');
+        }
+        command['eventDate'] = normalizedDate;
       }
       await _send(command);
       return project();

@@ -6,12 +6,14 @@ import {
   PackageOpen,
   Pencil,
   Plus,
+  Store,
   Trash2,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -27,10 +29,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {cateringPackageServiceTierLabel} from "@/lib/catering/catering-service-tier";
 import {
   canonicalPackageEditHref,
   eventListPackageEditHref,
 } from "@/lib/customer/event-list/configuration-edit";
+import {
+  canAdjustDropOffOrderQuantity,
+  dropOffOrderLimitForConfiguration,
+  effectiveDropOffOrderQuantity,
+  recalculateDropOffConfiguration,
+} from "@/lib/customer/event-list/event-list-interactive-helpers";
 import {
   CUSTOMER_EVENT_LIST_OPEN_EVENT,
   customerEventListItemKey,
@@ -41,7 +50,12 @@ import {
   type CustomerPackageEventListItem,
 } from "@/lib/customer/event-list/customer-event-list";
 import {presentCloudDrawerEntry} from "@/lib/customer/event-list/customer-event-list-drawer-presentation";
+import {
+  checkProviderEventDateReadiness,
+  type ProviderEventDateReadiness,
+} from "@/lib/customer/event-list/event-list-provider-readiness";
 import {useCustomerEventListCloudAsync} from "@/lib/customer/event-list/use-customer-event-list-cloud-async";
+import {useDebouncedDropOffQuantity} from "@/lib/customer/event-list/use-debounced-drop-off-quantity";
 import {
   formatCustomerEventDate,
   formatCustomerEventTime,
@@ -50,7 +64,12 @@ import {menuServingGuestLabel} from "@/lib/provider/provider-menu";
 import {cn} from "@/lib/utils";
 
 import {CustomerEventListCloudDrawer} from "./customer-event-list-cloud-drawer";
+import {DropOffQuantityStepper} from "./drop-off-quantity-stepper";
 import {EventListAddFeedback} from "./event-list-add-feedback";
+import {
+  EventListDrawerCardSkeleton,
+  EventListDrawerItemRowSkeleton,
+} from "./event-list-deleting-skeleton";
 
 type DrawerProviderGroup = {
   providerId: string;
@@ -95,15 +114,81 @@ export function CustomerEventListMenu({
     items: localItems,
     removeItem: removeLocalItem,
     removeService,
+    updateDropOffQuantity: updateLocalDropOffQuantity,
     clearItems: clearLocalItems,
   } = useCustomerEventList();
 
-  const rows = cloud.enabled
-    ? (cloud.state.document?.entries.map(presentCloudDrawerEntry) ?? [])
-    : [];
-  const items = cloud.enabled ? rows.map((row) => row.item) : localItems;
-  const rowFor = (item: CustomerEventListItem) =>
-    rows.find((row) => row.item === item);
+  const [providerReadiness, setProviderReadiness] = useState<
+    ReadonlyMap<string, ProviderEventDateReadiness>
+  >(new Map());
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [deletingAtRevision, setDeletingAtRevision] = useState<
+    Readonly<Record<string, number>>
+  >({});
+  const [clearingAtRevision, setClearingAtRevision] = useState<number | null>(
+    null,
+  );
+  const [cloudFailure, setCloudFailure] = useState<{
+    generation: number;
+    message: string;
+  } | null>(null);
+  const cloudWritable = cloud.state.status === "ready" && !cloudBusy;
+
+  const {
+    optimistic: optimisticQuantities,
+    savingKeys: quantitySavingKeys,
+    setQuantity: setDropOffQuantity,
+  } = useDebouncedDropOffQuantity({
+    onCommit: async (key, nextQuantity) => {
+      if (cloud.enabled) {
+        await cloud.updateDropOffQuantityAsync(key, nextQuantity);
+      } else if (!updateLocalDropOffQuantity(key, nextQuantity)) {
+        throw new Error("Could not update order quantity.");
+      }
+    },
+    onError: (message) => {
+      setCloudFailure({generation: session.generation, message});
+    },
+  });
+
+  const rows = useMemo(
+    () =>
+      cloud.enabled
+        ? (cloud.state.document?.entries.map(presentCloudDrawerEntry) ?? [])
+        : [],
+    [cloud.enabled, cloud.state.document],
+  );
+  const rawItems = useMemo(
+    () => (cloud.enabled ? rows.map((row) => row.item) : localItems),
+    [cloud.enabled, rows, localItems],
+  );
+  const rowByItem = useMemo(() => {
+    const map = new Map<CustomerEventListItem, (typeof rows)[number]>();
+    for (const row of rows) map.set(row.item, row);
+    return map;
+  }, [rows]);
+
+  const items = useMemo(
+    () =>
+      rawItems.map((item) => {
+        if (item.type === "custom_menu" || !item.configuration) return item;
+        const key = rowByItem.get(item)?.canonical.identity ?? item.packageId;
+        const overrideQty = optimisticQuantities[key];
+        if (overrideQty === undefined) return item;
+        const recalculated = recalculateDropOffConfiguration(
+          item.configuration,
+          overrideQty,
+        );
+        return recalculated ? {...item, configuration: recalculated} : item;
+      }),
+    [rawItems, rowByItem, optimisticQuantities],
+  );
+
+  const rowFor = (item: CustomerEventListItem) => {
+    const idx = items.indexOf(item);
+    const original = idx >= 0 ? rawItems[idx] : item;
+    return rowByItem.get(original);
+  };
   const servicesFor = (item: CustomerEventListItem) =>
     cloud.enabled
       ? (rowFor(item)?.services ?? [])
@@ -112,26 +197,75 @@ export function CustomerEventListMenu({
         : (item.configuration?.selectedEventServices ?? []);
   const itemKey = (item: CustomerEventListItem) =>
     rowFor(item)?.canonical.identity ?? customerEventListItemKey(item);
+  const quantityKeyFor = (item: CustomerPackageEventListItem) =>
+    rowFor(item)?.canonical.identity ?? item.packageId;
 
-  const [cloudBusy, setCloudBusy] = useState(false);
-  const [cloudFailure, setCloudFailure] = useState<{
-    generation: number;
-    message: string;
-  } | null>(null);
-  const cloudWritable = cloud.state.status === "ready" && !cloudBusy;
+  const readinessTargets = useMemo(() => {
+    const map = new Map<
+      string,
+      {providerId: string; providerName: string; eventDate: string; eventLocation: string}
+    >();
+    for (const item of items) {
+      if (!item || item.type === "custom_menu" || !item.configuration) continue;
+      if (!item.configuration.event.eventDate) continue;
+      if (!map.has(item.providerId)) {
+        map.set(item.providerId, {
+          providerId: item.providerId,
+          providerName: item.providerName,
+          eventDate: item.configuration.event.eventDate,
+          eventLocation: item.configuration.event.eventLocation,
+        });
+      }
+    }
+    return [...map.values()];
+  }, [items]);
+
+  useEffect(() => {
+    if (!open || readinessTargets.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      readinessTargets.map((target) =>
+        checkProviderEventDateReadiness({
+          providerId: target.providerId,
+          providerName: target.providerName,
+          eventDate: target.eventDate,
+          eventLocation: target.eventLocation,
+        }),
+      ),
+    ).then((results) => {
+      if (cancelled) return;
+      setProviderReadiness(new Map(results.map((r) => [r.providerId, r])));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, readinessTargets]);
+
   const cloudBookingBlocked =
     cloud.enabled &&
     (!cloudWritable ||
+      Object.keys(quantitySavingKeys).length > 0 ||
       (cloud.recovery != null &&
         !["idle", "confirmed"].includes(cloud.recovery.status)));
 
-  async function runCloud(action: () => Promise<unknown>) {
-    if (!cloudWritable) return;
+  const currentCloudRevision = cloud.state.document?.revision ?? -1;
+  const isItemDeleting = (key: string) =>
+    cloud.enabled &&
+    deletingAtRevision[key] !== undefined &&
+    deletingAtRevision[key] === currentCloudRevision;
+  const clearingList =
+    cloud.enabled &&
+    clearingAtRevision !== null &&
+    clearingAtRevision === currentCloudRevision;
+
+  async function runCloud(action: () => Promise<unknown>): Promise<boolean> {
+    if (!cloudWritable) return false;
     const generation = session.generation;
     setCloudBusy(true);
     setCloudFailure(null);
     try {
       await action();
+      return true;
     } catch (cause) {
       setCloudFailure({
         generation,
@@ -140,6 +274,7 @@ export function CustomerEventListMenu({
             ? cause.message
             : "Cloud change could not be confirmed.",
       });
+      return false;
     } finally {
       setCloudBusy(false);
     }
@@ -147,15 +282,41 @@ export function CustomerEventListMenu({
 
   const removeDisplayItem = (item: CustomerEventListItem) => {
     const row = rowFor(item);
+    const key = itemKey(item);
     if (cloud.enabled && row) {
-      void runCloud(() => cloud.removeCanonicalEntryAsync(row.canonical.identity));
+      if (!cloudWritable) return;
+      const rev = currentCloudRevision;
+      setDeletingAtRevision((current) => ({...current, [key]: rev}));
+      void runCloud(() => cloud.removeCanonicalEntryAsync(row.canonical.identity))
+        .then((ok) => {
+          if (!ok) {
+            setDeletingAtRevision((current) => {
+              if (current[key] !== rev) return current;
+              const next = {...current};
+              delete next[key];
+              return next;
+            });
+          }
+        });
     } else if (!cloud.enabled) {
       removeLocalItem(customerEventListItemKey(item));
     }
   };
 
-  const clearItems = () =>
-    cloud.enabled ? void runCloud(cloud.clearListAsync) : clearLocalItems();
+  const clearItems = () => {
+    if (!cloud.enabled) {
+      clearLocalItems();
+      return;
+    }
+    if (!cloudWritable) return;
+    const rev = currentCloudRevision;
+    setClearingAtRevision(rev);
+    void runCloud(cloud.clearListAsync).then((ok) => {
+      if (!ok) {
+        setClearingAtRevision((current) => (current === rev ? null : current));
+      }
+    });
+  };
   const clearDialogOpen = open && items.length > 0 && clearConfirmOpen;
   const confirmClearItems = () => {
     if (cloud.enabled && !cloudWritable) return;
@@ -625,6 +786,11 @@ export function CustomerEventListMenu({
                               if (!sub.allKnown) groupAllKnown = false;
                             }
 
+                            const readiness = providerReadiness.get(group.providerId);
+                            const readinessBlocked =
+                              readiness?.status === "unavailable" ||
+                              readiness?.status === "out_of_coverage";
+
                             const headerScheduleLine =
                               singlePackage?.configuration
                                 ? `${formatCustomerEventDate(singlePackage.configuration.event.eventDate)} · ${formatCustomerEventTime(singlePackage.configuration.event.eventTime)}–${formatCustomerEventTime(singlePackage.configuration.event.eventEndTime)} · ${singlePackage.configuration.event.guestCount} guests`
@@ -666,6 +832,24 @@ export function CustomerEventListMenu({
                                   )
                                 : null;
 
+                            const isGroupDeleting =
+                              clearingList ||
+                              group.items.every((entry) =>
+                                isItemDeleting(itemKey(entry)),
+                              );
+                            if (isGroupDeleting) {
+                              return (
+                                <EventListDrawerCardSkeleton
+                                  key={group.providerId}
+                                  label={
+                                    clearingList
+                                      ? "Clearing Event List"
+                                      : `Removing ${group.providerName} from Event List`
+                                  }
+                                />
+                              );
+                            }
+
                             return (
                               <article
                                 key={group.providerId}
@@ -675,16 +859,36 @@ export function CustomerEventListMenu({
                                 <div className="flex items-start justify-between gap-2.5">
                                   <div className="flex min-w-0 items-center gap-2.5">
                                     <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-tint text-primary-strong">
-                                      <ListChecks
+                                      <Store
                                         aria-hidden="true"
                                         strokeWidth={2}
                                         className="size-4"
                                       />
                                     </span>
                                     <div className="min-w-0">
-                                      <h4 className="truncate text-[15px] font-bold leading-tight text-foreground">
-                                        {group.providerName}
-                                      </h4>
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <h4 className="truncate text-[15px] font-bold leading-tight text-foreground">
+                                          {group.providerName}
+                                        </h4>
+                                        {readiness &&
+                                        readiness.status !== "unknown" ? (
+                                          <span
+                                            className={cn(
+                                              "inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                                              readinessBlocked
+                                                ? "bg-destructive/10 text-destructive"
+                                                : "bg-primary-tint text-primary-strong",
+                                            )}
+                                          >
+                                            {readinessBlocked
+                                              ? readiness.status ===
+                                                "out_of_coverage"
+                                                ? "Out of coverage"
+                                                : "Unavailable"
+                                              : "Available"}
+                                          </span>
+                                        ) : null}
+                                      </div>
                                       {headerScheduleLine ? (
                                         <p
                                           className={cn(
@@ -729,7 +933,16 @@ export function CustomerEventListMenu({
                                 {/* Saved Items in This Provider Card */}
                                 <div className="mt-3 grid gap-2.5">
                                   {group.items.map((item) =>
-                                    item.type === "custom_menu" ? (
+                                    isItemDeleting(itemKey(item)) ? (
+                                      <EventListDrawerItemRowSkeleton
+                                        key={itemKey(item)}
+                                        label={`Removing ${
+                                          item.type === "custom_menu"
+                                            ? item.menuItemName
+                                            : item.packageName
+                                        } from Event List`}
+                                      />
+                                    ) : item.type === "custom_menu" ? (
                                       <div
                                         key={itemKey(item)}
                                         className="flex items-center gap-3"
@@ -821,6 +1034,14 @@ export function CustomerEventListMenu({
                                               </span>
                                             </Link>
 
+                                            {item.configuration?.serviceTier ? (
+                                              <p className="mt-0.5 truncate text-[11px] font-medium text-primary-strong">
+                                                {cateringPackageServiceTierLabel(
+                                                  item.configuration.serviceTier,
+                                                )}
+                                              </p>
+                                            ) : null}
+
                                             {item.configuration?.event
                                               .eventLocation ? (
                                               <p className="mt-0.5 truncate text-xs text-feasta-text-secondary">
@@ -873,6 +1094,39 @@ export function CustomerEventListMenu({
                                             </button>
                                           ) : null}
                                         </div>
+
+                                        {item.configuration &&
+                                        !rowFor(item)?.readOnly &&
+                                        canAdjustDropOffOrderQuantity(
+                                          item.configuration,
+                                        ) ? (
+                                          <div className="rounded-xl border border-feasta-border-soft/80 bg-feasta-canvas/60 px-3 py-2">
+                                            <DropOffQuantityStepper
+                                              compact
+                                              quantity={effectiveDropOffOrderQuantity(
+                                                item.configuration,
+                                              )}
+                                              maxQuantity={dropOffOrderLimitForConfiguration(
+                                                item.configuration,
+                                              )}
+                                              packageName={item.packageName}
+                                              disabled={
+                                                cloud.enabled && !cloudWritable
+                                              }
+                                              saving={Boolean(
+                                                quantitySavingKeys[
+                                                  quantityKeyFor(item)
+                                                ],
+                                              )}
+                                              onChange={(nextQty) => {
+                                                setDropOffQuantity(
+                                                  quantityKeyFor(item),
+                                                  nextQty,
+                                                );
+                                              }}
+                                            />
+                                          </div>
+                                        ) : null}
 
                                         {readOnlyNotice(item)}
 

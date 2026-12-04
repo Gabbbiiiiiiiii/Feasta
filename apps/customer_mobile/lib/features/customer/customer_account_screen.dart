@@ -107,7 +107,7 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
 
     if (!mounted) return;
 
-    final returned = await returnToCustomerRoot(Navigator.of(context));
+    final returned = await returnToCustomerRootWithBusy(context);
     if (!returned || !mounted) return;
 
     if (gateController == null) {

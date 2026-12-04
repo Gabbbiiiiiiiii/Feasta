@@ -58,7 +58,7 @@ export default async function MediaPackagePage({params}: {
               </p>
               <MediaPackageBooking providerId={provider.id} serviceId={service.id} serviceName={service.name}
                 revision={service.revision} defaultLocation={provider.location?.slice(0, 180) ?? ""}
-                guestCapacity={guestCapacity} providerName={provider.businessName} occasions={occasions}
+                guestCapacity={guestCapacity} providerName={provider.businessName} providerServiceAreas={provider.serviceAreas} occasions={occasions}
                 authenticated={account?.role === "customer" && account.emailVerified}
                 returnTo={mediaPackageHref(provider.id, service.id)} requestClassName={packageRequestClassName} />
               <p className="mt-3 text-xs leading-5 text-feasta-text-secondary">

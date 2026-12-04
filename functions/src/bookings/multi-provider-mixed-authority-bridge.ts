@@ -82,7 +82,7 @@ export async function prepareTrustedMixedProviderSubmission(input: {
     if (!existingBookings) throw new HttpsError("failed-precondition", "Provider occupancy evidence is incomplete.");
     return {providerId: request.providerId, providerData: request.providerData,
       request: {providerRequestId: request.providerRequestId, type: request.type, services: request.services,
-        eventDate, eventTime, eventEndTime, guestCount}, existingBookings};
+        eventDate, eventTime, eventEndTime, guestCount, eventLocation: envelope.event.eventLocation}, existingBookings};
   })});
   return {eventDate, eventTime, eventEndTime, guestCount, rows, financials, eligibility: {items},
     refunds, agreements, requests, occupancy, availability};

@@ -53,6 +53,7 @@ export type SubmitPackageBookingRequestInput =
     sharedContractVersion?: 2;
     expectedPackageRevision?: number;
     serviceTier?: CateringPackageServiceTier;
+    orderQuantity?: number;
     packageThemeId?: string;
 
     /** Required for Buffet Setup / Full-Service; omit for Drop-Off. */
@@ -253,6 +254,53 @@ async function withSubmissionLock<T>(
       localStorage.setItem(key, JSON.stringify(journal));
     });
   });
+}
+
+/**
+ * Read-only check for whether this device holds an interrupted or unresolved
+ * booking submission that requires recovery before submitting again.
+ */
+export function hasPreviousBookingRequest(
+  customerId?: string,
+  restoredRequestId?: string,
+): boolean {
+  if (!customerId || typeof localStorage === "undefined") {
+    return false;
+  }
+  try {
+    const key = `feasta:booking-submission:v1:${customerId}`;
+    const stored = localStorage.getItem(key);
+    const journal: SubmissionJournal = stored
+      ? JSON.parse(stored)
+      : {active: null, outcomes: {}, completed: {}};
+    if (
+      !journal ||
+      (journal.active !== null && !validId(journal.active)) ||
+      !journal.outcomes ||
+      typeof journal.outcomes !== "object" ||
+      Array.isArray(journal.outcomes) ||
+      !journal.completed ||
+      typeof journal.completed !== "object" ||
+      Array.isArray(journal.completed)
+    ) {
+      return false;
+    }
+    if (journal.active) {
+      return true;
+    }
+    if (restoredRequestId && validId(restoredRequestId)) {
+      if (journal.completed[restoredRequestId]) {
+        return false;
+      }
+      if (journal.outcomes[restoredRequestId]?.outcome === "confirmed_created") {
+        return false;
+      }
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 /** Read-only authenticated reconciliation. Missing records remain unresolved. */

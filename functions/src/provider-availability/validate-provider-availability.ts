@@ -1,3 +1,7 @@
+import {
+  evaluateProviderServiceAreaCoverage,
+  formatProviderServiceAreasSummary,
+} from "@feasta/shared-types/provider-service-area";
 import {originalInitialPaymentDeadline, HISTORICAL_INITIAL_PAYMENT_HOLD_MS} from "../payments/initial-payment-deadline.js";
 import {
   cateringScheduleMode,
@@ -63,7 +67,8 @@ export type ProviderAvailabilityIssueCode =
   | "MAX_EVENTS_REACHED"
   | "TIME_CONFLICT"
   | "GUEST_CAPACITY_BELOW_MINIMUM"
-  | "GUEST_CAPACITY_EXCEEDED";
+  | "GUEST_CAPACITY_EXCEEDED"
+  | "OUT_OF_SERVICE_AREA";
 
 export type ProviderAvailabilityIssue = {
   code: ProviderAvailabilityIssueCode;
@@ -87,6 +92,8 @@ export type ProviderAvailabilityRequest = {
   serviceTier?: unknown;
   guestCount: number;
   services?: unknown;
+  eventLocation?: unknown;
+  eventProvince?: unknown;
 };
 
 type AvailabilityPaymentEvidence = {
@@ -215,6 +222,13 @@ export function validateProviderAvailability(
       "serviceCategory",
     ));
   }
+
+  validateServiceAreaCoverage(
+    input.providerData,
+    input.request.eventLocation,
+    input.request.eventProvince,
+    issues,
+  );
 
   if (!eventDate || !now) {
     issues.push(issue(
@@ -618,6 +632,46 @@ function validateGuestCapacity(
       "guestCount",
     ));
   }
+}
+
+function validateServiceAreaCoverage(
+  provider: Readonly<Record<string, unknown>>,
+  eventLocation: unknown,
+  eventProvince: unknown,
+  issues: ProviderAvailabilityIssue[],
+): void {
+  if (typeof eventLocation !== "string" || eventLocation.trim().length === 0) {
+    return;
+  }
+
+  const coverage = evaluateProviderServiceAreaCoverage(
+    provider.serviceAreas,
+    eventLocation,
+    eventProvince,
+    provider.serviceAreaKeys,
+  );
+
+  if (coverage.status === "covered" || coverage.status === "provider_areas_unconfigured") {
+    return;
+  }
+
+  const coveredSummary = formatProviderServiceAreasSummary(coverage.providerAreas, 4);
+  const coveredSuffix = coveredSummary ? ` Covered areas: ${coveredSummary}.` : "";
+
+  if (coverage.status === "out_of_coverage") {
+    issues.push(issue(
+      "OUT_OF_SERVICE_AREA",
+      `This provider does not serve ${coverage.eventArea.label}.${coveredSuffix}`,
+      "eventLocation",
+    ));
+    return;
+  }
+
+  issues.push(issue(
+    "OUT_OF_SERVICE_AREA",
+    `Choose a supported city or municipality in Leyte.${coveredSuffix}`,
+    "eventLocation",
+  ));
 }
 
 function operatingDayForDateKey(value: string): string | null {

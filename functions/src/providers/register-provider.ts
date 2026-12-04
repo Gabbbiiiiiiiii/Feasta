@@ -1,3 +1,4 @@
+import {canonicalizeProviderServiceAreas} from "@feasta/shared-types/provider-service-area";
 import {advanceProviderEligibilityInTransaction} from "../shared/provider-eligibility-revision.js";
 import {
   HttpsError,
@@ -274,7 +275,22 @@ export const registerProvider = onCall(
           field: "serviceCategories",
         },
       );
-    const serviceAreas = optionalStringList(input.serviceAreas, "serviceAreas");
+    const rawServiceAreas = optionalStringList(input.serviceAreas, "serviceAreas");
+    let serviceAreas: string[] = [];
+    let serviceAreaKeys: string[] = [];
+    let serviceAreaScope: "municipality" | "province" | null = null;
+    if (rawServiceAreas.length > 0) {
+      const canonicalAreas = canonicalizeProviderServiceAreas(rawServiceAreas);
+      if (!canonicalAreas.valid) {
+        throw new HttpsError(
+          "invalid-argument",
+          "Select only supported cities or municipalities in Leyte, or choose All of Leyte.",
+        );
+      }
+      serviceAreas = [...canonicalAreas.serviceAreas];
+      serviceAreaKeys = [...canonicalAreas.serviceAreaKeys];
+      serviceAreaScope = canonicalAreas.scope;
+    }
     const eventTypesSupported = input.serviceCategories === undefined
       ? optionalStringList(input.eventTypesSupported, "eventTypesSupported")
       : optionalEnumList(
@@ -794,6 +810,8 @@ export const registerProvider = onCall(
 
               eventTypesSupported,
               serviceAreas,
+              serviceAreaKeys,
+              serviceAreaScope,
               maxServiceDistanceKm,
 
               acceptsMultipleEventsPerDay:

@@ -1,5 +1,6 @@
 import 'best_fit_controller.dart';
 import 'booking_agreement_controller.dart';
+import 'event_list/drop_off_quantity_stepper.dart';
 import 'event_list/event_list_scope.dart';
 import 'event_list/shared_event_details.dart';
 import 'event_list/shared_event_details_card.dart';
@@ -38,6 +39,7 @@ import '../../shared/models/customer_availability.dart';
 import 'widgets/booking_preparation_price.dart';
 import 'manual_address_screen.dart';
 import '../../shared/models/customer_address_model.dart';
+import '../../core/helpers/best_fit_area.dart';
 import '../../core/helpers/booking_preparation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
@@ -214,6 +216,16 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
   late PackageModel _eventPackage;
   String? _draftOwner;
   String? selectedServiceTier;
+  int selectedOrderQuantity = 1;
+
+  int get _dropOffMaxQuantity => selectedServiceTier == 'drop_off'
+      ? dropOffPackageOrderLimit(_eventPackage)
+      : 1;
+
+  int get _effectiveOrderQuantity =>
+      selectedServiceTier == 'drop_off' && _dropOffMaxQuantity > 1
+      ? selectedOrderQuantity.clamp(1, _dropOffMaxQuantity)
+      : 1;
   String? selectedThemeId;
   String? themeChoice;
   final customThemeController = TextEditingController();
@@ -433,6 +445,8 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
     'useCatering': useCateringProviderAddOns,
     'useMarketplace': useMarketplaceAddOns,
     'tier': selectedServiceTier,
+    if (selectedServiceTier == 'drop_off' && _effectiveOrderQuantity > 1)
+      'orderQuantity': _effectiveOrderQuantity,
     'theme': selectedThemeId,
     'themeChoice': themeChoice,
     'customTheme': customThemeController.text,
@@ -952,6 +966,7 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
       addressController.text = event.eventAddress;
       specialRequestController.text = event.specialRequest;
       selectedServiceTier = config.serviceTier;
+      selectedOrderQuantity = config.effectiveOrderQuantity;
       selectedThemeId = config.packageThemeId;
       themeChoice = config.themeChoice;
       customThemeController.text = config.customTheme;
@@ -1172,6 +1187,13 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
     if (!preparationServices(_eventPackage).containsKey(selectedServiceTier)) {
       selectedServiceTier = null;
     }
+    final savedQty = saved['orderQuantity'] as int?;
+    if (selectedServiceTier == 'drop_off' && savedQty != null && savedQty > 1) {
+      final maxLimit = dropOffPackageOrderLimit(_eventPackage);
+      selectedOrderQuantity = maxLimit > 1 ? savedQty.clamp(1, maxLimit) : 1;
+    } else {
+      selectedOrderQuantity = 1;
+    }
     foodChoiceSelections = parseFoodChoiceSelections(
       saved['foodChoiceSelections'],
     );
@@ -1273,6 +1295,106 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
     _saveDraft();
   }
 
+  List<Widget> _buildServiceAreaCoverageFeedback() {
+    final areas = widget.provider.serviceAreas;
+    if (areas.isEmpty) return const [];
+    final summary = formatServiceAreasSummary(areas, maxVisible: 4);
+    final typed = locationController.text.trim();
+    final check = typed.isEmpty
+        ? null
+        : evaluateServiceAreaCoverage(areas, typed);
+    final isBlocked = check != null &&
+        (check.status == ServiceAreaCoverageStatus.outOfCoverage ||
+            check.status == ServiceAreaCoverageStatus.unrecognizedEventArea);
+    final isCovered = check?.status == ServiceAreaCoverageStatus.covered;
+
+    return [
+      if (summary != null) ...[
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Covered areas: $summary',
+          style: AppTypography.caption.copyWith(
+            color: AppColors.secondaryText,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+      if (isBlocked) ...[
+        const SizedBox(height: AppSpacing.sm),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          decoration: BoxDecoration(
+            color: AppColors.warningSubtle,
+            borderRadius: BorderRadius.circular(AppRadius.small),
+            border: Border.all(color: AppColors.warningBorder),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                size: 18,
+                color: AppColors.warning,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  check.status == ServiceAreaCoverageStatus.outOfCoverage
+                      ? '${widget.provider.businessName} does not serve $typed.${summary != null ? ' Covered areas: $summary.' : ''} Choose a covered venue on the map — your other details stay saved.'
+                      : 'Choose a supported city or municipality in Leyte on the map.${summary != null ? ' Covered areas: $summary.' : ''}',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.mainText,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ] else if (isCovered) ...[
+        const SizedBox(height: AppSpacing.xs),
+        Row(
+          children: [
+            const Icon(
+              Icons.check_circle_outline,
+              size: 16,
+              color: AppColors.primary,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                '${widget.provider.businessName} serves $typed.',
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ];
+  }
+
+  String? _coverageBlockerForCity(String city) {
+    final areas = widget.provider.serviceAreas;
+    if (areas.isEmpty) return null;
+    final typed = city.trim();
+    if (typed.isEmpty) {
+      return 'Choose your event on the map so we can confirm this provider serves that area.';
+    }
+    final check = evaluateServiceAreaCoverage(areas, typed);
+    final summary = formatServiceAreasSummary(areas, maxVisible: 4);
+    if (check.status == ServiceAreaCoverageStatus.outOfCoverage) {
+      return '${widget.provider.businessName} does not serve $typed.${summary != null ? ' Covered areas: $summary.' : ''} Choose a covered venue on the map.';
+    }
+    if (check.status == ServiceAreaCoverageStatus.unrecognizedEventArea) {
+      return 'We could not match that venue to a supported city or municipality in Leyte.${summary != null ? ' Covered areas: $summary.' : ''} Move the pin and confirm again.';
+    }
+    return null;
+  }
+
   Future<void> _chooseOnMap() async {
     if (!_canEditDraft) return;
     final epoch = _draftActionEpoch;
@@ -1287,6 +1409,11 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
       ),
     );
     if (!_canFinishAction(epoch) || result == null) return;
+    final blocker = _coverageBlockerForCity(result.city);
+    if (blocker != null) {
+      _showMessage(blocker);
+      return;
+    }
     setState(() {
       _eventAddress = result;
       locationController.text = result.city;
@@ -1306,6 +1433,11 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
       ),
     );
     if (!_canFinishAction(epoch) || result == null) return;
+    final blocker = _coverageBlockerForCity(result.city);
+    if (blocker != null) {
+      _showMessage(blocker);
+      return;
+    }
     setState(() {
       _eventAddress = result;
       locationController.text = result.city;
@@ -1589,6 +1721,8 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
           furniture: selectedFurniture,
           serviceTier: selectedServiceTier,
           themeId: selectedThemeId,
+          providerServiceAreas: widget.provider.serviceAreas,
+          providerName: widget.provider.businessName,
           validatePackageOptions: _step > 0,
         );
 
@@ -1663,8 +1797,9 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
       return;
     }
 
-    if (locationController.text.trim().isEmpty) {
-      _showMessage('Please enter the event location.');
+    final locationBlocker = _coverageBlockerForCity(locationController.text);
+    if (locationBlocker != null) {
+      _showMessage(locationBlocker);
       return;
     }
 
@@ -1811,6 +1946,8 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
         furniture: selectedFurniture,
         serviceTier: selectedServiceTier,
         themeId: selectedThemeId,
+        providerServiceAreas: widget.provider.serviceAreas,
+        providerName: widget.provider.businessName,
       );
       if (error != null) {
         _showMessage(error);
@@ -1874,6 +2011,7 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
           sharedContractVersion: _eventPackage.sharedContractVersion,
           expectedPackageRevision: _eventPackage.revision,
           serviceTier: selectedServiceTier,
+          orderQuantity: _effectiveOrderQuantity,
           packageThemeId: selectedThemeId,
           themeChoice: themeChoice,
           customTheme: customThemeController.text.trim(),
@@ -2572,41 +2710,30 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const _FieldLabel(
-                          icon: Icons.location_city_outlined,
-                          text: 'Event location',
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        TextField(
-                          controller: locationController,
-                          onChanged: _invalidateMapAddress,
-                          textInputAction: TextInputAction.next,
-                          decoration: _inputDecoration(hintText: 'Ormoc City'),
-                        ),
-
-                        const SizedBox(height: AppSpacing.lg),
-
-                        const _FieldLabel(
                           icon: Icons.location_on_outlined,
-                          text: 'Complete event address',
+                          text: 'Event venue & street details',
                         ),
-                        const SizedBox(height: AppSpacing.sm),
-                        TextButton.icon(
-                          onPressed: _manualAddress,
-                          icon: const Icon(Icons.edit_location_alt_outlined),
-                          label: const Text('Enter address manually'),
-                        ),
-                        TextField(
-                          controller: addressController,
-                          onChanged: _invalidateMapAddress,
-                          textInputAction: TextInputAction.done,
-                          decoration: _inputDecoration(
-                            hintText: 'Enter the complete event address',
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'Pin your location on the map, then confirm your street details.',
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.secondaryText,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: AppSpacing.md),
+                        ..._buildServiceAreaCoverageFeedback(),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          '1. Map location',
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.mainText,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
                         SizedBox(
                           width: double.infinity,
-                          child: OutlinedButton.icon(
+                          child: FilledButton.icon(
                             onPressed: _chooseOnMap,
                             icon: const Icon(Icons.location_on),
                             label: Text(
@@ -2615,21 +2742,39 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                                   : 'Choose on Map',
                               textAlign: TextAlign.center,
                             ),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.primary,
-                              backgroundColor: AppColors.surface,
-                              side: const BorderSide(color: AppColors.primary),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: AppColors.surface,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: AppSpacing.md,
                                 vertical: AppSpacing.md,
                               ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.large,
-                                ),
-                              ),
+                              shape: const StadiumBorder(),
                             ),
                           ),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        Text(
+                          '2. Street & landmark details',
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.mainText,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        TextButton.icon(
+                          onPressed: _manualAddress,
+                          icon: const Icon(Icons.edit_location_alt_outlined),
+                          label: const Text('Enter street details manually'),
+                        ),
+                        TextField(
+                          controller: addressController,
+                          onChanged: _invalidateMapAddress,
+                          textInputAction: TextInputAction.done,
+                          decoration: _inputDecoration(
+                            hintText:
+                                'Enter building, barangay, landmark, or hall name',
+                          ).copyWith(labelText: 'Street details'),
                         ),
                       ],
                     ),
@@ -2699,11 +2844,27 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                             selectedThemeId = null;
                             themeChoice = null;
                             customThemeController.clear();
+                          } else {
+                            selectedOrderQuantity = 1;
                           }
                         });
                         _saveDraft();
                       },
                     ),
+                    if (selectedServiceTier == 'drop_off' &&
+                        (_dropOffMaxQuantity > 1 ||
+                            _eventPackage.pricingModel == 'per_bundle')) ...[
+                      const SizedBox(height: 12),
+                      DropOffQuantityStepper(
+                        quantity: _effectiveOrderQuantity,
+                        maxQuantity: _dropOffMaxQuantity,
+                        packageName: _eventPackage.name,
+                        onChanged: (nextQty) {
+                          setState(() => selectedOrderQuantity = nextQty);
+                          _saveDraft();
+                        },
+                      ),
+                    ],
                   ],
                   if ([
                     'buffet_setup',
@@ -2949,6 +3110,7 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                   addons: selectedAddOns,
                   serviceTier: selectedServiceTier,
                   guests: guestCount,
+                  orderQuantity: _effectiveOrderQuantity,
                   hasUnconfirmedRequests:
                       willArrangeOwnAddOns ||
                       specialRequestController.text.trim().isNotEmpty,
@@ -2962,6 +3124,7 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
               addons: selectedAddOns,
               serviceTier: selectedServiceTier,
               guests: guestCount,
+              orderQuantity: _effectiveOrderQuantity,
               compactEstimate: _step == 1,
               onBack: _step > 0 ? () => _goToStep(_step - 1) : null,
               continueLabel: _step == 0 ? 'Continue' : 'Review booking',
@@ -3726,6 +3889,7 @@ class _CustomizationBottomBar extends StatelessWidget {
     required this.addons,
     this.serviceTier,
     this.guests,
+    this.orderQuantity = 1,
     required this.onContinue,
     required this.continueLabel,
     this.onBack,
@@ -3736,6 +3900,7 @@ class _CustomizationBottomBar extends StatelessWidget {
   final List<Map<String, dynamic>> addons;
   final String? serviceTier;
   final int? guests;
+  final int orderQuantity;
   final String continueLabel;
   final VoidCallback? onBack;
   final VoidCallback? onContinue;
@@ -3751,6 +3916,7 @@ class _CustomizationBottomBar extends StatelessWidget {
       addons,
       serviceTier: serviceTier,
       guests: guests,
+      orderQuantity: orderQuantity,
     );
     return total == null ? 'Unavailable' : FeastaPriceFormatter.format(total);
   }

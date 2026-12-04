@@ -1,15 +1,10 @@
-import {normalizeProviderServiceArea} from "@feasta/shared-types";
+import {
+  evaluateProviderServiceAreaCoverage,
+  normalizeEventServiceArea,
+} from "@feasta/shared-types";
 
 import type {CustomerProviderAvailability} from "@/lib/customer/bookings/customer-provider-availability-client";
 import type {ProviderDiscoveryFilters, PublicProvider} from "./provider-types";
-
-function normalizeBestFitArea(value: string, province?: string) {
-  const combined = [value, province].filter(Boolean).join(", ");
-  const direct = normalizeProviderServiceArea(value, province);
-  if (direct || !/,\s*Eastern Visayas\s*$/iu.test(combined)) return direct;
-  const city = normalizeProviderServiceArea(combined.replace(/,\s*Eastern Visayas\s*$/iu, ""));
-  return city?.province === "Leyte" ? city : null;
-}
 
 export type FitEvidence = "match" | "unknown" | "mismatch" | "not-requested";
 export type ProviderBestFit = {
@@ -40,7 +35,7 @@ export function rankProviderBestFits(
   const occasion = filters.planningContext?.eventType;
   const guests = filters.eventContext?.guestCount ?? filters.planningContext?.guestCount;
   const venue = filters.planningContext?.eventVenue;
-  const area = venue ? normalizeBestFitArea(venue.city, venue.province) : null;
+  const area = venue ? normalizeEventServiceArea(venue.city, venue.province) : null;
   const points = (state: FitEvidence) => state === "match" ? 2 : state === "mismatch" ? 0 : 1;
   const seen = new Set<string>();
   return providers.filter((provider) => {
@@ -66,26 +61,34 @@ export function rankProviderBestFits(
       : validMin && validMax && minimum > maximum ? "unknown"
       : (validMin && guests < minimum) || (validMax && guests > maximum) ? "mismatch"
       : validMin && validMax ? "match" : "unknown";
-    const documentedAreas = provider.serviceAreas.flatMap((value) => {
-      const documented = normalizeBestFitArea(value);
-      return documented ? [documented.key] : [];
-    });
-    const areaEvidence: FitEvidence = !venue ? "not-requested"
-      : !area || !documentedAreas.length ? "unknown"
-      : documentedAreas.includes(area.key) ? "match" : "mismatch";
+    const coverage = venue
+      ? evaluateProviderServiceAreaCoverage(
+          provider.serviceAreas,
+          venue.city,
+          venue.province,
+        )
+      : null;
+    const areaEvidence: FitEvidence = !venue
+      ? "not-requested"
+      : !area || !coverage || coverage.status === "provider_areas_unconfigured" || coverage.status === "unrecognized_event_area"
+        ? "unknown"
+        : coverage.status === "covered"
+          ? "match"
+          : "mismatch";
     const evidence = {service, eventType, capacity, area: areaEvidence};
     const explanations: string[] = [];
-    if (availability === "available") explanations.push("Available for your selected schedule");
-    if (service === "match") explanations.push("Matches your selected service");
-    if (eventType === "match") explanations.push(`Supports ${occasion} events`);
-    if (capacity === "match") explanations.push(`Accommodates ${guests!.toLocaleString("en-PH")} guests`);
+    if (availability === "available") explanations.push("Free on your selected date");
+    if (service === "match") explanations.push("Offers the service you selected");
+    if (eventType === "match") explanations.push(`Handles ${occasion} events`);
+    if (capacity === "match") explanations.push(`Fits ${guests!.toLocaleString("en-PH")} guests`);
     if (areaEvidence === "match") explanations.push("Serves your event area");
     return {
       provider, availability, evidence, explanations,
       score: [availability === "available" ? 2 : availability === "unknown" ? 1 : 0,
         points(service), points(eventType), points(capacity), points(areaEvidence), -position],
-      // Keep known contradictions and unavailable providers in the canonical grid,
-      // not in recommendations. Unknown details are explicitly preliminary.
+      // Unavailable providers stay in ranking for budget/category evidence, but
+      // marketplace UI hides them once availability is confirmed. Unknown details
+      // remain preliminary and are never treated as confirmed matches.
       recommended: availability !== "unavailable" &&
         (!selected || service === "match") &&
         !Object.values(evidence).includes("mismatch") && explanations.length > 0,

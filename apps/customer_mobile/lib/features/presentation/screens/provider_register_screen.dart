@@ -36,7 +36,7 @@ class _ProviderRegisterScreenState extends State<ProviderRegisterScreen> {
   final provinceController = TextEditingController(text: 'Leyte');
   final descriptionController = TextEditingController();
 
-  final List<String> serviceAreas = ['Ormoc City'];
+  final List<String> serviceAreas = ['Ormoc City, Leyte'];
   final List<String> eventTypesSupported = [
     'Birthday',
     'Wedding',

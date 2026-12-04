@@ -69,6 +69,7 @@ vi.mock("@/lib/customer/bookings/customer-booking-submission-client", () => ({
   abandonUnresolvedCustomerBookingSubmission: mocks.abandon,
   hasPreviousBookingRequest: () => localStorage.getItem("test:previous-request") === "yes",
   bookingSubmissionRequiresRefundPolicyRefresh: () => false,
+  bookingSubmissionRequiresPreviousRequestRecovery: () => false,
 }));
 
 vi.mock("@/lib/firebase/client", () => ({
@@ -92,13 +93,18 @@ import {EventCustomizationExperience} from "@/components/customer/bookings/event
 vi.mock("@/components/provider/provider-business-location-map", () => ({
   ProviderBusinessLocationMap: (props: {
     initialCoordinates: {latitude: number; longitude: number} | null;
+    previewOnly?: boolean;
     onConfirm: (location: {address: string; city: string; province: string; latitude: number; longitude: number}) => void;
     onCancel: () => void;
-  }) => <div aria-label="Mock event map">
-    <span>{props.initialCoordinates ? "Saved pin" : "No saved pin"}</span>
-    <button type="button" onClick={props.onCancel}>Cancel</button>
-    <button type="button" onClick={() => props.onConfirm({address: "Map venue address", city: "Ormoc City", province: "Leyte", latitude: 11, longitude: 124})}>Confirm this location</button>
-  </div>,
+  }) => props.previewOnly ? (
+    <div aria-hidden="true" data-testid="mock-map-preview" />
+  ) : (
+    <div aria-label="Mock event map">
+      <span>{props.initialCoordinates ? "Saved pin" : "No saved pin"}</span>
+      <button type="button" onClick={props.onCancel}>Cancel</button>
+      <button type="button" onClick={() => props.onConfirm({address: "Map venue address", city: "Ormoc City", province: "Leyte", latitude: 11, longitude: 124})}>Confirm this location</button>
+    </div>
+  ),
 }));
 vi.mock("@/lib/customer/bookings/customer-booking-agreement", async () => {
   const {bookingAgreementFixture} = await import("./booking-agreement-fixture");
@@ -570,34 +576,35 @@ describe("customer booking customization flow", () => {
         placeId: "venue-1", latitude: 11, longitude: 124.6,
       }}} />);
     expect(await screen.findByText(/Filled from your event plan/)).toBeVisible();
-    expect(screen.getByLabelText(/^Event location/)).toHaveValue("Ormoc City, Leyte");
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("123 Venue Street");
-    fireEvent.change(screen.getByLabelText(/^Complete event address/), {target: {value: "Updated venue address"}});
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("Updated venue address");
+    expect(screen.getByText(/serves Ormoc City, Leyte/i)).toBeVisible();
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("123 Venue Street");
+    fireEvent.change(screen.getByLabelText(/^Street details/), {target: {value: "Updated venue address"}});
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("Updated venue address");
+    expect(screen.getByText(/serves Ormoc City, Leyte/i)).toBeVisible();
   });
 
-  it.each(["Event location", "Complete event address"])("confirms and persists a map address, then invalidates the pin on manual %s edits", async (label) => {
+  it("confirms and persists a map address, validates coverage there, then invalidates the pin on manual address edits", async () => {
     render(<EventCustomizationExperience planningOnly initialEventContext={null} detail={detailFixture()} eventServices={[]} />);
     await screen.findByText("Changes save automatically");
     fireEvent.click(screen.getByRole("button", {name: "Choose on map"}));
     expect(screen.getByText("No saved pin")).toBeVisible();
     fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
     expect(screen.queryByLabelText("Mock event map")).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("");
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("");
     fireEvent.click(screen.getByRole("button", {name: "Continue"}));
-    expect(screen.getByText("Enter the complete event address.")).toBeVisible();
+    expect(screen.getByText("Enter the street details for this venue.")).toBeVisible();
     fireEvent.click(screen.getByRole("button", {name: "Choose on map"}));
     fireEvent.click(screen.getByRole("button", {name: "Confirm this location"}));
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("Map venue address");
-    expect(screen.getByLabelText(/^Event location/)).toHaveValue("Ormoc City, Leyte");
-    expect(screen.queryByText("Enter the complete event address.")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("Map venue address");
+    expect(screen.getByText(/serves Ormoc City, Leyte/i)).toBeVisible();
+    expect(screen.queryByText("Enter the street details for this venue.")).not.toBeInTheDocument();
     await waitFor(() => expect(readCustomizationDraft(localStorage, customizationDraftKey("guest", PROVIDER_ID, PACKAGE_ID, "null"))?.event.eventAddress).toBe("Map venue address"));
     fireEvent.click(screen.getByRole("button", {name: "Continue"}));
     expect(screen.getByRole("heading", {name: "Event details"})).toBeVisible();
     expect(screen.getByText("Choose your event date.")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", {name: "Choose on map"}));
+    fireEvent.click(screen.getByRole("button", {name: /View or edit map location/i}));
     expect(screen.getByText("Saved pin")).toBeVisible();
-    fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), {target: {value: "Manual venue"}});
+    fireEvent.change(screen.getByLabelText(/^Street details/), {target: {value: "Manual venue"}});
     expect(screen.queryByLabelText("Mock event map")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Choose on map"}));
     expect(screen.getByText("No saved pin")).toBeVisible();
@@ -625,6 +632,12 @@ describe("customer booking customization flow", () => {
       providerRequestIds: ["request_created_123"],
       created: true,
     });
+  });
+
+  it("hides Check Previous Request when no interrupted submission exists", async () => {
+    render(<EventCustomizationExperience draftOwner="customer:customer-a" detail={detailFixture()} eventServices={[]} />);
+    await screen.findByText(/Changes save automatically|Draft restored/);
+    expect(screen.queryByRole("button", {name: "Check Previous Request"})).toBeNull();
   });
 
   it.each(["confirmed_created", "confirmed_rejected", "unresolved"])("checks a previous package request: %s", async outcome => {
@@ -726,8 +739,8 @@ describe("customer booking customization flow", () => {
     expect(within(summary).getByRole("heading", {name: "Wedding celebration"})).toBeVisible();
     expect(screen.getAllByText("Wedding celebration")).toHaveLength(1);
     expect(summary.querySelector("img")).toBeNull();
-    expect(screen.getByLabelText(/^Event location/)).toHaveValue("Ormoc City");
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveAttribute("rows", "2");
+    expect(screen.getByText(/serves Ormoc City/i)).toBeVisible();
+    expect(screen.getByLabelText(/^Street details/)).toHaveAttribute("rows", "2");
     expect(screen.getByLabelText(/^Special requests/)).toHaveAttribute("rows", "3");
     expect(screen.getByText("Wedding", {exact: true})).toBeVisible();
     const progress = screen.getByRole("navigation", {name: "Booking progress"});
@@ -743,7 +756,7 @@ describe("customer booking customization flow", () => {
     expect(within(progress).getAllByRole("listitem")[0]).toHaveTextContent("completed");
     await user.click(screen.getByRole("button", {name: "Back"}));
     expect(screen.getByLabelText(/^Special requests/)).toHaveValue("Vegetarian meals");
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("Grand Ballroom, Ormoc City");
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("Grand Ballroom, Ormoc City");
     expect(summary).toHaveTextContent("September 20, 2026");
     expect(summary).toHaveTextContent("100");
     await user.click(screen.getByRole("button", {name: "Back to package details"}));
@@ -778,6 +791,15 @@ describe("customer booking customization flow", () => {
     detail.customization = {foods: [], decorations: [], furniture: [], services: []};
     render(<EventCustomizationExperience planningOnly detail={detail} eventServices={[]} />);
     await fillEventDetails();
+    if (hasTiers) {
+      const step1Group = screen.getByRole("radiogroup", {name: "Service level"});
+      expect(within(step1Group).getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
+      await user.click(screen.getByRole("button", {name: "Continue"}));
+      expect(screen.getByRole("heading", {name: "Event details"})).toBeVisible();
+      expect(screen.getByText("Choose a service level to continue.")).toBeVisible();
+      expect(step1Group).toHaveAttribute("aria-invalid", "true");
+      await user.click(within(step1Group).getByText("Drop-Off Catering", {exact: true}));
+    }
     await user.click(screen.getByRole("button", {name: "Continue"}));
     for (const name of ["Food selections", "Decorations", "Furniture", "Included services"]) {
       expect(screen.queryByRole("heading", {name})).not.toBeInTheDocument();
@@ -785,30 +807,25 @@ describe("customer booking customization flow", () => {
     expect(screen.getByText("No additional package options are published.")).toBeVisible();
     const summary = screen.getByRole("complementary", {name: "Package summary"});
     if (hasTiers) {
-      expect(summary).toHaveTextContent("Starting price ? no service level selected");
+      expect(summary).toHaveTextContent(/80,000|Drop-Off/i);
       const group = screen.getByRole("radiogroup", {name: "Service level"});
       expect(group).toHaveAttribute("aria-required", "true");
-      expect(within(group).getAllByRole("radio").every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
       expect(group).toHaveClass("grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))]");
-      await user.click(screen.getByRole("button", {name: "Review booking"}));
-      expect(screen.getByRole("heading", {name: "Customize your package"})).toBeVisible();
-      expect(group).toHaveAttribute("aria-invalid", "true");
-      expect(document.getElementById(group.getAttribute("aria-describedby")!)).toHaveTextContent("Choose a catering service level offered by this package.");
       // Clicking the published description selects the whole card.
-      await user.click(screen.getByText("Package delivery without buffet setup or on-site service staff."));
-      const dropOff = screen.getByRole("radio", {name: "Drop-Off Catering"});
-      expect(dropOff).toBeChecked();
-      expect(within(dropOff.closest("label")!).getByText("Selected")).toBeVisible();
-      expect(dropOff.closest("label")).toHaveClass("focus-within:ring-2");
-      dropOff.focus();
-      await user.keyboard("{ArrowRight}");
-      expect(screen.getByRole("radio", {name: "Buffet Setup"})).toBeChecked();
-      expect(screen.getByRole("radio", {name: "Buffet Setup"})).toHaveFocus();
-      expect(summary).toHaveTextContent("120,000");
-      expect(summary).not.toHaveTextContent("Starting price");
+      await user.click(screen.getByText("Food delivery with provider-defined buffet equipment and setup."));
+      const buffet = screen.getByRole("radio", {name: "Buffet Setup"});
+      expect(buffet).toBeChecked();
+      expect(within(buffet.closest("label")!).getByText("Selected")).toBeVisible();
+      expect(buffet.closest("label")).toHaveClass("focus-within:ring-2");
+      buffet.focus();
       await user.keyboard("{ArrowRight}");
       expect(screen.getByRole("radio", {name: "Full-Service Catering"})).toBeChecked();
+      expect(screen.getByRole("radio", {name: "Full-Service Catering"})).toHaveFocus();
       expect(summary).toHaveTextContent("180,000");
+      expect(summary).not.toHaveTextContent("Starting price");
+      await user.keyboard("{ArrowLeft}");
+      expect(screen.getByRole("radio", {name: "Buffet Setup"})).toBeChecked();
+      expect(summary).toHaveTextContent("120,000");
     }
     await user.click(screen.getByRole("button", {name: "Review booking"}));
     expect(screen.getByRole("heading", {name: "Continue your saved plan"})).toBeVisible();
@@ -816,10 +833,10 @@ describe("customer booking customization flow", () => {
 
   it.each(["drop_off", "buffet_setup", "full_service"] as const)("keeps visual styles optional and eligible only for setup tiers (%s)", async (tier) => {
     const user = userEvent.setup();
-    render(<EventCustomizationExperience planningOnly detail={detailFixture(packageSource)} eventServices={[]} />);
-    await fillEventDetails();
-    await user.click(screen.getByRole("button", {name: "Continue"}));
     const names = {drop_off: "Drop-Off Catering", buffet_setup: "Buffet Setup", full_service: "Full-Service Catering"};
+    render(<EventCustomizationExperience planningOnly detail={detailFixture(packageSource)} eventServices={[]} />);
+    await fillEventDetails({serviceTier: names[tier]});
+    await user.click(screen.getByRole("button", {name: "Continue"}));
     await user.click(screen.getByRole("radio", {name: names[tier]}));
     if (tier === "drop_off") {
       expect(screen.queryByRole("radiogroup", {name: "Theme inspiration"})).not.toBeInTheDocument();
@@ -841,7 +858,7 @@ describe("customer booking customization flow", () => {
     const detail = detailFixture(packageSource);
     detail.customization = {foods: ["Lechon", "Grilled fish"], decorations: ["Lanterns"], furniture: ["Round tables"], services: ["Delivery", "Venue cleanup"]};
     const first = render(<EventCustomizationExperience planningOnly detail={detail} eventServices={[]} />);
-    await fillEventDetails();
+    await fillEventDetails({serviceTier: "Buffet Setup"});
     await user.click(screen.getByRole("button", {name: "Continue"}));
     expect(screen.getAllByText("Delivery")).toHaveLength(1);
     expect(screen.getByText("Venue cleanup")).toBeVisible();
@@ -960,7 +977,8 @@ describe("customer booking customization flow", () => {
     Object.assign(detail.packageRecord, {sharedContractVersion: 2, pricingModel: "per_bundle", foodInclusions: ["Fixed rice"], equipmentInclusions: ["Shared warmer"]});
     detail.customization = {foods: ["Fixed rice"], decorations: ["Shared flowers"], furniture: ["Shared chairs"], services: ["Shared delivery"]};
     render(<EventCustomizationExperience planningOnly detail={detail} eventServices={[]}/>);
-    await fillEventDetails();
+    // Start on Full-Service so buffet-only inclusions are not already merged into the included list.
+    await fillEventDetails({serviceTier: "Full-Service Catering"});
     await user.click(screen.getByRole("button", {name: "Continue"}));
     expect(screen.getByRole("heading", {name: "Customize your package"})).toBeVisible();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
@@ -1009,10 +1027,9 @@ describe("customer booking customization flow", () => {
       options:[{id:"chicken",name:"Chicken Afritada"},{id:"pork",name:"Pork Menudo"}]}];
     render(<EventCustomizationExperience detail={detail} eventServices={[]}/>);
     fireEvent.change(screen.getByRole("combobox",{name:"Event type"}),{target:{value:"wedding"}});
-    await fillEventDetails();
+    await fillEventDetails({serviceTier: "Drop-Off Catering"});
     expect(await screen.findByText("Maria's Catering is available")).toBeVisible();
     await user.click(screen.getByRole("button",{name:"Continue"}));
-    await user.click(screen.getByRole("radio",{name:/Drop-Off Catering/}));
     await user.click(screen.getByRole("button",{name:"Review booking"}));
     expect(screen.getByRole("alert")).toHaveTextContent(/required number/);
     expect(mocks.submitBooking).not.toHaveBeenCalled();
@@ -1045,13 +1062,19 @@ describe("customer booking customization flow", () => {
     await fillEventDetails();
     expect(await screen.findByText("Maria's Catering is available")).toBeVisible();
     await user.click(screen.getByRole("button", {name: "Continue"}));
-    await user.click(screen.getByRole("button", {name: "Review booking"}));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Choose a catering service level offered by this package.",
-    );
+    expect(screen.getByRole("heading", {name: "Event details"})).toBeVisible();
+    expect(screen.getByText("Choose a service level to continue.")).toBeVisible();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
 
-    await user.click(screen.getByRole("radio", {name: /Full-Service Catering/u}));
+    fireEvent.click(
+      within(screen.getByRole("radiogroup", {name: "Service level"})).getByText(
+        "Full-Service Catering",
+        {exact: true},
+      ),
+    );
+    expect(await screen.findByText("Maria's Catering is available")).toBeVisible();
+    await user.click(screen.getByRole("button", {name: "Continue"}));
+    expect(await screen.findByRole("heading", {name: "Customize your package"})).toBeVisible();
     expect(screen.getByRole("radio", {name: /No visual style/u})).toBeChecked();
     await user.click(screen.getByRole("radio", {name: /Garden/u}));
     await user.type(screen.getByLabelText("Visual notes"), "Lanterns");
@@ -1094,7 +1117,7 @@ describe("customer booking customization flow", () => {
   it("prevents continuing when the selected calendar date becomes booked", async () => {
     mocks.loadCalendar.mockResolvedValue({month: "2026-09", dates: []});
     render(<EventCustomizationExperience detail={detailFixture(packageSource)} eventServices={[]} />);
-    await fillEventDetails();
+    await fillEventDetails({serviceTier: "Buffet Setup"});
     expect(await screen.findByText("Maria's Catering is available")).toBeVisible();
     mocks.loadCalendar.mockResolvedValue({month: "2026-09", dates: [{date: "2026-09-20", state: "booked"}]});
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
@@ -1114,11 +1137,10 @@ describe("customer booking customization flow", () => {
     }});
     detail.packageRecord.price = 2000;
     render(<EventCustomizationExperience detail={detail} eventServices={[]} />);
-    await fillEventDetails();
+    await fillEventDetails({serviceTier: "Drop-Off Catering"});
     expect(await screen.findByText("Maria's Catering is available")).toBeVisible();
     await user.click(screen.getByRole("button", {name: "Continue"}));
     const sidebar = screen.getByText("Your package").closest("aside")!;
-    await user.click(screen.getByRole("radio", {name: /Drop-Off Catering/u}));
     expect(sidebar).toHaveTextContent("2,000");
     await user.click(screen.getByRole("radio", {name: /Buffet Setup/u}));
     expect(sidebar).toHaveTextContent("5,000");
@@ -1181,8 +1203,10 @@ describe("customer booking customization flow", () => {
     fireEvent.click(screen.getByRole("button", {name: "Continue"}));
     expect(screen.getByRole("checkbox", {name: "Lechon"})).toBeChecked();
     expect(screen.queryByRole("radio", {name: /Full-Service Catering/u})).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", {name: /Buffet Setup/u})).not.toBeChecked();
-    expect(screen.queryByLabelText("Visual notes")).not.toBeInTheDocument();
+    // Sole remaining published tier is applied automatically on Step 1.
+    expect(screen.getByRole("radio", {name: /Buffet Setup/u})).toBeChecked();
+    expect(screen.getByRole("radio", {name: /No visual style/u})).toBeChecked();
+    expect(screen.getByLabelText("Visual notes")).toHaveValue("");
   });
 });
 
@@ -1214,18 +1238,18 @@ describe("Event List explicit restore and edit", () => {
     const before = JSON.stringify(readCustomerEventList());
     render(<EventCustomizationExperience planningOnly draftOwner="customer:customer-a" detail={detail()} eventServices={[]} />);
     fireEvent.click(await screen.findByRole("button", {name: /^Use Maria/}, {timeout: 5000}));
-    await waitFor(() => expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("Saved ballroom"));
+    await waitFor(() => expect(screen.getByLabelText(/^Street details/)).toHaveValue("Saved ballroom"));
     expect(screen.getByLabelText(/^Number of guests/)).toHaveValue(100);
     expect(screen.getByLabelText(/Special requests/i)).toHaveValue("");
     expect(JSON.stringify(readCustomerEventList())).toBe(before);
-    fireEvent.change(screen.getByLabelText(/^Complete event address/), {target: {value: "Editable venue"}});
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("Editable venue");
+    fireEvent.change(screen.getByLabelText(/^Street details/), {target: {value: "Editable venue"}});
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("Editable venue");
   });
   it("lets customers decline shared details", async () => {
     addCustomerEventListItem(sharedSource());
     render(<EventCustomizationExperience planningOnly draftOwner="customer:customer-a" detail={detail()} eventServices={[]} />);
     fireEvent.click(await screen.findByRole("button", {name: "Enter new details"}));
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("");
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("");
     expect(screen.queryByRole("region", {name: "Reuse event details"})).toBeNull();
   });
   it("requires a choice between conflicting plans", async () => {
@@ -1234,14 +1258,14 @@ describe("Event List explicit restore and edit", () => {
     render(<EventCustomizationExperience planningOnly draftOwner="customer:customer-a" detail={detail()} eventServices={[]} />);
     await screen.findByText(/Saved event details conflict/);
     expect(screen.getAllByRole("button", {name: /^Use Maria/})).toHaveLength(2);
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("");
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("");
   });
   it("preserves an existing draft instead of offering shared details", async () => {
     addCustomerEventListItem(sharedSource());
     saveCustomizationDraft(localStorage, customizationDraftKey("customer:customer-a", PROVIDER_ID, PACKAGE_ID, "null"),
       {...baseDraft, event: {...baseDraft.event, eventAddress: "Existing draft"}});
     render(<EventCustomizationExperience planningOnly draftOwner="customer:customer-a" detail={detail()} eventServices={[]} />);
-    await waitFor(() => expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("Existing draft"));
+    await waitFor(() => expect(screen.getByLabelText(/^Street details/)).toHaveValue("Existing draft"));
     expect(screen.queryByRole("region", {name: "Reuse event details"})).toBeNull();
   });
   it("does not apply a source removed during calendar verification", async () => {
@@ -1253,16 +1277,16 @@ describe("Event List explicit restore and edit", () => {
     removeCustomerEventListItem("other-package");
     finish({month: "2026-09", dates: []});
     await waitFor(() => expect(screen.queryByRole("button", {name: /^Use Maria/})).toBeNull());
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("");
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("");
   });
   it("checks the new provider calendar and omits an unavailable schedule", async () => {
     addCustomerEventListItem(sharedSource());
     mocks.loadCalendar.mockResolvedValueOnce({month: "2026-09", dates: [{date: "2026-09-20", state: "unavailable"}]});
     render(<EventCustomizationExperience planningOnly draftOwner="customer:customer-a" detail={detail()} eventServices={[]} />);
     fireEvent.click(await screen.findByRole("button", {name: /^Use Maria/}));
-    await waitFor(() => expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("Saved ballroom"));
+    await waitFor(() => expect(screen.getByLabelText(/^Street details/)).toHaveValue("Saved ballroom"));
     expect(mocks.loadCalendar).toHaveBeenCalledWith(PROVIDER_ID, "2026-09");
-    expect(screen.getByLabelText(/^Start time/)).toHaveValue("");
+    expect(screen.getByLabelText(/Start time|drop-off time/i)).toHaveValue("");
   });
   it("hides shared details on account switch and logout", async () => {
     addCustomerEventListItem(sharedSource());
@@ -1319,7 +1343,7 @@ describe("Event List explicit restore and edit", () => {
     else if (scenario !== "intent-only") await screen.findByText(scenario === "customer" ? /Your session changed/ : /no other draft has been loaded/);
     await new Promise(resolve => setTimeout(resolve, 450));
     expect(screen.queryByRole("button", {name: "Submit booking request"})).toBeNull();
-    expect(screen.getByLabelText(/^Complete event address/)).toBeVisible();
+    expect(screen.getByLabelText(/^Street details/)).toBeVisible();
     expect(mocks.submitBooking).not.toHaveBeenCalled();
   });
   it.each(["success", "success-empty", "success-edited", "success-provider", "failure", "confirmed_created", "confirmed_rejected", "unresolved"])("updates the submitted Event List only after %s", async outcome => {
@@ -1340,6 +1364,9 @@ describe("Event List explicit restore and edit", () => {
       return booking;
     });
     if (outcome === "failure") mocks.submitBooking.mockRejectedValue(new Error("Request failed"));
+    if (!outcome.startsWith("success") && outcome !== "failure") {
+      localStorage.setItem("test:previous-request", "yes");
+    }
     mocks.reconcile.mockResolvedValue({outcome, booking});
     function ListCount() {
       const {count} = useCustomerEventList();
@@ -1379,7 +1406,7 @@ describe("Event List explicit restore and edit", () => {
     await open(false, false);
     await screen.findByText(/Saved configuration restored/);
     expect(screen.getByText("Step 1 of 3")).toBeVisible();
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("Saved ballroom");
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("Saved ballroom");
     expect(screen.getByLabelText(/^Number of guests/)).toHaveValue(100);
     fireEvent.change(screen.getByLabelText(/^Special requests/i), {target: {value: "Edited in Step 1"}});
     fireEvent.click(screen.getByRole("button", {name: "Confirm restored options"}));
@@ -1427,7 +1454,7 @@ describe("Event List explicit restore and edit", () => {
     addCustomerEventListItem(other);
     const {unrelatedKey, unrelated} = await open();
     await screen.findByText(/Saved configuration restored/);
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("Saved ballroom");
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("Saved ballroom");
     expect(screen.getByLabelText(/^Number of guests/)).toHaveValue(100);
     fireEvent.change(screen.getByLabelText(/^Special requests/i), {target: {value: "Updated request"}});
     fireEvent.click(screen.getByRole("button", {name: "Confirm restored options"}));
@@ -1491,13 +1518,13 @@ describe("Event List explicit restore and edit", () => {
   });
   it("missing saved configuration never falls back to an unrelated draft", async () => {
     await open(false, false); await screen.findByText(/no other draft has been loaded/);
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("");
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("");
     expect(readCustomerEventList()).toHaveLength(0);
   });
   it("blocks guest restoration after a signed-in identity appears", async () => {
     mocks.auth.currentUser = {uid: "another-account"};
     await open(); await screen.findByText(/Your session changed/);
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("");
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("");
     expect(mocks.submitBooking).not.toHaveBeenCalled();
   });
   it("restores only the selected entry for the authenticated customer", async () => {
@@ -1508,7 +1535,7 @@ describe("Event List explicit restore and edit", () => {
     render(<EventCustomizationExperience draftOwner="customer:customer-a" eventListEditProviderId={PROVIDER_ID}
       detail={detail()} eventServices={[]} />);
     await screen.findByText(/Saved configuration restored/);
-    expect(screen.getByLabelText(/^Complete event address/)).toHaveValue("Saved ballroom");
+    expect(screen.getByLabelText(/^Street details/)).toHaveValue("Saved ballroom");
     expect(mocks.submitBooking).not.toHaveBeenCalled();
   });
 });
@@ -1669,7 +1696,7 @@ describe("Review Booking Event List save", () => {
   });
 });
 
-async function fillEventDetails() {
+async function fillEventDetails(options?: {serviceTier?: string}) {
   const date = screen.getByLabelText(/^Event date/);
   if (date.tagName === "INPUT") {
     fireEvent.change(date, {target: {value: "2026-09-20"}});
@@ -1677,10 +1704,27 @@ async function fillEventDetails() {
     fireEvent.click(date);
     fireEvent.click(await screen.findByRole("button", {name: "September 20, 2026, Available"}));
   }
-  fireEvent.change(screen.getByLabelText(/^Start time/), {target: {value: "18:00"}});
-  fireEvent.change(screen.getByLabelText(/^End time/), {target: {value: "22:00"}});
+  // Step 1 wraps the radiogroup in a Field <label>, so prefer exact title text over role name.
+  const serviceLevel = screen.queryByRole("radiogroup", {name: "Service level"});
+  if (serviceLevel && options?.serviceTier) {
+    fireEvent.click(within(serviceLevel).getByText(options.serviceTier, {exact: true}));
+  }
+  // Hint text lives inside <label>, so avoid loose /End time/ matches on the start field.
+  const start =
+    screen.queryByLabelText(/^Event Start Time/i) ??
+    screen.queryByLabelText(/^Estimated Drop-Off Time/i);
+  const end =
+    screen.queryByLabelText(/^Event End Time/i) ??
+    screen.queryByLabelText(/^Estimated drop-off end time$/i);
+  if (start) fireEvent.change(start, {target: {value: "18:00"}});
+  if (end) fireEvent.change(end, {target: {value: "22:00"}});
   fireEvent.change(screen.getByLabelText(/^Number of guests/iu), {target: {value: "100"}});
-  fireEvent.change(screen.getByLabelText(/^Complete event address/iu), {
+  // Coverage city is derived from the map. Confirm when the pin has not been set yet.
+  if (screen.queryByRole("button", {name: "Choose on map"})) {
+    fireEvent.click(screen.getByRole("button", {name: "Choose on map"}));
+    fireEvent.click(screen.getByRole("button", {name: "Confirm this location"}));
+  }
+  fireEvent.change(screen.getByLabelText(/^Street details/iu), {
     target: {value: "Grand Ballroom, Ormoc City"},
   });
 }

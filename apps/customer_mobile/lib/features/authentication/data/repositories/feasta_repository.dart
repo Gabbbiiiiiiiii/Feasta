@@ -1023,6 +1023,7 @@ class FeastaRepository {
     required String customerArrangedAddOnsNote,
     required String specialRequest,
     String? serviceTier,
+    int orderQuantity = 1,
     String? packageThemeId,
   }) async {
     await _requireVerifiedActiveCustomer();
@@ -1054,6 +1055,7 @@ class FeastaRepository {
         customerArrangedAddOnsNote: customerArrangedAddOnsNote,
         specialRequest: specialRequest,
         serviceTier: serviceTier,
+        orderQuantity: orderQuantity,
         packageThemeId: packageThemeId,
       ),
     );

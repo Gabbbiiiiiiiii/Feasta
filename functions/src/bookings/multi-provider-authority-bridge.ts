@@ -274,6 +274,7 @@ export async function prepareTrustedMultiProviderSubmission(
           eventEndTime,
           guestCount,
           services: request.services,
+          eventLocation: envelope.event.eventLocation,
         },
         existingBookings,
       };

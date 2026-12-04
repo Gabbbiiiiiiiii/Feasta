@@ -1,7 +1,7 @@
 {
   "canonicalSource": "packages/shared-types",
   "archive": "feasta-shared-types-0.1.0.tgz",
-  "sha256": "57cfb29d72ce5ffd91c0df41fa7e78658256d61898f92d061b4daae737c4e421",
+  "sha256": "c73558c206d42ffc5584a146a7630be88d66a6929364fe3266b24b9899508dc4",
   "files": [
     "dist/authentication.d.ts",
     "dist/authentication.js",
@@ -41,6 +41,8 @@
     "dist/provider-package-v2.d.cts",
     "dist/provider-registration.d.ts",
     "dist/provider-registration.js",
+    "dist/provider-service-area.cjs",
+    "dist/provider-service-area.d.cts",
     "dist/provider-service-area.d.ts",
     "dist/provider-service-area.js",
     "dist/provider.d.ts",

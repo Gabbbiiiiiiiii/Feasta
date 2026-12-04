@@ -33,7 +33,7 @@ it("preserves manual entry when map configuration is missing and allows cancel",
   vi.stubEnv("NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_API_KEY", "");
   const cancel = vi.fn();
   render(<CustomerEventAddressMap coordinates={null} onConfirm={vi.fn()} onCancel={cancel} />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Enter your complete event address manually");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Enter street details manually");
   expect(screen.getByRole("button", {name: "Confirm this location"})).toBeDisabled();
   fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
   expect(cancel).toHaveBeenCalledOnce();
@@ -83,7 +83,7 @@ it("preserves provider labels and default fallback", async () => {
 it("shows a manual fallback when the Maps SDK cannot load", async () => {
   mocks.loaderFails = true;
   render(<CustomerEventAddressMap coordinates={null} onConfirm={vi.fn()} onCancel={vi.fn()} />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("The map could not be loaded. Enter your complete event address manually instead.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The map could not be loaded. Enter street details manually instead.");
   expect(screen.getByRole("button", {name: "Confirm this location"})).toBeDisabled();
 });
 

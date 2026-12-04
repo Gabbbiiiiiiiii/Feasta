@@ -106,6 +106,13 @@ export function decodeDocument(value: unknown, ownerUid: string): PlanningDocume
           !Array.isArray(c.foodChoiceSelections))) invalid();
       if (c.sharedContractVersion !== 2 && Array.isArray(c.foodChoiceSelections) &&
           c.foodChoiceSelections.length) invalid();
+      if (typeof c.orderQuantity === "number" && c.orderQuantity > 1) {
+        if (e.kind !== "catering_package" || c.serviceTier !== "drop_off") invalid();
+        const pricing = c.pricingContext as RecordValue | null | undefined;
+        if (pricing?.pricingModel === "per_pax") invalid();
+        if (typeof pricing?.maxDropOffOrderQuantity === "number" &&
+            c.orderQuantity > pricing.maxDropOffOrderQuantity) invalid();
+      }
       uniqueBy(c.foodChoiceSelections,r => String(r.groupId));
       uniqueBy(c.selectedEventServices,r => String(r.source ?? "")+":"+r.providerId+":"+r.id);
       uniqueBy(c.selectedAddOns,r => String(r.source)+":"+r.providerId+":"+r.addonId);

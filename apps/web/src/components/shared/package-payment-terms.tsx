@@ -1,6 +1,6 @@
 "use client";
 
-import {CircleDollarSign} from "lucide-react";
+import {Info} from "lucide-react";
 import {useEffect, useId, useLayoutEffect, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 
@@ -32,9 +32,47 @@ function paymentTermsModel(source: PackagePaymentTermsSource): PaymentTermsModel
   };
 }
 
-function PaymentTermsDetails({model}: {model: PaymentTermsModel}) {
+function PaymentTermsDetails({
+  model,
+  compact = false,
+}: {
+  model: PaymentTermsModel;
+  compact?: boolean;
+}) {
   if (!model.deposit) {
-    return <p className="text-muted-foreground">100% due after booking acceptance</p>;
+    return (
+      <p className={compact ? "text-[11px] leading-4 text-muted-foreground" : "text-muted-foreground"}>
+        100% due after booking acceptance
+      </p>
+    );
+  }
+  if (compact) {
+    return (
+      <dl className="grid gap-1 text-[11px] leading-4 text-muted-foreground">
+        <div>
+          <dt className="inline font-semibold text-foreground">Down payment</dt>
+          <span aria-hidden="true"> &middot; </span>
+          <dd className="inline">{model.depositDetail}</dd>
+        </div>
+        {model.bothAllowed ? (
+          <div>
+            <dt className="inline font-semibold text-foreground">Full payment</dt>
+            <span aria-hidden="true"> &middot; </span>
+            <dd className="inline">Customers may also pay 100% upfront</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt className="inline font-semibold text-foreground">Balance due</dt>
+          <span aria-hidden="true"> &middot; </span>
+          <dd className="inline">Remaining balance is due {model.timing} before the event</dd>
+        </div>
+        <div>
+          <dt className="inline font-semibold text-foreground">Short notice</dt>
+          <span aria-hidden="true"> &middot; </span>
+          <dd className="inline">Under 72 hours: full payment required</dd>
+        </div>
+      </dl>
+    );
   }
   return (
     <dl className="grid gap-1.5 text-muted-foreground">
@@ -61,19 +99,29 @@ function PaymentTermsDetails({model}: {model: PaymentTermsModel}) {
 }
 
 /** Normal package terms, independent of a booking's checkout eligibility. Version 2 uses the canonical 24-hour deadline. */
-export function PackagePaymentTerms({source}: {source: PackagePaymentTermsSource}) {
+export function PackagePaymentTerms({
+  source,
+  compact = false,
+}: {
+  source: PackagePaymentTermsSource;
+  compact?: boolean;
+}) {
   const model = paymentTermsModel(source);
   if (!model) return null;
 
   return (
     <div
-      className="grid gap-2 rounded-xl border border-primary/15 bg-secondary p-3 text-xs"
+      className={
+        compact
+          ? "grid gap-1.5 rounded-xl border border-primary/15 bg-feasta-canvas p-2.5 text-xs"
+          : "grid gap-2 rounded-xl border border-primary/15 bg-secondary p-3 text-xs"
+      }
       aria-label="Payment terms"
     >
-      <span className="w-fit rounded-full border border-border bg-white px-2.5 py-1 font-semibold text-primary-strong">
+      <span className="w-fit rounded-full border border-border bg-white px-2.5 py-0.5 text-[11px] font-semibold text-primary-strong">
         {model.bothAllowed ? "Down Payment & Full Payment" : model.deposit ? "Down Payment" : "Full payment"}
       </span>
-      <PaymentTermsDetails model={model} />
+      <PaymentTermsDetails model={model} compact={compact} />
     </div>
   );
 }
@@ -189,10 +237,19 @@ export function PackagePaymentTermsCardHint({
 
   if (!model) return null;
 
+  const policyLabel = model.bothAllowed
+    ? "Down Payment & Full Payment"
+    : model.deposit
+      ? "Down Payment"
+      : "Full payment";
+
   return (
     <div
       ref={rootRef}
-      className="relative z-10 mt-1.5 flex max-w-full flex-wrap items-center gap-1.5 sm:mt-2 sm:gap-2"
+      className={[
+        "relative z-10 flex max-w-full flex-wrap items-center",
+        compact ? "mt-1" : "mt-1.5",
+      ].join(" ")}
       onMouseEnter={() => {
         cancelClose();
         hoverOpenRef.current = true;
@@ -200,23 +257,19 @@ export function PackagePaymentTermsCardHint({
       }}
       onMouseLeave={scheduleClose}
     >
-      <span
-        className={[
-          "inline-flex h-6 w-fit items-center rounded-full border border-border bg-muted px-2.5 text-xs font-semibold leading-none text-primary-strong",
-          compact ? "hidden sm:inline-flex" : "",
-        ].join(" ")}
-      >
-        {model.bothAllowed ? "Down Payment & Full Payment" : model.deposit ? "Down Payment" : "Full payment"}
-      </span>
       <button
         ref={buttonRef}
         type="button"
         aria-label="Payment info"
+        title="Payment info"
         aria-expanded={open}
         aria-controls={panelId}
         className={[
-          "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-transparent bg-primary px-2 text-xs font-semibold leading-none text-primary-foreground shadow-[0_4px_10px_rgba(9,59,38,0.18)] transition-[transform,filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-[0.98] sm:px-2.5",
-          compact ? "max-sm:px-2" : "",
+          "inline-flex max-w-full items-center gap-0.5 rounded-full border border-border bg-muted font-medium leading-none text-primary-strong",
+          "transition-[background-color,border-color,color] hover:border-primary/25 hover:bg-secondary",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+          // Match compact card meta labels (e.g. STARTING FROM at 10px); keep payment copy a step smaller.
+          "h-4 px-1.5 text-[9px]",
         ].join(" ")}
         onClick={(event) => {
           event.preventDefault();
@@ -229,8 +282,12 @@ export function PackagePaymentTermsCardHint({
           event.stopPropagation();
         }}
       >
-        <CircleDollarSign aria-hidden="true" className="size-3" />
-        <span className={compact ? "max-sm:sr-only" : undefined}>Payment info</span>
+        <span className="min-w-0 truncate text-[9px] leading-none">{policyLabel}</span>
+        <Info
+          aria-hidden="true"
+          className="size-3 shrink-0 opacity-75"
+          strokeWidth={1.75}
+        />
       </button>
       {mounted && open
         ? createPortal(

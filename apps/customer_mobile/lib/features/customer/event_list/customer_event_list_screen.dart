@@ -13,9 +13,11 @@ import 'event_list_catalog.dart';
 import 'event_list_configuration_summary.dart';
 import 'event_list_controller.dart';
 import 'event_list_customization_controller.dart';
+import 'event_list_interactive_helpers.dart';
 import 'event_list_review_controller.dart';
 import 'event_list_review_models.dart';
 import 'event_list_scope.dart';
+import 'drop_off_quantity_stepper.dart';
 
 class CustomerEventListScreen extends StatefulWidget {
   const CustomerEventListScreen({
@@ -42,6 +44,13 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
   bool _busy = false;
   bool _checkingPhoneForBooking = false;
   bool _clearDialogOpen = false;
+  final Map<String, int> _optimisticQuantities = <String, int>{};
+  final Map<String, Timer> _quantityTimers = <String, Timer>{};
+  final Set<String> _savingQuantityKeys = <String>{};
+  final Set<String> _deletingKeys = <String>{};
+  bool _clearingList = false;
+  Map<String, MobileProviderDateReadiness> _providerReadiness = const {};
+  String _readinessSignature = '';
   EventListCustomizationController? _customization;
   late final FeastaRepository _repository =
       widget.repository ?? FeastaRepository();
@@ -79,6 +88,54 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
     if (mounted) setState(() {});
   }
 
+  void _scheduleReadinessSync(CustomerEventList list) {
+    final targets = <String, ({String providerId, String providerName, String eventDate, String eventLocation})>{};
+    for (final entry in list.entries) {
+      final config = entry.configuration;
+      if (config == null || config.event.eventDate.trim().isEmpty) continue;
+      targets.putIfAbsent(
+        entry.providerId,
+        () => (
+          providerId: entry.providerId,
+          providerName: entry.providerName,
+          eventDate: config.event.eventDate.trim(),
+          eventLocation: config.event.eventLocation.trim(),
+        ),
+      );
+    }
+    final sig = targets.values
+        .map((t) => '${t.providerId}:${t.eventDate}:${t.eventLocation}')
+        .join('|');
+    if (sig == _readinessSignature) return;
+    _readinessSignature = sig;
+    if (targets.isEmpty) {
+      if (_providerReadiness.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() => _providerReadiness = const {});
+        });
+      }
+      return;
+    }
+    unawaited(
+      Future.wait(
+        targets.values.map(
+          (t) => checkMobileProviderDateReadiness(
+            providerId: t.providerId,
+            providerName: t.providerName,
+            eventDate: t.eventDate,
+            eventLocation: t.eventLocation,
+            repository: _repository,
+          ),
+        ),
+      ).then((results) {
+        if (!mounted || sig != _readinessSignature) return;
+        setState(() {
+          _providerReadiness = {for (final r in results) r.providerId: r};
+        });
+      }),
+    );
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
@@ -90,12 +147,76 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
 
   @override
   void dispose() {
+    for (final timer in _quantityTimers.values) {
+      timer.cancel();
+    }
+    _quantityTimers.clear();
     WidgetsBinding.instance.removeObserver(this);
     _review?.removeListener(_reviewChanged);
     _review?.dispose();
     _customization?.removeListener(_reviewChanged);
     _customization?.dispose();
     super.dispose();
+  }
+
+  CustomerEventListEntry _effectiveEntry(CustomerEventListEntry entry) {
+    final overrideQty = _optimisticQuantities[entry.identity.key];
+    if (overrideQty == null || entry.configuration == null) return entry;
+    final updated = entry.configuration!.copyWithDropOffQuantity(overrideQty);
+    if (updated == null) return entry;
+    return CustomerEventListEntry(
+      providerId: entry.providerId,
+      packageId: entry.packageId,
+      packageName: entry.packageName,
+      providerName: entry.providerName,
+      estimatedPrice: entry.estimatedPrice,
+      imageUrl: entry.imageUrl,
+      configuration: updated,
+    );
+  }
+
+  void _scheduleDropOffQuantityChange(
+    CustomerEventListEntry entry,
+    int nextQty,
+    EventListController controller,
+    EventListAuthSession session,
+  ) {
+    final key = entry.identity.key;
+    setState(() => _optimisticQuantities[key] = nextQty);
+    _quantityTimers[key]?.cancel();
+    _quantityTimers[key] = Timer(const Duration(milliseconds: 450), () async {
+      _quantityTimers.remove(key);
+      if (!mounted || session != controller.authentication.session) return;
+      setState(() => _savingQuantityKeys.add(key));
+      try {
+        final result = await controller.updateDropOffQuantity(
+          entry.identity,
+          nextQty,
+        );
+        if (!mounted || session != controller.authentication.session) return;
+        setState(() {
+          _savingQuantityKeys.remove(key);
+          _optimisticQuantities.remove(key);
+        });
+        if (result != EventListResult.saved) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  eventListMessage(result, cloud: controller.cloudActive),
+                ),
+              ),
+            );
+        }
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          _savingQuantityKeys.remove(key);
+          _optimisticQuantities.remove(key);
+        });
+      }
+    });
   }
 
   @override
@@ -180,10 +301,30 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
         session != controller.authentication.session) {
       return;
     }
-    await _run(() {
-      _customization?.invalidate();
-      return controller.clear();
-    });
+    setState(() => _clearingList = true);
+    try {
+      await _run(() {
+        _customization?.invalidate();
+        return controller.clear();
+      });
+    } finally {
+      if (mounted) setState(() => _clearingList = false);
+    }
+  }
+
+  Future<void> _removeWithSkeleton(
+    String deleteKey,
+    Future<EventListResult> Function() action, {
+    required EventListAuthSession expectedSession,
+  }) async {
+    setState(() => _deletingKeys.add(deleteKey));
+    try {
+      await _run(action, expectedSession: expectedSession);
+    } finally {
+      if (mounted) {
+        setState(() => _deletingKeys.remove(deleteKey));
+      }
+    }
   }
 
   Future<void> _openPackageFlow(
@@ -280,6 +421,9 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
     final authorized =
         session.customerUid != null || controller.isGuestPlanning;
     final list = controller.list;
+    if (list != null) {
+      _scheduleReadinessSync(list);
+    }
     final providerCount = controller.cloudActive
         ? _cloudProviderCount(controller)
         : (list == null ? 0 : groupEventList(list).length);
@@ -300,7 +444,7 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
         surfaceTintColor: Colors.transparent,
         foregroundColor: AppColors.primary,
         leading: BackButton(
-          onPressed: () => returnToCustomerRoot(Navigator.of(context)),
+          onPressed: () => returnToCustomerRootWithBusy(context),
         ),
         title: const Text(
           'My Event List',
@@ -383,13 +527,13 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                 if (list.entries.isEmpty &&
                     controller.unsupportedCloudEntries.isEmpty)
                   _EmptyEventList(
-                    onBrowse: () => returnToCustomerRoot(Navigator.of(context)),
+                    onBrowse: () => returnToCustomerRootWithBusy(context),
                   ),
                 if (list.entries.isNotEmpty) ...[
                   for (final group in groupEventList(list))
                     for (final entry in group.entries)
                       _card(
-                        entry,
+                        _effectiveEntry(entry),
                         controller,
                         session,
                         duplicateProvider:
@@ -402,7 +546,8 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                     context: context,
                     prices:
                         controller.cloudActive &&
-                            controller.cloudDocument != null
+                            controller.cloudDocument != null &&
+                            _optimisticQuantities.isEmpty
                         ? ((controller.cloudDocument!.toJson()['entries']
                                       as List?) ??
                                   const [])
@@ -419,13 +564,12 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                                 return raw.toDouble();
                               })
                               .toList()
-                        : list.entries
-                              .map<double?>(
-                                (entry) => entry.configuration == null
-                                    ? entry.estimatedPrice
-                                    : entry.configuration!.estimatedTotal,
-                              )
-                              .toList(),
+                        : list.entries.map<double?>((rawEntry) {
+                            final effective = _effectiveEntry(rawEntry);
+                            return effective.configuration == null
+                                ? effective.estimatedPrice
+                                : effective.configuration!.estimatedTotal;
+                          }).toList(),
                     cloudVerified:
                         !controller.cloudActive ||
                         controller.cloudServerConfirmed,
@@ -445,7 +589,7 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              onPressed: () => returnToCustomerRoot(Navigator.of(context)),
+              onPressed: () => returnToCustomerRootWithBusy(context),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -609,12 +753,105 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
     ],
   );
 
+  Widget _deletingCardSkeleton({required String label}) => Semantics(
+    label: label,
+    liveRegion: true,
+    child: Card(
+      key: const ValueKey('event_list_deleting_skeleton'),
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const FeastaSkeleton(width: 36, height: 36, borderRadius: 18),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FeastaSkeleton(width: 130, height: 14, borderRadius: 999),
+                      SizedBox(height: 6),
+                      FeastaSkeleton(width: 180, height: 11, borderRadius: 999),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Text(
+                    'Removing…',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.secondaryTextAccessible,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FeastaSkeleton(width: 76, height: 76, borderRadius: 12),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FeastaSkeleton(width: 160, height: 14, borderRadius: 999),
+                      SizedBox(height: 8),
+                      FeastaSkeleton(width: 110, height: 11, borderRadius: 999),
+                      SizedBox(height: 6),
+                      FeastaSkeleton(width: 140, height: 11, borderRadius: 999),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            const Divider(color: AppColors.border, height: 1),
+            const SizedBox(height: 12),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                FeastaSkeleton(width: 64, height: 13, borderRadius: 999),
+                FeastaSkeleton(width: 84, height: 16, borderRadius: 999),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const FeastaSkeleton(
+              width: double.infinity,
+              height: 44,
+              borderRadius: 999,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget _readOnlyCard(
     Map<String, dynamic> entry,
     EventListController controller,
     EventListAuthSession session,
   ) {
     final name = entry['name'] as String;
+    final identity = entry['identity'] as String;
+    if (_clearingList || _deletingKeys.contains(identity)) {
+      return _deletingCardSkeleton(
+        label: _clearingList ? 'Clearing Event List' : 'Removing $name',
+      );
+    }
     final providerName = entry['providerName'] as String;
     final kind = entry['kind'] as String;
     final imageUrl = entry['imageUrl'] as String?;
@@ -633,10 +870,9 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
               removeSemanticsLabel: 'Remove $name',
               onRemove: _busy || controller.saving
                   ? null
-                  : () => _run(
-                      () => controller.removeCloudEntry(
-                        entry['identity'] as String,
-                      ),
+                  : () => _removeWithSkeleton(
+                      identity,
+                      () => controller.removeCloudEntry(identity),
                       expectedSession: session,
                     ),
             ),
@@ -710,6 +946,14 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
     EventListAuthSession session, {
     required bool duplicateProvider,
   }) {
+    final deleteKey = entry.identity.key;
+    if (_clearingList || _deletingKeys.contains(deleteKey)) {
+      return _deletingCardSkeleton(
+        label: _clearingList
+            ? 'Clearing Event List'
+            : 'Removing ${entry.packageName}',
+      );
+    }
     final reviewResult = _review!.resultFor(entry);
     final reviewMessage = reviewResult.status.message.trim();
     final showReviewStatus =
@@ -734,7 +978,15 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
     final bookingBlocked =
         actionBlocked ||
         duplicateProvider ||
+        _savingQuantityKeys.isNotEmpty ||
         (controller.cloudActive && !controller.cloudServerConfirmed);
+    final readiness = _providerReadiness[entry.providerId];
+    final config = entry.configuration;
+    final showDropOffStepper =
+        entry.kind == 'catering_package' &&
+        config != null &&
+        config.canAdjustDropOffQuantity &&
+        !controller.isGuestPlanning;
 
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8),
@@ -749,11 +1001,38 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
               removeSemanticsLabel: 'Remove ${entry.packageName}',
               onRemove: _busy
                   ? null
-                  : () => _run(() {
-                      _customization?.invalidate(identity: entry.identity);
-                      return controller.removePackage(entry.identity);
-                    }, expectedSession: session),
+                  : () => _removeWithSkeleton(
+                      deleteKey,
+                      () {
+                        _customization?.invalidate(identity: entry.identity);
+                        return controller.removePackage(entry.identity);
+                      },
+                      expectedSession: session,
+                    ),
             ),
+            if (readiness != null &&
+                readiness.status != MobileProviderReadinessStatus.unknown) ...[
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: readiness.isBlocked
+                      ? const Color(0xFFFEF2F2)
+                      : AppColors.primarySubtle,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  readiness.label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: readiness.isBlocked
+                        ? const Color(0xFFB91C1C)
+                        : AppColors.primaryStrong,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -793,6 +1072,22 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                 ),
               ],
             ),
+            if (showDropOffStepper) ...[
+              const SizedBox(height: 10),
+              DropOffQuantityStepper(
+                quantity: config.effectiveOrderQuantity,
+                maxQuantity: config.dropOffOrderLimit,
+                packageName: entry.packageName,
+                disabled: _busy || controller.saving,
+                saving: _savingQuantityKeys.contains(entry.identity.key),
+                onChanged: (nextQty) => _scheduleDropOffQuantityChange(
+                  entry,
+                  nextQty,
+                  controller,
+                  session,
+                ),
+              ),
+            ],
             if (showReviewStatus || hasPriceChange) ...[
               const SizedBox(height: 10),
               Container(

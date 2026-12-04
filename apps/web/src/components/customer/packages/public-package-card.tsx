@@ -65,23 +65,25 @@ export function PublicPackageCard({
         packageRecord.serviceOptions?.[tier] !==
         undefined,
     );
+  const occasionLabels = packageRecord.eventType
+    ? formatPackageOccasionLabels(packageRecord, humanizeProviderValue)
+    : [];
 
   return (
     <article
       className={[
-        "group relative flex w-full min-w-0 flex-col overflow-hidden",
-        "rounded-[18px] border border-feasta-border-soft bg-white sm:rounded-[22px]",
-        "shadow-[0_4px_18px_rgb(0_75_59/0.035)]",
-        "transition-[transform,border-color,box-shadow,filter] duration-300 ease-in-out",
-        "relative z-0 hover:z-20 focus-within:z-20",
-        "hover:border-primary/20 md:motion-safe:hover:scale-105 md:motion-safe:hover:-translate-y-[10px] md:motion-safe:focus-within:scale-105 md:motion-safe:focus-within:-translate-y-[10px]",
-        "hover:shadow-[0_20px_25px_rgba(0,0,0,0.3)] hover:brightness-110 focus-within:shadow-[0_20px_25px_rgba(0,0,0,0.3)] focus-within:brightness-110",
+        "group relative flex h-full w-full min-w-0 flex-col overflow-hidden",
+        "rounded-[18px] border border-feasta-border-soft bg-white",
+        "shadow-[0_4px_16px_rgb(0_75_59/0.04)]",
+        "transition-[transform,border-color,box-shadow] duration-200 ease-out",
+        "z-0 hover:z-20 focus-within:z-20",
+        "hover:border-primary/25",
+        "md:motion-safe:hover:-translate-y-1 md:motion-safe:focus-within:-translate-y-1",
+        "hover:shadow-[0_14px_28px_rgb(0_75_59/0.1)] focus-within:shadow-[0_14px_28px_rgb(0_75_59/0.1)]",
         "motion-reduce:transform-none",
       ].join(" ")}
     >
-      {/* Package image */}
-
-      <div className={`relative grid shrink-0 ${compact ? "aspect-[16/10] sm:aspect-[3/1]" : "aspect-[16/9]"} place-items-center overflow-hidden bg-feasta-surface-muted`}>
+      <div className="relative grid aspect-[16/10] shrink-0 place-items-center overflow-hidden bg-feasta-surface-muted">
         {primaryImage ? (
           // Package image URLs are HTTPS-only values from the public package boundary.
           // eslint-disable-next-line @next/next/no-img-element
@@ -90,18 +92,18 @@ export function PublicPackageCard({
             alt={`${packageRecord.name} package from ${packageRecord.providerName}`}
             loading="lazy"
             decoding="async"
-            className="absolute inset-0 size-full object-cover transition-transform duration-slow group-hover:scale-[1.035] motion-reduce:transform-none"
+            className="absolute inset-0 size-full object-cover transition-transform duration-slow group-hover:scale-[1.03] motion-reduce:transform-none"
           />
         ) : (
-          <div className="grid justify-items-center gap-1.5 text-feasta-text-tertiary sm:gap-2">
-            <span className="grid size-10 place-items-center rounded-2xl bg-white/75 shadow-sm sm:size-12">
+          <div className="grid justify-items-center gap-1 text-feasta-text-tertiary">
+            <span className="grid size-9 place-items-center rounded-2xl bg-white/80 shadow-sm">
               <PackageOpen
                 aria-hidden="true"
-                className="size-5 sm:size-6"
+                className="size-4"
               />
             </span>
 
-            <span className="text-[10px] font-semibold sm:text-xs">
+            <span className="text-[10px] font-semibold">
               Package image
             </span>
           </div>
@@ -110,28 +112,29 @@ export function PublicPackageCard({
         {primaryImage ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/15 via-transparent to-transparent"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent"
           />
         ) : null}
 
-        {packageRecord.eventType ? (
-          <span className="absolute left-2 right-2 top-2 w-fit max-w-[calc(100%-1rem)] break-words rounded-full border border-white/70 bg-white/95 px-2 py-1 text-[10px] font-extrabold text-primary-strong shadow-sm backdrop-blur sm:left-3 sm:right-3 sm:top-3 sm:max-w-[calc(100%-1.5rem)] sm:px-3 sm:py-1.5 sm:text-[11px]">
-            {formatPackageOccasionLabels(packageRecord, humanizeProviderValue).join(", ")}
+        {occasionLabels.length > 0 ? (
+          <span className="absolute left-2.5 top-2.5 max-w-[calc(100%-1.25rem)] break-words rounded-full border border-white/80 bg-white/95 px-2.5 py-1 text-[10px] font-extrabold leading-snug text-primary-strong shadow-sm backdrop-blur">
+            {occasionLabels.join(", ")}
           </span>
         ) : null}
       </div>
 
-      {/* Package content */}
-
-      <div className={`flex min-w-0 flex-1 flex-col ${compact ? "p-2.5 sm:p-3" : "p-3"}`}>
+      <div className={`flex min-w-0 flex-1 flex-col ${compact ? "gap-1.5 p-3" : "gap-3 p-4"}`}>
         <div className="min-w-0">
-          <div className="flex items-start justify-between gap-2 sm:gap-4">
-            <Heading aria-label={packageRecord.name} className={`${compact ? "line-clamp-2 text-[13px] sm:text-base" : "text-lg"} min-w-0 break-words font-extrabold leading-tight tracking-[-0.025em] text-primary transition-colors group-hover:text-primary-pressed`}>
+          <div className="flex items-start justify-between gap-2">
+            <Heading
+              aria-label={packageRecord.name}
+              className={`${compact ? "line-clamp-2 text-sm leading-5" : "text-lg"} min-w-0 break-words font-extrabold tracking-[-0.025em] text-primary transition-colors group-hover:text-primary-pressed`}
+            >
               <Link
                 href={packageHref}
                 aria-label={`View ${packageRecord.name} package details`}
                 className={[
-                  "before:absolute before:inset-0 before:rounded-[18px] sm:before:rounded-[22px]",
+                  "before:absolute before:inset-0 before:rounded-[18px]",
                   "focus-visible:outline-none",
                   "focus-visible:before:ring-2",
                   "focus-visible:before:ring-primary",
@@ -145,12 +148,12 @@ export function PublicPackageCard({
 
             <ArrowUpRight
               aria-hidden="true"
-              className="mt-0.5 size-4 shrink-0 text-feasta-text-tertiary transition-[color,transform] duration-normal group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary sm:size-[18px]"
+              className="mt-0.5 size-4 shrink-0 text-feasta-text-tertiary transition-[color,transform] duration-normal group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary"
             />
           </div>
 
           {showProvider ? (
-            <p className="mt-1 line-clamp-1 text-[11px] text-feasta-text-secondary sm:text-sm">
+            <p className="mt-1 line-clamp-1 text-[11px] text-feasta-text-secondary sm:text-xs">
               By{" "}
               <Link
                 href={providerProfileHref(
@@ -166,15 +169,13 @@ export function PublicPackageCard({
         </div>
 
         {packageRecord.description ? (
-          <p className={`${compact ? "mt-1 line-clamp-1 text-[11px] leading-4 sm:line-clamp-2 sm:text-sm sm:leading-5" : "mt-3 line-clamp-3 text-sm leading-5"} break-words text-feasta-text-secondary`}>
+          <p className={`${compact ? "line-clamp-1 text-[11px] leading-4 sm:text-xs sm:leading-5" : "line-clamp-3 text-sm leading-5"} break-words text-feasta-text-secondary`}>
             {packageRecord.description}
           </p>
         ) : null}
 
-        {/* Planning information */}
-
         {(!compact && packageRecord.eventType) || guestRange ? (
-          <dl className={`mt-2 grid min-w-0 gap-2 sm:mt-3 sm:gap-3 ${compact ? "" : "border-t border-feasta-divider pt-3 sm:grid-cols-2"}`}>
+          <dl className={`grid min-w-0 ${compact ? "" : "gap-2 border-t border-feasta-divider pt-3 sm:grid-cols-2"}`}>
             {!compact && packageRecord.eventType ? (
               <div className="flex min-w-0 items-start gap-2">
                 <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-secondary text-primary-strong">
@@ -190,18 +191,21 @@ export function PublicPackageCard({
                   </dt>
 
                   <dd className="mt-0.5 break-words text-xs font-bold leading-5 text-foreground">
-                    {formatPackageOccasionLabels(packageRecord, humanizeProviderValue).join(", ")}
+                    {occasionLabels.join(", ")}
                   </dd>
                 </div>
               </div>
             ) : null}
 
             {guestRange ? (
-              <div className="flex min-w-0 items-start gap-1.5 sm:gap-2">
-                <span className={compact ? "mt-0.5 shrink-0 text-primary-strong" : "grid size-8 shrink-0 place-items-center rounded-lg bg-secondary text-primary-strong"}>
+              <div className={compact
+                ? "inline-flex max-w-full items-center gap-1.5 text-[11px] text-feasta-text-secondary"
+                : "flex min-w-0 items-start gap-2"}
+              >
+                <span className={compact ? "shrink-0 text-primary-strong" : "grid size-8 shrink-0 place-items-center rounded-lg bg-secondary text-primary-strong"}>
                   <UsersRound
                     aria-hidden="true"
-                    className="size-3.5 sm:size-4"
+                    className={compact ? "size-3.5" : "size-4"}
                   />
                 </span>
 
@@ -210,7 +214,10 @@ export function PublicPackageCard({
                     Guests
                   </dt>
 
-                  <dd className="mt-0.5 break-words text-[11px] font-bold leading-4 text-foreground sm:text-xs sm:leading-5">
+                  <dd className={compact
+                    ? "truncate font-semibold text-foreground"
+                    : "mt-0.5 break-words text-xs font-bold leading-5 text-foreground"}
+                  >
                     {guestRange}
                   </dd>
                 </div>
@@ -219,10 +226,8 @@ export function PublicPackageCard({
           </dl>
         ) : null}
 
-        {/* Inclusion highlights */}
-
         {!compact && packageRecord.inclusions.length > 0 ? (
-          <div className="mt-3 border-t border-feasta-divider pt-3">
+          <div className="border-t border-feasta-divider pt-3">
             <p className="text-[11px] font-extrabold uppercase tracking-[0.09em] text-feasta-text-tertiary">
               What&apos;s included
             </p>
@@ -258,11 +263,9 @@ export function PublicPackageCard({
           </div>
         ) : null}
 
-        {/* Price */}
-
-        <div className={layout === "provider-profile" ? "mt-auto pt-8" : "mt-auto pt-1.5 sm:pt-2"}>
+        <div className={`mt-auto grid ${compact ? "gap-1.5 border-t border-feasta-divider pt-2" : "gap-2 border-t border-feasta-divider pt-2.5"}`}>
           {!compact && serviceTiers.length > 0 ? (
-            <ul className="mb-3 flex flex-wrap gap-1.5">
+            <ul className="flex flex-wrap gap-1.5">
               {serviceTiers.map((tier) => (
                 <li
                   key={tier}
@@ -273,9 +276,13 @@ export function PublicPackageCard({
               ))}
             </ul>
           ) : null}
-          <div className={`flex gap-2 border-t border-feasta-divider pt-2 sm:gap-3 sm:pt-3 ${layout === "provider-profile" ? "flex-col" : "flex-col sm:flex-row sm:flex-wrap sm:items-end sm:justify-between"}`}>
+
+          <div className={compact
+            ? "flex min-w-0 flex-wrap items-end justify-between gap-x-2 gap-y-1"
+            : "min-w-0"}
+          >
             <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-feasta-text-tertiary sm:text-[11px]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.08em] text-feasta-text-tertiary">
                 {serviceTiers.length > 0
                   ? "Starting from"
                   : "Package price"}
@@ -285,14 +292,36 @@ export function PublicPackageCard({
                 amount={packageRecord.price}
                 suffix={priceSuffix}
                 unknownLabel={unknownPriceLabel}
-                className={`mt-0.5 sm:mt-1 ${compact ? "[&>span:first-child]:text-base sm:[&>span:first-child]:text-xl" : ""}`}
+                className={`mt-0.5 ${compact ? "[&>span:first-child]:text-lg" : ""}`}
               />
-              <PackagePaymentTermsCardHint source={packageRecord} compact={compact} />
             </div>
 
+            {compact ? (
+              <span
+                aria-hidden="true"
+                className="inline-flex items-center gap-0.5 text-[11px] font-extrabold text-primary-strong sm:text-xs"
+              >
+                View package
+                <ArrowUpRight
+                  aria-hidden="true"
+                  className="size-3.5 transition-transform duration-normal group-hover:-translate-y-0.5 group-hover:translate-x-0.5 motion-reduce:transform-none"
+                />
+              </span>
+            ) : null}
+          </div>
+
+          <PackagePaymentTermsCardHint source={packageRecord} compact={compact} />
+
+          {!compact ? (
             <span
               aria-hidden="true"
-              className="inline-flex min-h-8 items-center gap-1 text-[11px] font-extrabold text-primary-strong sm:min-h-11 sm:text-xs"
+              className={[
+                "relative z-10 inline-flex w-full items-center justify-center gap-1.5",
+                "min-h-9 rounded-full bg-secondary px-3",
+                "text-[11px] font-extrabold text-primary-strong",
+                "transition-colors group-hover:bg-primary group-hover:text-primary-foreground",
+                "sm:min-h-10 sm:text-xs",
+              ].join(" ")}
             >
               View package
 
@@ -301,7 +330,7 @@ export function PublicPackageCard({
                 className="size-3.5 transition-transform duration-normal group-hover:-translate-y-0.5 group-hover:translate-x-0.5 motion-reduce:transform-none"
               />
             </span>
-          </div>
+          ) : null}
         </div>
       </div>
     </article>

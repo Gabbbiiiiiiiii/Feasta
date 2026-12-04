@@ -1,6 +1,11 @@
 "use client";
 
 import {
+  evaluateProviderServiceAreaCoverage,
+  formatProviderServiceAreasSummary,
+  normalizeEventServiceArea,
+} from "@feasta/shared-types";
+import {
   ArrowRight,
   Search,
   SearchX,
@@ -32,7 +37,7 @@ import {formatCustomerEventTime, MIN_PLANNING_BUDGET} from "@/lib/customer/plann
 import {budgetOffers} from "@/lib/customer/providers/provider-budget-fit";
 import type {PublicProviderDetail} from "@/lib/customer/providers/provider-detail-types";
 import {ProviderIndustrySelector} from "./provider-industry-selector";
-import {ProviderLogoCard} from "./provider-logo-card";
+import {ProviderLogoCard, type ProviderCardAreaCoverage} from "./provider-logo-card";
 
 export function ProviderResults({
   page,
@@ -134,6 +139,14 @@ export function ProviderResults({
   const currentAvailabilityStatus = availabilityRequestKey === requestKey
     ? availabilityStatus
     : "idle";
+  // When the selected event date/time has been checked, hide providers the
+  // trusted availability callable marked unavailable (full capacity, blocked
+  // date, lead time, guest limits, etc.). Unchecked pages stay browseable.
+  const listedProviders = availabilityIsCurrent
+    ? page.providers.filter(
+      (provider) => availabilityByProvider.get(provider.id)?.available === true,
+    )
+    : page.providers;
   const hasEventPlanningContext = Boolean(
     filters.eventContext || filters.planningContext,
   );
@@ -141,6 +154,10 @@ export function ProviderResults({
     filters.search.length > 0 ||
     filters.serviceType !== "all" ||
     filters.category !== "all" || Boolean(filters.categories?.length);
+  const unavailableForSelectedEvent =
+    availabilityIsCurrent &&
+    page.providers.length > 0 &&
+    listedProviders.length === 0;
 
   const activeFilterLabels = [
     ...(filters.categories ?? []).map((code) => serviceCategoryName(code, serviceCategoryOptions)),
@@ -226,7 +243,7 @@ export function ProviderResults({
      EMPTY STATE
      ====================================================================== */
 
-  if (page.providers.length === 0) {
+  if (listedProviders.length === 0) {
     const allProvidersHref = providerDiscoveryHref({
       ...filters,
       search: "",
@@ -238,9 +255,25 @@ export function ProviderResults({
         ? {...filters.eventContext, serviceType: "all"}
         : null,
     });
+    const clearEventHref = providerDiscoveryHref({
+      ...filters,
+      cursor: null,
+      eventContext: null,
+      planningContext: null,
+    });
     const hasIndustryChoices = serviceCategoryOptions.some(
       (option) => option.status === "active",
     );
+    const emptyTitle = unavailableForSelectedEvent
+      ? "No providers available for this date."
+      : filtered
+        ? "No providers match those filters."
+        : "No public providers yet.";
+    const emptyDescription = unavailableForSelectedEvent
+      ? "Providers on this page are at capacity, blocked, or otherwise unavailable for your selected schedule. Try another date or browse without an event date."
+      : filtered
+        ? "Try broadening your search or removing one of the active filters."
+        : "Approved public event providers will appear here when they become available.";
     return (
       <section className="grid min-w-0 gap-5" aria-labelledby="provider-results-title">
         {budgetPanel}
@@ -259,7 +292,7 @@ export function ProviderResults({
 
         <div className="relative grid max-w-md justify-items-center">
           <span className="grid size-14 place-items-center rounded-2xl bg-secondary text-primary-strong">
-            {filtered ? (
+            {filtered || unavailableForSelectedEvent ? (
               <SearchX
                 aria-hidden="true"
                 className="size-6"
@@ -277,18 +310,37 @@ export function ProviderResults({
           </p>
 
           <h1 id="provider-results-title" tabIndex={-1} className="mt-2 text-2xl font-extrabold tracking-[-0.035em] text-foreground">
-            {filtered
-              ? "No providers match those filters."
-              : "No public providers yet."}
+            {emptyTitle}
           </h1>
 
           <p className="mt-3 max-w-sm text-sm leading-6 text-feasta-text-secondary">
-            {filtered
-              ? "Try broadening your search or removing one of the active filters."
-              : "Approved public event providers will appear here when they become available."}
+            {emptyDescription}
           </p>
 
-          {filtered ? (
+          {unavailableForSelectedEvent ? (
+            <Link
+              href={clearEventHref}
+              className={[
+                "mt-6 inline-flex min-h-11 items-center justify-center",
+                "gap-2 rounded-full bg-primary px-5",
+                "text-sm font-bold text-primary-foreground",
+                "shadow-brand-soft",
+                "transition-[transform,background-color]",
+                "duration-normal",
+                "hover:-translate-y-0.5 hover:bg-primary-hover",
+                "focus-visible:outline-none focus-visible:ring-2",
+                "focus-visible:ring-primary focus-visible:ring-offset-2",
+                "motion-reduce:transform-none",
+              ].join(" ")}
+            >
+              <Search
+                aria-hidden="true"
+                className="size-4"
+              />
+
+              Browse without this date
+            </Link>
+          ) : filtered ? (
             <Link
               href={allProvidersHref}
               className={[
@@ -312,7 +364,7 @@ export function ProviderResults({
               View all providers
             </Link>
           ) : null}
-          {filtered && hasIndustryChoices ? (
+          {filtered && !unavailableForSelectedEvent && hasIndustryChoices ? (
             <p className="mt-3 text-xs font-semibold text-feasta-text-tertiary">
               Or choose another industry above.
             </p>
@@ -328,15 +380,54 @@ export function ProviderResults({
     filters.cursor,
   );
   const bestFitContext = hasEventPlanningContext || filters.category !== "all" || Boolean(filters.categories?.length);
-  const recommendations = bestFitContext ? fits.filter((fit) => fit.recommended).slice(0, 4) : [];
+  const listedIds = new Set(listedProviders.map((provider) => provider.id));
+  const recommendations = bestFitContext
+    ? fits.filter((fit) => fit.recommended && listedIds.has(fit.provider.id)).slice(0, 4)
+    : [];
   const recommendedIds = new Set(recommendations.map((fit) => fit.provider.id));
   const {sections, remaining} = bestFitContext
-    ? {sections: [], remaining: page.providers.filter((provider) => !recommendedIds.has(provider.id))}
+    ? {sections: [], remaining: listedProviders.filter((provider) => !recommendedIds.has(provider.id))}
     : providerDiscoverySections(
-      page,
+      {...page, providers: listedProviders},
       filters,
       serviceCategoryOptions,
     );
+
+  const plannedVenue = filters.planningContext?.eventVenue ?? null;
+  const plannedEventArea = plannedVenue
+    ? normalizeEventServiceArea(plannedVenue.city, plannedVenue.province)
+    : null;
+
+  function areaCoverageFor(provider: PublicProvider): ProviderCardAreaCoverage | null {
+    if (!plannedVenue || !plannedEventArea) return null;
+    const coverage = evaluateProviderServiceAreaCoverage(
+      provider.serviceAreas,
+      plannedVenue.city,
+      plannedVenue.province,
+    );
+    if (coverage.status === "covered") {
+      return {
+        status: "covered",
+        eventAreaLabel: plannedEventArea.city,
+        coveredSummary: formatProviderServiceAreasSummary(provider.serviceAreas, 2),
+      };
+    }
+    if (coverage.status === "out_of_coverage") {
+      return {
+        status: "out_of_coverage",
+        eventAreaLabel: plannedEventArea.city,
+        coveredSummary: formatProviderServiceAreasSummary(provider.serviceAreas, 2),
+      };
+    }
+    return null;
+  }
+
+  const remainingCovered = plannedEventArea
+    ? remaining.filter((provider) => areaCoverageFor(provider)?.status !== "out_of_coverage")
+    : remaining;
+  const remainingOutOfCoverage = plannedEventArea
+    ? remaining.filter((provider) => areaCoverageFor(provider)?.status === "out_of_coverage")
+    : [];
 
   function providerGrid(providers: readonly PublicProvider[]) {
     return (
@@ -351,6 +442,7 @@ export function ProviderResults({
               authenticated: authenticatedCustomer,
               favorited: favoriteProviderIds.has(provider.id),
             }}
+            areaCoverage={areaCoverageFor(provider)}
             fitExplanations={recommendedIds.has(provider.id)
               ? fits.find((fit) => fit.provider.id === provider.id)?.explanations
               : undefined}
@@ -400,12 +492,15 @@ export function ProviderResults({
             >
               Showing{" "}
               <span className="font-bold text-foreground">
-                {page.providers.length}
+                {listedProviders.length}
               </span>{" "}
-              {page.providers.length === 1
+              {listedProviders.length === 1
                 ? "provider"
                 : "providers"}{" "}
-              on this page.
+              on this page
+              {availabilityIsCurrent && listedProviders.length < page.providers.length
+                ? ` (${page.providers.length - listedProviders.length} unavailable for this date hidden)`
+                : ""}.
             </p>
             {!hasEventPlanningContext ? (
               <p className="mt-2 text-sm text-feasta-text-secondary">
@@ -415,7 +510,9 @@ export function ProviderResults({
             {filters.eventContext ? (
               <p className="mt-2 text-sm text-feasta-text-secondary" aria-live="polite">
                 {currentAvailabilityStatus === "loading" ? "Checking provider availability…" : null}
-                {currentAvailabilityStatus === "ready" ? "Availability checked for the providers on this page." : null}
+                {currentAvailabilityStatus === "ready"
+                  ? "Only providers free on your selected date are shown."
+                  : null}
                 {currentAvailabilityStatus === "error" ? <>
                   {availabilityError} {authenticatedCustomer ? (
                     <button type="button" onClick={() => setRetryAttempt((attempt) => attempt + 1)} className="min-h-10 rounded-lg px-2 font-bold text-primary-strong underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Retry availability check</button>
@@ -476,12 +573,12 @@ export function ProviderResults({
         <section aria-labelledby="provider-best-fit-title" className="grid min-w-0 gap-3 rounded-[22px] border border-primary/15 bg-secondary/50 p-4 sm:p-5">
           <header>
             <h2 id="provider-best-fit-title" className="text-xl font-extrabold tracking-tight text-foreground">Best matches on this page</h2>
-            <p className="mt-1 text-sm text-feasta-text-secondary">Providers that match your selected services and event details.</p>
-            <p className="mt-1 text-xs leading-5 text-feasta-text-secondary">Based on this page only. Confirmed availability comes first, then service, occasion, guest capacity, and documented service area. Missing details are not confirmed matches.</p>
+            <p className="mt-1 text-sm text-feasta-text-secondary">Providers that fit the service and event details you chose.</p>
+            <p className="mt-1 text-xs leading-5 text-feasta-text-secondary">Based on this page only. We prioritize who is free on your date, then service type, event type, guest count, and service area.</p>
             <p className="mt-1 text-xs leading-5 text-feasta-text-secondary">{!authenticatedCustomer
-              ? "Preliminary matches only. Availability has not been checked. Sign in as a customer to check your schedule."
-              : !filters.eventContext ? "Availability has not been checked. Add a valid date, start and end time, and guest count."
-              : "Availability and booking lead time are validated by the existing schedule check."}</p>
+              ? "These providers match your service. Sign in to check who is free on your date."
+              : !filters.eventContext ? "Add your event date, time, and guest count to see who is free."
+              : "Providers listed here are free on your selected date."}</p>
           </header>
           {recommendations.length ? providerGrid(recommendations.map((fit) => fit.provider)) : (
             <p className="text-sm text-feasta-text-secondary" role="status">No supported best-fit matches on this page. You can still browse the providers below or update your event details.</p>
@@ -504,12 +601,25 @@ export function ProviderResults({
           {providerGrid(section.providers)}
         </section>
       ))}
-      {remaining.length > 0 && (sections.length > 0 || recommendations.length > 0) ? (
+      {remainingCovered.length > 0 && (sections.length > 0 || recommendations.length > 0) ? (
         <section aria-labelledby="remaining-provider-results-title" className="grid min-w-0 gap-4">
           <h2 id="remaining-provider-results-title" className="text-xl font-extrabold tracking-tight text-foreground">More providers</h2>
-          {providerGrid(remaining)}
+          {providerGrid(remainingCovered)}
         </section>
-      ) : providerGrid(remaining)}
+      ) : remainingCovered.length > 0 ? providerGrid(remainingCovered) : null}
+      {remainingOutOfCoverage.length > 0 && plannedEventArea ? (
+        <section aria-labelledby="outside-area-provider-results-title" className="grid min-w-0 gap-3 rounded-[22px] border border-feasta-border-soft bg-feasta-canvas/70 p-4 sm:p-5">
+          <header>
+            <h2 id="outside-area-provider-results-title" className="text-lg font-extrabold tracking-tight text-foreground">
+              Outside {plannedEventArea.label}
+            </h2>
+            <p className="mt-1 text-xs leading-5 text-feasta-text-secondary">
+              These providers do not serve {plannedEventArea.label}. Shown for reference only — booking requests for {plannedEventArea.city} cannot be submitted to them.
+            </p>
+          </header>
+          {providerGrid(remainingOutOfCoverage)}
+        </section>
+      ) : null}
     </section>
   );
 }
