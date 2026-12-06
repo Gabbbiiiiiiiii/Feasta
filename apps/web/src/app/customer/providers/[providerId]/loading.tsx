@@ -26,7 +26,7 @@ export default function PublicProviderDetailLoading() {
       </div>
       <div className="rounded-[26px] border border-feasta-border-soft bg-white p-5 sm:p-6">
         <div className="h-6 w-44 animate-pulse rounded bg-primary-tint motion-reduce:animate-none" />
-        <div className="mt-5 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="mt-5 grid min-w-0 auto-rows-fr grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4">
           {Array.from({length: 8}, (_, index) => (
             <div
               key={index}

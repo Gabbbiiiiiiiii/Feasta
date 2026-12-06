@@ -497,9 +497,105 @@ export function computeTieredCappedCommissionInCentavos(
 }
 
 /**
+ * Front-loaded allocation of a frozen customer-paid
+ * FEASTA service fee across split settlements.
+ *
+ * The entire fee accrues on the first successful
+ * settlement (settledBefore === 0). Later settlements
+ * accrue 0 so deposit + balance still sum to the
+ * frozen total exactly once.
+ */
+export function allocateFrontLoadedFixedTotal(
+  input: {
+    totalInCentavos: number;
+    settledBeforeInCentavos: number;
+    settledAfterInCentavos: number;
+  },
+): number | null {
+  const {
+    totalInCentavos,
+    settledBeforeInCentavos,
+    settledAfterInCentavos,
+  } = input;
+
+  if (
+    !isNonNegativeSafeInteger(totalInCentavos) ||
+    !isNonNegativeSafeInteger(settledBeforeInCentavos) ||
+    !isNonNegativeSafeInteger(settledAfterInCentavos) ||
+    settledAfterInCentavos < settledBeforeInCentavos
+  ) {
+    return null;
+  }
+
+  const accruedBefore =
+    settledBeforeInCentavos === 0 ? 0 : totalInCentavos;
+  const accruedAfter =
+    settledAfterInCentavos === 0 ? 0 : totalInCentavos;
+
+  return accruedAfter - accruedBefore;
+}
+
+/**
+ * Required upfront for customer-paid deposit_then_balance:
+ * service deposit (already computed on service subtotal) + full fee.
+ * When the service deposit covers the full subtotal, upfront is gross.
+ */
+export function computeCustomerPaidDepositUpfrontInCentavos(
+  input: {
+    serviceSubtotalInCentavos: number;
+    platformFeeInCentavos: number;
+    serviceDepositInCentavos: number;
+  },
+): number | null {
+  const {
+    serviceSubtotalInCentavos,
+    platformFeeInCentavos,
+    serviceDepositInCentavos,
+  } = input;
+
+  if (
+    !isNonNegativeSafeInteger(serviceSubtotalInCentavos) ||
+    serviceSubtotalInCentavos <= 0 ||
+    !isNonNegativeSafeInteger(platformFeeInCentavos) ||
+    !isNonNegativeSafeInteger(serviceDepositInCentavos) ||
+    serviceDepositInCentavos <= 0 ||
+    serviceDepositInCentavos > serviceSubtotalInCentavos
+  ) {
+    return null;
+  }
+
+  const gross =
+    serviceSubtotalInCentavos + platformFeeInCentavos;
+
+  if (!Number.isSafeInteger(gross) || gross <= 0) {
+    return null;
+  }
+
+  if (serviceDepositInCentavos === serviceSubtotalInCentavos) {
+    return gross;
+  }
+
+  const upfront =
+    serviceDepositInCentavos + platformFeeInCentavos;
+
+  if (
+    !Number.isSafeInteger(upfront) ||
+    upfront <= 0 ||
+    upfront > gross
+  ) {
+    return null;
+  }
+
+  return upfront;
+}
+
+/**
  * Allocates a frozen booking commission total
  * across cumulative collected gross so split
  * payments reconcile to the snapshotted total.
+ *
+ * Legacy proportional split. Customer-paid flat
+ * settlements use allocateFrontLoadedFixedTotal.
  */
 export function allocateCumulativeFixedTotal(
   input: {

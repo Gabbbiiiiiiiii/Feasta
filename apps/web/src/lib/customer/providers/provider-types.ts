@@ -37,6 +37,9 @@ export type PublicProvider = {
   approvalLabel: "Approved";
   /** Existing aggregate maintained by the canonical customer favorite transaction. */
   favoriteCount?: number | null;
+  /** Denormalized from trusted subscription entitlement projection. */
+  isPremiumSubscriber?: boolean;
+  subscriptionDiscoveryBoost?: number;
 };
 
 export type ProviderDiscoveryPage = {

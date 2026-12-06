@@ -3,6 +3,7 @@ import Link from "next/link";
 import {Suspense} from "react";
 import ProviderDashboardLoading from "./provider-dashboard-loading";
 import {LimitedProviderDashboard} from "@/components/provider/limited-provider-dashboard";
+import {ProviderDashboardPremiumPromo} from "@/components/provider/subscription/provider-dashboard-premium-promo";
 import {SummaryCard} from "@/components/data";
 import {PageHeading} from "@/components/layout/page-heading";
 import {StatusBadge} from "@/components/shared/status-badge";
@@ -10,6 +11,7 @@ import {requireProvider, requireProviderIdentityAccess} from "@/lib/auth/session
 import {getProviderDashboardData} from "@/lib/provider/dashboard/provider-dashboard-service";
 import {getLimitedProviderDashboardData} from "@/lib/provider/dashboard/limited-provider-dashboard-service";
 import type {ProviderDashboardItem} from "@/lib/provider/dashboard/provider-dashboard-types";
+import {getProviderSubscriptionWorkspace} from "@/lib/provider/subscription/provider-subscription-service";
 
 export default function ProviderPage() {
   return <Suspense fallback={<ProviderDashboardLoading />}><ProviderDashboardContent /></Suspense>;
@@ -18,7 +20,12 @@ export default function ProviderPage() {
 async function ProviderDashboardContent() {
   const account = requireProviderIdentityAccess(await requireProvider());
   if (!account.emailVerified) return <LimitedProviderDashboard dashboard={await getLimitedProviderDashboardData()} />;
-  const dashboard = await getProviderDashboardData();
+
+  const [dashboard, subscription] = await Promise.all([
+    getProviderDashboardData(),
+    getProviderSubscriptionWorkspace().catch(() => null),
+  ]);
+
   const cards = [
     {key: "new", label: "New Requests", href: "/provider/requests?dashboard=new", icon: ClipboardCheck},
     {key: "upcoming", label: "Upcoming Events", href: "/provider/bookings?status=upcoming&dashboard=upcoming", icon: CalendarCheck2},
@@ -27,6 +34,7 @@ async function ProviderDashboardContent() {
   ] as const;
   return <div className="grid min-w-0 gap-6">
     <PageHeading title="Dashboard" description="Your booking requests and upcoming events at a glance." />
+    {subscription?.promo ? <ProviderDashboardPremiumPromo promo={subscription.promo} /> : null}
     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Booking overview">
       {cards.map(({key, label, href, icon: Icon}) => <Link key={key} href={href} className="rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <SummaryCard label={label} value={dashboard.summary[key]} icon={<Icon className="size-5" aria-hidden="true" />} />

@@ -45,6 +45,7 @@ import {
   packagePaymentPolicyBoundsFromData,
   packagePaymentPolicySettingsReference,
 } from "./package-payment-policy.js";
+import {assertProviderPackageGalleryWithinLimit} from "../provider-subscription/provider-subscription-domain.js";
 
 const ALLOWED_FIELDS = [
   "name",
@@ -216,6 +217,19 @@ export const createProviderPackage = onCall(
           validated.serviceCategoryCode,
         );
         await verifyPackageImages(validated, actor.uid);
+
+        const nextImageCount = Array.isArray(validated.imageUrls)
+          ? validated.imageUrls.length
+          : typeof validated.imageUrl === "string" && validated.imageUrl.trim()
+            ? 1
+            : 0;
+        await assertProviderPackageGalleryWithinLimit({
+          transaction,
+          db,
+          providerId: provider.providerId,
+          nextImageCount,
+          previousImageCount: 0,
+        });
 
         const packageReference = db
           .collection("packages")

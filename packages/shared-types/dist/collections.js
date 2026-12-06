@@ -26,6 +26,8 @@ export const FIRESTORE_COLLECTIONS = {
     announcements: "announcements",
     bookingRecoveryOffers: "bookingRecoveryOffers",
     appSettings: "appSettings",
+    providerSubscriptions: "providerSubscriptions",
+    providerSubscriptionPayments: "providerSubscriptionPayments",
 };
 export const FIRESTORE_SUBCOLLECTIONS = {
     timeline: "timeline",

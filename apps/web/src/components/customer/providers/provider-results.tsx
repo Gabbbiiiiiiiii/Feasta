@@ -209,8 +209,6 @@ export function ProviderResults({
       new Intl.DateTimeFormat("en-US", {dateStyle: "full", timeZone: "UTC"}).format(new Date(filters.eventContext.eventDate)),
       `${formatCustomerEventTime(filters.eventContext.eventTime)} – ${formatCustomerEventTime(filters.eventContext.eventEndTime)}`,
     ] : [],
-
-    editHref: providerDiscoveryHref({...filters, search: "", category: "all", categories: undefined, serviceType: "all", cursor: null}),
   } satisfies ComponentProps<typeof ProviderBudgetPanel>;
   useEffect(() => {
     if (!customerId || budget < MIN_PLANNING_BUDGET || budgetStatus !== "ready") return;
@@ -277,6 +275,19 @@ export function ProviderResults({
     return (
       <section className="grid min-w-0 gap-5" aria-labelledby="provider-results-title">
         {budgetPanel}
+        {budgetPanel ? (
+          <div className="grid min-w-0 gap-1 border-t border-feasta-divider pt-5">
+            <p className="text-xs font-extrabold uppercase tracking-[0.13em] text-primary-strong">
+              Optional browsing
+            </p>
+            <h2 className="text-xl font-extrabold tracking-tight text-foreground">
+              Browse more providers
+            </h2>
+            <p className="text-sm text-feasta-text-secondary">
+              Explore beyond your Best Fit plan without changing your selected matches above.
+            </p>
+          </div>
+        ) : null}
         <ProviderIndustrySelector
           filters={filters}
           serviceCategoryOptions={serviceCategoryOptions}
@@ -431,7 +442,7 @@ export function ProviderResults({
 
   function providerGrid(providers: readonly PublicProvider[]) {
     return (
-      <div className="grid min-w-0 auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,12.5rem),1fr))] gap-3">
+      <div className="grid min-w-0 auto-rows-fr grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {providers.map((provider) => (
           <ProviderLogoCard
             key={provider.id}
@@ -463,6 +474,19 @@ export function ProviderResults({
       aria-labelledby="provider-results-title"
     >
       {budgetPanel}
+      {budgetPanel ? (
+        <div className="grid min-w-0 gap-1 border-t border-feasta-divider pt-5">
+          <p className="text-xs font-extrabold uppercase tracking-[0.13em] text-primary-strong">
+            Optional browsing
+          </p>
+          <h2 className="text-xl font-extrabold tracking-tight text-foreground">
+            Browse more providers
+          </h2>
+          <p className="text-sm text-feasta-text-secondary">
+            Explore beyond your Best Fit plan without changing your selected matches above.
+          </p>
+        </div>
+      ) : null}
       <ProviderIndustrySelector
         filters={filters}
         serviceCategoryOptions={serviceCategoryOptions}

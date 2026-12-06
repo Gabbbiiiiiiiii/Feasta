@@ -6,7 +6,6 @@ import {useEffect, useRef, useState} from "react";
 import {AddToEventListButton} from "@/components/customer/event-list/add-to-event-list-button";
 import {EditEventFinderButton} from "./edit-event-finder-button";
 import {Button} from "@/components/ui/button";
-import {Select} from "@/components/ui/select";
 import {chooseBudgetOffers, type BudgetOffer} from "@/lib/customer/providers/provider-budget-fit";
 
 const pesos = new Intl.NumberFormat("en-PH", {style: "currency", currency: "PHP"});
@@ -21,7 +20,7 @@ function OfferPhoto({offer, className}: {offer: BudgetOffer; className: string})
   </div>;
 }
 
-export function ProviderBudgetPanel({cap, categories, offers, status, incompleteCatalog, updating = false, city, guestCount, editHref, sessionKey, eventDetails = [], reviewOnly = false, resultsHref, reviewHref}: {
+export function ProviderBudgetPanel({cap, categories, offers, status, incompleteCatalog, updating = false, city, guestCount, sessionKey, eventDetails = [], reviewOnly = false, resultsHref, reviewHref}: {
   cap: number;
   categories: readonly {code: string; name: string; unavailable?: boolean; venueUnconfirmed?: boolean; browseHref?: string}[];
   offers: readonly BudgetOffer[];
@@ -30,7 +29,6 @@ export function ProviderBudgetPanel({cap, categories, offers, status, incomplete
   updating?: boolean;
   city?: string;
   guestCount?: number;
-  editHref?: string;
   sessionKey?: string;
   eventDetails?: readonly string[];
   reviewOnly?: boolean;
@@ -77,6 +75,9 @@ export function ProviderBudgetPanel({cap, categories, offers, status, incomplete
     return picked ? [{category, picked}] : [];
   });
   const unmatched = categories.filter(({code}) => !selections.has(code));
+  const hasCustomSelections = matched.some(({category, picked}) =>
+    initial.get(category.code)?.key !== picked.key,
+  );
 
   if (reviewing && status === "ready" && matched.length) {
     const packages = matched.filter(({picked}) => picked.href.startsWith("/customer/packages/"));
@@ -141,11 +142,12 @@ export function ProviderBudgetPanel({cap, categories, offers, status, incomplete
     <header className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h2 id="budget-fit-title" className="flex flex-wrap items-center gap-2 text-2xl font-extrabold tracking-tight text-primary-strong">
-          Best Fit recommendations <Sparkles aria-hidden="true" className="size-5 text-warning" />
+          Your Best Fit plan <Sparkles aria-hidden="true" className="size-5 text-warning" />
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Based on your <strong className="text-foreground">{price(cap)}</strong> maximum budget.
+          Suggested matches within your <strong className="text-foreground">{price(cap)}</strong> maximum budget.
           {status === "ready" && ` ${matched.length} of ${categories.length} services matched on this page.`}
+          {" "}Swap an offer if needed, then continue with this plan.
         </p>
       </div>
       {status === "ready" && matched.length > 1 && <nav aria-label="Matching services" className="flex flex-wrap gap-2">
@@ -163,7 +165,7 @@ export function ProviderBudgetPanel({cap, categories, offers, status, incomplete
           status === "sign-in" ? "Sign in with a verified customer account to check availability." :
           "Availability could not be confirmed. Try the availability check again."}
       </p> : <div inert={updating} className={updating ? "opacity-70" : undefined}>
-        <div className="grid gap-3 p-4 sm:p-5">
+        <div className="grid gap-4 p-4 sm:gap-5 sm:p-5">
           {incompleteCatalog && <p role="status" className="text-sm text-muted-foreground">Some offers could not be loaded. These results may be incomplete.</p>}
           <div className="grid gap-5 xl:grid-cols-2">
           {matched.map(({category, picked}) => {
@@ -172,48 +174,55 @@ export function ProviderBudgetPanel({cap, categories, offers, status, incomplete
             const affordable = options.filter((offer) => offer.cents <= availableBudget);
             const alternatives = affordable.filter((offer) => offer.key !== picked.key);
             const isPackage = picked.href.startsWith("/customer/packages/");
-            return <section key={category.code} id={`best-fit-${category.code}`} className={`min-w-0 scroll-mt-28 space-y-3 ${matched.length < 3 || category.code === "catering_service" ? "xl:col-span-2" : ""}`}>
-              <h3 className="text-base font-bold">{category.name} <span className="font-normal text-muted-foreground">({affordable.length} within budget)</span></h3>
-              <div className="grid gap-4 rounded-2xl border border-primary/40 bg-card p-3 shadow-sm sm:grid-cols-[minmax(9rem,1fr)_2fr]">
-              <OfferPhoto offer={picked} className="min-h-36" />
-              <div className="min-w-0 py-1">
-              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                <div className="min-w-0">
-                  {initial.get(category.code)?.key === picked.key && <span className="mb-2 inline-flex rounded-full bg-warning-subtle px-2.5 py-1 text-xs font-semibold text-primary-strong">Top match</span>}
-                  <h3 className="text-lg font-bold">{category.name}</h3>
-                  <Link href={picked.href} className="break-words text-sm text-primary-strong underline">{picked.provider} · {picked.name}</Link>
-                </div>
-                <strong className="text-lg tabular-nums text-primary-strong">{price(picked.cents)}</strong>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                <div className="flex flex-wrap gap-2 text-xs">
-                  {city && <span className="rounded-full bg-secondary px-2.5 py-1">Matches {city}</span>}
-                  {isPackage && guestCount && <span className="rounded-full bg-secondary px-2.5 py-1">Fits {guestCount} guests</span>}
-                </div>
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  {alternatives.length > 0 && <Select
-                    aria-label={`Replace ${category.name}`} value="" className="max-w-full sm:w-56"
-                    onChange={(event) => updateReplacements({...replacements, [category.code]: event.target.value})}>
-                    <option value="" disabled>Replace option</option>
-                    {alternatives.map((offer) => <option key={offer.key} value={offer.key}>
-                      {offer.provider} · {offer.name} · {price(offer.cents)}
-                    </option>)}
-                  </Select>}
-                  <Button asChild size="compact" className="rounded-full">
-                    <Link href={picked.href}>{isPackage ? "View & customize package" : "View provider"}<ArrowRight aria-hidden="true" className="size-4" /></Link>
-                  </Button>
-                </div>
-              </div>
-              </div>
-              </div>
-              {alternatives.length > 0 && <div>
-                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Other matching offers</h4>
-                <ul className="grid auto-cols-[min(100%,19rem)] grid-flow-col gap-3 overflow-x-auto pb-2">
-                  {alternatives.map((offer) => <li key={offer.key} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-3 rounded-2xl border border-border bg-card p-3">
-                    <OfferPhoto offer={offer} className="min-h-20" />
+            const isSuggested = initial.get(category.code)?.key === picked.key;
+            return <section key={category.code} id={`best-fit-${category.code}`} className={`min-w-0 scroll-mt-28 space-y-2.5 ${matched.length < 3 || category.code === "catering_service" ? "xl:col-span-2" : ""}`}>
+              <h3 className="text-sm font-bold text-foreground">
+                {category.name}
+                <span className="ml-1.5 font-normal text-muted-foreground">
+                  · {affordable.length} within budget
+                </span>
+              </h3>
+              <div className="grid gap-3 rounded-2xl border border-primary/35 bg-card p-3 shadow-sm sm:grid-cols-[minmax(8.5rem,14rem)_minmax(0,1fr)] sm:gap-4">
+                <OfferPhoto offer={picked} className="min-h-32 sm:min-h-full" />
+                <div className="flex min-w-0 flex-col gap-2.5 py-0.5">
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
                     <div className="min-w-0">
-                      <p className="break-words text-sm font-semibold">{offer.provider}</p>
-                      <p className="break-words text-xs text-muted-foreground">{offer.name}</p>
+                      <span className="mb-1.5 inline-flex rounded-full bg-warning-subtle px-2.5 py-0.5 text-[11px] font-semibold text-primary-strong">
+                        {isSuggested ? "Suggested" : "Selected"}
+                      </span>
+                      <h4 className="text-base font-extrabold leading-snug tracking-tight text-foreground sm:text-lg">
+                        {picked.name}
+                      </h4>
+                      <p className="mt-0.5 break-words text-sm text-feasta-text-secondary">
+                        {picked.provider}
+                      </p>
+                    </div>
+                    <strong className="text-base tabular-nums text-primary-strong sm:text-lg">{price(picked.cents)}</strong>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[11px]">
+                    {city ? <span className="rounded-full bg-secondary px-2.5 py-1">Matches {city}</span> : null}
+                    {isPackage && guestCount ? <span className="rounded-full bg-secondary px-2.5 py-1">Fits {guestCount} guests</span> : null}
+                  </div>
+                  <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-2.5">
+                    <Link
+                      href={picked.href}
+                      className="text-sm font-semibold text-primary-strong underline-offset-4 hover:underline"
+                    >
+                      {isPackage ? "View package" : "View provider"}
+                    </Link>
+                  </div>
+                </div>
+              </div>
+              {alternatives.length > 0 ? <div>
+                <h4 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  Also fits your budget
+                </h4>
+                <ul className="grid auto-cols-[min(100%,17.5rem)] grid-flow-col gap-2.5 overflow-x-auto pb-1">
+                  {alternatives.map((offer) => <li key={offer.key} className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2.5 rounded-2xl border border-border bg-card p-2.5">
+                    <OfferPhoto offer={offer} className="min-h-[4.5rem]" />
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-semibold leading-snug">{offer.name}</p>
+                      <p className="break-words text-xs text-muted-foreground">{offer.provider}</p>
                       <p className="my-1 text-sm font-bold text-primary-strong">{price(offer.cents)}</p>
                       <Button type="button" variant="secondary" size="compact" className="rounded-full"
                         aria-label={`Choose ${offer.name} from ${offer.provider}`}
@@ -223,7 +232,7 @@ export function ProviderBudgetPanel({cap, categories, offers, status, incomplete
                     </div>
                   </li>)}
                 </ul>
-              </div>}
+              </div> : null}
             </section>;
           })}
           </div>
@@ -244,24 +253,32 @@ export function ProviderBudgetPanel({cap, categories, offers, status, incomplete
             })}
           </div>}
         </div>
-        <footer className="space-y-3 border-t border-border bg-muted/40 p-4 sm:p-5">
+        <footer className="sticky bottom-0 z-20 space-y-3 border-t border-border bg-card/95 p-4 backdrop-blur-sm sm:p-5">
           <dl aria-live="polite" className="flex flex-wrap justify-between gap-x-4 gap-y-2 text-sm">
-            <div><dt>Total estimate</dt><dd className="text-lg font-bold text-primary-strong">{price(total)}</dd></div>
-            <div><dt>Remaining budget</dt><dd className="text-lg font-bold">{price(remaining)}</dd></div>
+            <div><dt className="text-muted-foreground">Total estimate</dt><dd className="text-lg font-bold text-primary-strong">{price(total)}</dd></div>
+            <div className="text-right"><dt className="text-muted-foreground">Remaining budget</dt><dd className="text-lg font-bold">{price(remaining)}</dd></div>
           </dl>
           {matched.length > 1 && <ul aria-label="Selected cost breakdown" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
             {matched.map(({category, picked}) => <li key={category.code}>{category.name} · {price(picked.cents)}</li>)}
           </ul>}
           <progress aria-label="Estimated budget used" value={total} max={cap}
             className="block h-2 w-full overflow-hidden rounded-full [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary" />
-          <div className="flex flex-wrap justify-end gap-2">
-            {editHref && <Button asChild variant="secondary" size="compact" className="rounded-full">
-              <Link href={editHref} onClick={() => updateReplacements({})}>Restore default suggestions</Link>
-            </Button>}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {hasCustomSelections ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="compact"
+                className="rounded-full"
+                onClick={() => updateReplacements({})}
+              >
+                Reset to suggested matches
+              </Button>
+            ) : null}
             {matched.length > 0 && (reviewHref ? <Button asChild size="compact" className="rounded-full">
-              <Link href={reviewHref}>Continue <ArrowRight aria-hidden="true" className="size-4" /></Link>
+              <Link href={reviewHref}>Continue with this plan <ArrowRight aria-hidden="true" className="size-4" /></Link>
             </Button> : <Button type="button" size="compact" className="rounded-full" onClick={() => setReviewing(true)}>
-              Continue <ArrowRight aria-hidden="true" className="size-4" />
+              Continue with this plan <ArrowRight aria-hidden="true" className="size-4" />
             </Button>)}
           </div>
         </footer>

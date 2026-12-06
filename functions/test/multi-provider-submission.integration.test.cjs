@@ -241,7 +241,7 @@ test("independent packages can use distinct authoritative payment terms", async 
   const result = await submit(f.firestore, identity, f.input);
   const event = f.records['mainEvents/' + result.mainEventId];
   const requests = result.providerRequestIds.map(id => f.records['providerRequests/' + id]);
-  assert.deepEqual(requests.map(r => r.downPaymentAmount), [15030, 7515]);
+  assert.deepEqual(requests.map(r => r.downPaymentAmount), [15030, 7530]);
   for (const request of requests) validate({authorized: {providerId: request.providerId,
     requestData: request}, mainEventData: event, now: new Date()});
 });

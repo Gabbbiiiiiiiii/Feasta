@@ -30,6 +30,19 @@ export type ProviderCardAreaCoverage = {
   coveredSummary: string | null;
 };
 
+const FIT_CHIP_LIMIT = 3;
+
+function fitChipLabel(explanation: string): string {
+  if (explanation === "Free on your selected date") return "Free on date";
+  if (explanation === "Offers the service you selected") return "Offers service";
+  if (explanation === "Serves your event area") return "Serves area";
+  const handles = /^Handles (.+) events$/u.exec(explanation);
+  if (handles) return `Handles ${handles[1]}`;
+  const fits = /^Fits (.+) guests$/u.exec(explanation);
+  if (fits) return `Fits ${fits[1]}`;
+  return explanation;
+}
+
 export function ProviderLogoCard({
   provider,
   marketplaceHref,
@@ -72,12 +85,31 @@ export function ProviderLogoCard({
         : provider.minimumGuests
           ? `From ${provider.minimumGuests.toLocaleString("en-PH")} guests`
           : null;
-  const hasLeadTime = provider.bookingLeadTimeDays !== null;
+  const hasLeadTime =
+    provider.bookingLeadTimeDays !== null && provider.bookingLeadTimeDays > 0;
+  const confirmedAvailable = availability?.available === true;
+  const fitChips = (fitExplanations ?? [])
+    .filter((explanation) =>
+      !(confirmedAvailable && explanation === "Free on your selected date"),
+    )
+    .slice(0, FIT_CHIP_LIMIT)
+    .map((explanation) => ({
+      full: explanation,
+      short: fitChipLabel(explanation),
+    }));
+  const hasServesFitChip = fitChips.some((chip) => chip.full === "Serves your event area");
+  const locationMentionsEventArea = Boolean(
+    areaCoverage &&
+    provider.location &&
+    provider.location.toLowerCase().includes(areaCoverage.eventAreaLabel.toLowerCase()),
+  );
+  const showCoveredInline =
+    areaCoverage?.status === "covered" && !hasServesFitChip && !locationMentionsEventArea;
 
   return (
     <article
       aria-label={`${provider.businessName}, approved event service provider`}
-      className="group relative z-0 h-full min-w-0 transition-[transform,filter] duration-300 ease-in-out hover:z-20 hover:brightness-110 focus-within:z-20 focus-within:brightness-110 motion-safe:hover:scale-105 motion-safe:hover:-translate-y-[10px] motion-safe:focus-within:scale-105 motion-safe:focus-within:-translate-y-[10px] motion-reduce:transform-none"
+      className="group relative z-0 h-full min-w-0 transition-[transform,filter] duration-300 ease-in-out hover:z-20 hover:brightness-110 focus-within:z-20 focus-within:brightness-110 md:motion-safe:hover:scale-105 md:motion-safe:hover:-translate-y-[10px] md:motion-safe:focus-within:scale-105 md:motion-safe:focus-within:-translate-y-[10px] motion-reduce:transform-none"
     >
       {favoriteState ? (
         <ProviderFavoriteControl
@@ -86,7 +118,7 @@ export function ProviderLogoCard({
           initialFavorited={favoriteState.favorited}
           authenticated={favoriteState.authenticated}
           loginReturnTo={profileHref}
-          className="absolute left-2.5 top-2.5 z-30 size-10 border border-white/80 bg-white/95 p-0 shadow-sm backdrop-blur"
+          className="absolute left-2 top-2 z-30 size-9 border border-white/80 bg-white/95 p-0 shadow-sm backdrop-blur"
         />
       ) : null}
 
@@ -94,7 +126,7 @@ export function ProviderLogoCard({
         href={profileHref}
         aria-label={`View ${provider.businessName} public provider profile`}
         className={[
-          "relative flex h-full min-w-0 flex-col overflow-hidden rounded-2xl",
+          "relative flex h-full min-w-0 flex-col overflow-hidden rounded-[18px]",
           "border border-feasta-border-soft bg-white",
           "shadow-[0_1px_2px_rgb(0_0_0/0.08),0_4px_12px_rgb(0_0_0/0.05)] outline-none",
           "transition-[box-shadow] duration-300 ease-[cubic-bezier(0.2,0,0,1)]",
@@ -103,7 +135,7 @@ export function ProviderLogoCard({
           "motion-reduce:transition-none",
         ].join(" ")}
       >
-        <div className="relative grid aspect-[4/3] w-full shrink-0 place-items-center overflow-hidden bg-feasta-canvas">
+        <div className="relative grid aspect-[5/4] w-full shrink-0 place-items-center overflow-hidden bg-feasta-canvas sm:aspect-[3/2]">
           {imageUrl ? (
             // Verified public FEASTA media URL.
             // eslint-disable-next-line @next/next/no-img-element
@@ -115,152 +147,165 @@ export function ProviderLogoCard({
               className={cn(
                 "absolute inset-0 size-full origin-center transition-transform duration-500 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transform-none motion-reduce:transition-none",
                 usingLogo
-                  ? "object-contain p-5 group-hover:scale-[1.045]"
+                  ? "object-contain p-4 group-hover:scale-[1.045] sm:p-5"
                   : "object-cover group-hover:scale-[1.08]",
               )}
             />
           ) : (
-            <div className="grid justify-items-center gap-2 px-4 text-center text-feasta-text-tertiary">
-              <span className="grid size-16 place-items-center rounded-[20px] bg-white shadow-sm">
-                <Store aria-hidden="true" className="size-8" />
+            <div className="grid justify-items-center gap-1.5 px-3 text-center text-feasta-text-tertiary">
+              <span className="grid size-12 place-items-center rounded-2xl bg-white shadow-sm">
+                <Store aria-hidden="true" className="size-6" />
               </span>
-              <span className="line-clamp-2 break-words text-xs font-bold">
+              <span className="line-clamp-2 break-words text-[11px] font-bold">
                 {provider.businessName}
               </span>
             </div>
           )}
 
           <Badge
-            tone="success"
-            className="absolute right-2.5 top-2.5 z-20 border border-white/80 bg-white/95 px-2 py-1 text-[10px] font-extrabold text-success shadow-sm backdrop-blur"
+            tone={provider.isPremiumSubscriber ? "info" : "success"}
+            className="absolute right-2 top-2 z-20 border border-white/80 bg-white/95 px-2 py-0.5 text-[10px] font-extrabold shadow-sm backdrop-blur"
           >
-            {provider.approvalLabel}
+            {provider.isPremiumSubscriber ? "Premium" : provider.approvalLabel}
           </Badge>
-        </div>
 
-        <div className="flex min-w-0 flex-1 flex-col p-3 text-center">
           {availabilityLoading ? (
-            <div
-              className="mb-3 flex items-start gap-2 rounded-xl border border-feasta-border-soft bg-feasta-canvas px-3 py-2.5 text-left text-xs font-bold text-feasta-text-secondary"
+            <span
               role="status"
+              className="absolute bottom-2 left-2 z-20 inline-flex items-center gap-1 rounded-full border border-white/80 bg-white/95 px-2 py-0.5 text-[10px] font-bold text-feasta-text-secondary shadow-sm backdrop-blur"
             >
-              <LoaderCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 animate-spin motion-reduce:animate-none" />
-              Checking availability…
-            </div>
+              <LoaderCircle aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
+              Checking…
+            </span>
           ) : availability ? (
-            <div
-              className={cn(
-                "mb-3 flex items-start gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-bold",
+            <span
+              aria-label={
                 availability.available
-                  ? "border-success/20 bg-success/5 text-success"
-                  : "border-warning/25 bg-warning/5 text-foreground",
+                  ? `Available. ${availability.message}`
+                  : `Unavailable. ${availability.message}`
+              }
+              className={cn(
+                "absolute bottom-2 left-2 z-20 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold shadow-sm backdrop-blur",
+                availability.available
+                  ? "border-success/25 bg-success/10 text-success"
+                  : "border-warning/30 bg-warning/15 text-foreground",
               )}
-              aria-label={availability.available ? "Available" : "Unavailable"}
             >
               {availability.available ? (
-                <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                <CheckCircle2 aria-hidden="true" className="size-3 shrink-0" />
               ) : (
-                <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+                <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-warning" />
               )}
-              <span>
-                <span className="block uppercase tracking-[0.08em]">
-                  {availability.available ? "Available" : "Unavailable"}
-                </span>
-                <span className="mt-0.5 block font-semibold leading-5">{availability.message}</span>
-              </span>
-            </div>
+              {availability.available ? "Available" : "Unavailable"}
+            </span>
           ) : null}
+        </div>
 
-          <p className="line-clamp-2 break-words text-[10px] font-extrabold uppercase tracking-[0.11em] text-primary-strong">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-2.5 text-left sm:p-3">
+          <p className="line-clamp-1 break-words text-[10px] font-extrabold uppercase tracking-[0.11em] text-primary-strong">
             {categoryLabel}
           </p>
 
-          <h3 className="mt-1.5 line-clamp-2 min-h-10 break-words text-sm font-extrabold leading-5 tracking-[-0.02em] text-primary transition-colors group-hover:text-primary-pressed">
-            {provider.businessName}
-          </h3>
-          <ProviderRating summary={provider.reviewSummary} />
-          {fitExplanations?.length ? (
-            <div className="mt-3 rounded-xl bg-primary-tint p-2.5 text-left text-xs leading-5 text-primary-strong">
-              <ul aria-label="Why this provider matches" className="grid gap-1">
-                {fitExplanations.map((explanation) => <li key={explanation}>{explanation}</li>)}
-              </ul>
-              {preliminaryFit ? <p className="mt-1 font-semibold">We haven&apos;t checked if they&apos;re free on your date yet.</p> : null}
-            </div>
-          ) : null}
+          <div className="min-w-0">
+            <h3 className="line-clamp-2 break-words text-sm font-extrabold leading-snug tracking-[-0.02em] text-primary transition-colors group-hover:text-primary-pressed">
+              {provider.businessName}
+            </h3>
+            <ProviderRating summary={provider.reviewSummary} />
+          </div>
 
-          {provider.location ? (
-            <p className="mt-1.5 flex items-center justify-center gap-1 text-xs text-feasta-text-secondary">
-              <MapPin aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
-              <span className="line-clamp-2 min-w-0 break-words">{provider.location}</span>
+          {fitChips.length > 0 ? (
+            <ul
+              aria-label="Why this provider matches"
+              className="flex flex-wrap gap-1"
+            >
+              {fitChips.map((chip) => (
+                <li key={chip.full} aria-label={chip.full}>
+                  <span
+                    title={chip.full}
+                    className="inline-flex rounded-full bg-primary-tint px-2 py-0.5 text-[10px] font-semibold leading-4 text-primary-strong"
+                  >
+                    {chip.short}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {preliminaryFit ? (
+            <p className="text-[10px] font-semibold leading-4 text-feasta-text-secondary">
+              Date availability not checked yet.
             </p>
           ) : null}
 
-          {areaCoverage ? (
-            <div
-              className={cn(
-                "mt-2 flex items-start gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[11px] font-bold leading-4",
-                areaCoverage.status === "covered"
-                  ? "border-success/20 bg-success/5 text-success"
-                  : "border-warning/30 bg-warning/10 text-foreground",
-              )}
-            >
-              {areaCoverage.status === "covered" ? (
-                <CheckCircle2 aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-              ) : (
-                <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning" />
-              )}
-              <span className="min-w-0">
-                <span className="block">
-                  {areaCoverage.status === "covered"
-                    ? `Serves ${areaCoverage.eventAreaLabel}`
-                    : `Outside ${areaCoverage.eventAreaLabel}`}
-                </span>
-                {areaCoverage.status === "out_of_coverage" && areaCoverage.coveredSummary ? (
-                  <span className="mt-0.5 block font-semibold text-feasta-text-secondary">
-                    Serves: {areaCoverage.coveredSummary}
+          {provider.location || showCoveredInline || serviceAreaSummary ? (
+            <p className="flex min-w-0 items-start gap-1 text-[11px] leading-4 text-feasta-text-secondary">
+              {provider.location ? (
+                <MapPin aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-primary" />
+              ) : null}
+              <span className="min-w-0 break-words">
+                {provider.location ? (
+                  <span className="line-clamp-1">{provider.location}</span>
+                ) : null}
+                {showCoveredInline && areaCoverage ? (
+                  <span className={cn("font-semibold text-success", provider.location && "mt-0.5 block")}>
+                    Serves {areaCoverage.eventAreaLabel}
+                  </span>
+                ) : null}
+                {!areaCoverage && serviceAreaSummary ? (
+                  <span className={cn("text-feasta-text-tertiary", provider.location && "mt-0.5 block")}>
+                    Serves: {serviceAreaSummary}
                   </span>
                 ) : null}
               </span>
-            </div>
-          ) : serviceAreaSummary ? (
-            <p className="mt-1 line-clamp-2 text-[11px] font-semibold leading-4 text-feasta-text-tertiary">
-              Serves: {serviceAreaSummary}
+            </p>
+          ) : null}
+
+          {areaCoverage?.status === "out_of_coverage" ? (
+            <p
+              aria-label={`Outside ${areaCoverage.eventAreaLabel}${
+                areaCoverage.coveredSummary ? `. Serves ${areaCoverage.coveredSummary}` : ""
+              }`}
+              className="inline-flex max-w-full items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[10px] font-bold leading-4 text-foreground"
+            >
+              <TriangleAlert aria-hidden="true" className="size-3 shrink-0 text-warning" />
+              <span className="min-w-0 truncate">
+                {areaCoverage.coveredSummary
+                  ? `Serves ${areaCoverage.coveredSummary}`
+                  : `Outside ${areaCoverage.eventAreaLabel}`}
+              </span>
             </p>
           ) : null}
 
           {guestRange || hasLeadTime ? (
-            <dl className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-2">
+            <dl className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-bold text-foreground">
               {guestRange ? (
-                <div className="flex min-w-0 items-start gap-2 text-left">
-                  <UsersRound aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary-strong" />
-                  <div className="min-w-0">
-                    <dt className="sr-only">Capacity</dt>
-                    <dd className="break-words text-xs font-bold leading-5 text-foreground">{guestRange}</dd>
-                  </div>
+                <div className="flex min-w-0 items-center gap-1">
+                  <UsersRound aria-hidden="true" className="size-3.5 shrink-0 text-primary-strong" />
+                  <dt className="sr-only">Capacity</dt>
+                  <dd className="min-w-0 break-words">{guestRange}</dd>
                 </div>
               ) : null}
               {hasLeadTime ? (
-                <div className="flex min-w-0 items-start gap-2 text-left">
-                  <CalendarClock aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary-strong" />
-                  <div className="min-w-0">
-                    <dt className="sr-only">Lead time</dt>
-                    <dd className="text-xs font-bold leading-5 text-foreground">
-                      {provider.bookingLeadTimeDays}{" "}
-                      {provider.bookingLeadTimeDays === 1 ? "day" : "days"}
-                    </dd>
-                  </div>
+                <div className="flex min-w-0 items-center gap-1">
+                  <CalendarClock aria-hidden="true" className="size-3.5 shrink-0 text-primary-strong" />
+                  <dt className="sr-only">Lead time</dt>
+                  <dd>
+                    {provider.bookingLeadTimeDays}{" "}
+                    {provider.bookingLeadTimeDays === 1 ? "day" : "days"}
+                  </dd>
                 </div>
               ) : null}
             </dl>
           ) : null}
 
-          <div className="mt-3 flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-feasta-divider pt-3">
+          <div className="mt-auto flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-feasta-divider pt-2">
             {availability?.available === false ? (
-              <span className="min-w-0 text-left text-xs font-semibold text-feasta-text-tertiary">
+              <span className="min-w-0 text-[11px] font-semibold text-feasta-text-tertiary">
                 Browsing only for this event
               </span>
-            ) : null}
-            <span className="inline-flex items-center gap-1 text-xs font-extrabold text-primary-strong">
+            ) : (
+              <span className="sr-only">Open provider profile</span>
+            )}
+            <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-extrabold text-primary-strong">
               View provider
               <ArrowUpRight aria-hidden="true" className="size-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 motion-reduce:transform-none" />
             </span>

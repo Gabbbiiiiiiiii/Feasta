@@ -309,7 +309,7 @@ describe("customer package marketplace", () => {
     expect(screen.getByText("Package image")).toBeVisible();
     // One event badge on the card; the results header also shows the active filter.
     expect(screen.getByRole("article")).not.toHaveTextContent("EventWedding");
-    expect(screen.getByRole("article").parentElement).toHaveClass("grid-cols-1", "sm:grid-cols-2", "lg:grid-cols-3", "xl:grid-cols-4");
+    expect(screen.getByRole("article").parentElement).toHaveClass("grid-cols-2", "md:grid-cols-3", "lg:grid-cols-4");
     expect(screen.getByText("50–150 guests")).toBeVisible();
     expect(screen.queryByText("Buffet menu")).not.toBeInTheDocument();
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);

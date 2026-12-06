@@ -1,4 +1,5 @@
-export const CATALOG_IMAGE_LIMIT = 8;
+export const CATALOG_IMAGE_LIMIT = 30;
+export const CATALOG_IMAGE_BASIC_LIMIT = 8;
 export const CATALOG_IMAGE_BYTES = 5 * 1024 * 1024;
 export const CATALOG_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -23,7 +24,11 @@ export function validateCatalogFiles(
   }
 }
 
-export function packageImageDrafts(imageUrls?: readonly string[], imageUrl?: string): CatalogImageDraft[] {
-  return (imageUrls?.length ? imageUrls : imageUrl ? [imageUrl] : []).slice(0, CATALOG_IMAGE_LIMIT)
+export function packageImageDrafts(
+  imageUrls?: readonly string[],
+  imageUrl?: string,
+  maximumImages = CATALOG_IMAGE_LIMIT,
+): CatalogImageDraft[] {
+  return (imageUrls?.length ? imageUrls : imageUrl ? [imageUrl] : []).slice(0, maximumImages)
     .map((url, index) => ({id: `existing-${index}`, title: "", url}));
 }

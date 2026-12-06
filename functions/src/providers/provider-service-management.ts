@@ -47,6 +47,7 @@ import {
 import {stableOccasionPublicationGeneration} from "../packages/occasion-publication-generation.js";
 
 import {parseFreelanceServiceDetails, supportsServicePackageDetails, type FreelanceServiceDetails} from "@feasta/shared-types/freelance-service-details";
+import {assertProviderCanPublishAddonService} from "../provider-subscription/provider-subscription-domain.js";
 
 const COLLECTIONS = {
   providers: "providers",
@@ -631,6 +632,13 @@ export const publishProviderService = onCall(
             "Only draft event services can be published.",
           );
         }
+
+        await assertProviderCanPublishAddonService({
+          transaction,
+          db,
+          providerId: provider.id,
+          serviceAlreadyPublished: false,
+        });
 
         const category =
           parseServiceCategory(

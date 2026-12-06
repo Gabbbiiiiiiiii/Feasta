@@ -101,13 +101,13 @@ test("catering and mixed bookings disclose the same canonical catering timing an
   }
   assert.deepEqual(mixedCatering.paymentDefaultAllocation, {
     schemaVersion: 1,
-    paidDepositInCentavos: 751500,
+    paidDepositInCentavos: 753000,
     customerRefundRateBps: 7000,
     providerReservationCompRateBps: 2000,
     feastaCancellationFeeRateBps: 1000,
-    customerDefaultRefundAmountInCentavos: 526050,
-    providerReservationCompAmountInCentavos: 150300,
-    feastaCancellationFeeAmountInCentavos: 75150,
+    customerDefaultRefundAmountInCentavos: 527100,
+    providerReservationCompAmountInCentavos: 150600,
+    feastaCancellationFeeAmountInCentavos: 75300,
   });
   assert.equal(media.eventStartAt, mixedCatering.eventStartAt);
   assert.equal(media.preparationStartsAt, mixedCatering.preparationStartsAt);
@@ -123,10 +123,10 @@ test('mixed atomic submission preserves independent finances, real acceptance an
  assert.equal(bookings(f).length,3); assert.equal(event.packageAssignmentVersion,2);
  assert.equal(event.providerAssignments.length,2); assert.equal(event.totalAmount,27054);
  assert.equal(event.cateringSubtotal,15030); assert.equal(event.marketplaceAddOnsTotal,12024);
- assert.deepEqual(requests.map(r=>r.downPaymentAmount),[7515,12024]);
- assert.deepEqual(requests.map(r=>r.remainingBalance),[7515,0]);
+ assert.deepEqual(requests.map(r=>r.downPaymentAmount),[7530,12024]);
+ assert.deepEqual(requests.map(r=>r.remainingBalance),[7500,0]);
  assert.deepEqual(requests.map(r=>r.initialPaymentEligibility.depositEligible),[true,false]);
- assert.equal(event.downPaymentAmount,19539);
+ assert.equal(event.downPaymentAmount,19554);
  for(const r of requests){
   assert.equal(r.providerRequestId,createHash('sha256').update(result.mainEventId+':'+r.type+':'+r.providerId).digest('hex').slice(0,40));
   validate({authorized:{providerId:r.providerId,requestData:r},mainEventData:event,now:new Date()});

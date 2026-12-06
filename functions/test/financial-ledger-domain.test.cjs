@@ -761,22 +761,31 @@ test(
     assert.equal(fullVatFeasta.providerVatForPaymentInCentavos, 10_714);
     assert.equal(fullVatFeasta.platformVatForPaymentInCentavos, 21);
 
-    // 4. 50% proportional deposit (P501) + balance (P501) reconciles exactly to full payment
+    // 4. Front-loaded fee: first payment collects full P2.00 fee; balance collects 0
+    const frontLoadedSnapshot = {
+      ...vatFeastaSnapshot,
+      requiredUpfrontAmountInCentavos: 50_200,
+      remainingBalanceInCentavos: 50_000,
+      requiredUpfrontRateBps: 5_010,
+    };
+
     const deposit = buildSuccessfulPaymentFinancialAllocation({
       providerRequest: providerRequest({
-        financialSnapshot: vatFeastaSnapshot,
+        financialSnapshot: frontLoadedSnapshot,
       }),
-      paymentAmountInCentavos: 50_100,
+      paymentAmountInCentavos: 50_200,
     });
 
     const balance = buildSuccessfulPaymentFinancialAllocation({
       providerRequest: providerRequest({
-        financialSnapshot: vatFeastaSnapshot,
-        grossSettledAmountInCentavos: 50_100,
+        financialSnapshot: frontLoadedSnapshot,
+        grossSettledAmountInCentavos: 50_200,
       }),
-      paymentAmountInCentavos: 50_100,
+      paymentAmountInCentavos: 50_000,
     });
 
+    assert.equal(deposit.commissionAccruedForPaymentInCentavos, 200);
+    assert.equal(balance.commissionAccruedForPaymentInCentavos, 0);
     assert.equal(
       deposit.commissionAccruedForPaymentInCentavos +
         balance.commissionAccruedForPaymentInCentavos,

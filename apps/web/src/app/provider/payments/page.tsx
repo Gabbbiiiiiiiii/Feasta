@@ -48,7 +48,7 @@ export default async function ProviderPaymentsPage({
   return (
     <div className="grid gap-6">
       <nav aria-label="Payment tools" className="flex flex-wrap gap-2">
-        {[["Tax Profile", "/provider/tax-profile"], ["Earnings Statement", "/provider/payments/statements"]].map(([label, href]) =>
+        {[["Subscription", "/provider/subscription"], ["Tax Profile", "/provider/tax-profile"], ["Earnings Statement", "/provider/payments/statements"]].map(([label, href]) =>
           <Button key={href} asChild variant="secondary" size="compact"><Link href={href}>{label}</Link></Button>)}
       </nav>
     <ProviderPaymentsClient

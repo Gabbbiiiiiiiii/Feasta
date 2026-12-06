@@ -58,6 +58,8 @@ import {
 } from "@/lib/provider/provider-package-payment-policy";
 
 import {Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger} from "@/components/ui/dialog";
+import {ProviderPremiumPromoStrip} from "@/components/provider/subscription/provider-premium-promo-strip";
+import type {ProviderPremiumPromo} from "@/lib/provider/subscription/provider-subscription-service";
 
 type ProviderPackagesClientProps = {
   occasionCatalog?: PackageOccasionOptions | null;
@@ -74,6 +76,7 @@ type ProviderPackagesClientProps = {
 
   paymentPolicyBounds?:
     ProviderPackagePaymentPolicyBounds;
+  premiumPromo?: ProviderPremiumPromo | null;
 };
 
 export function ProviderPackagesClient({
@@ -88,6 +91,7 @@ export function ProviderPackagesClient({
 
   paymentPolicyBounds =
     DEFAULT_PROVIDER_PACKAGE_PAYMENT_POLICY_BOUNDS,
+  premiumPromo = null,
 }: ProviderPackagesClientProps) {
   const [
     packages,
@@ -555,6 +559,10 @@ export function ProviderPackagesClient({
         ))}
       </div>
 
+      {premiumPromo && (premiumPromo.atLimit || premiumPromo.nearLimit) ? (
+        <ProviderPremiumPromoStrip promo={premiumPromo} compact />
+      ) : null}
+
       {actionError ? (
         <div
           role="alert"
@@ -757,8 +765,14 @@ export function ProviderPackagesClient({
               caught,
             );
 
+            const message =
+              caught instanceof Error ? caught.message : "";
             setActionError(
-              "The package could not be published. Check its details and try again.",
+              /published packages|Upgrade to Premium|PROVIDER_SUBSCRIPTION_PACKAGE_LIMIT/iu.test(
+                message,
+              )
+                ? `${message} Open Subscription to upgrade to Premium.`
+                : "The package could not be published. Check its details and try again.",
             );
           }
         }}

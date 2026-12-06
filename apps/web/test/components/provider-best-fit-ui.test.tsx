@@ -27,7 +27,7 @@ describe("page-scoped Best Fit UI", () => {
     expect(section()).toHaveTextContent("These providers match your service. Sign in to check who is free on your date.");
     expect(screen.getAllByRole("article")).toHaveLength(2);
     expect(names()).toEqual(["Event Team", "Catering Team"]);
-    expect(screen.getAllByText("Offers the service you selected")).toHaveLength(2);
+    expect(screen.getAllByText("Offers service")).toHaveLength(2);
     expect(screen.getByRole("link", {name: "Next"})).toHaveAttribute("href", providerDiscoveryHref(filters, "next"));
     expect(screen.getByRole("link", {name: "View Event Team public provider profile"}).getAttribute("href")).toContain("budgetMax%3D15000");
     expect(screen.getByRole("link", {name: /Add Event Team to favorites. Log in required/})).toBeVisible();
@@ -43,7 +43,9 @@ describe("page-scoped Best Fit UI", () => {
     expect(screen.getByText("Checking provider availability", {exact: false})).toBeVisible();
     await act(async () => response.resolve([available(provider.id, false), available(second.id)]));
     await waitFor(() => expect(names()).toEqual(["Catering Team"]));
-    expect(within(section()).getByText("Free on your selected date")).toBeVisible();
+    expect(within(section()).getByLabelText(/^Available\./)).toBeVisible();
+    expect(within(section()).getByText("Offers service")).toBeVisible();
+    expect(within(section()).queryByText("Free on date")).not.toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(screen.queryByLabelText("Unavailable")).not.toBeInTheDocument();
     expect(screen.getByText("Providers listed here are free on your selected date.")).toBeVisible();
@@ -62,10 +64,11 @@ describe("page-scoped Best Fit UI", () => {
     mocks.check.mockRejectedValueOnce(new Error("Could not check availability."));
     render(<ProviderResults page={page} filters={filters} authenticatedCustomer />);
     const retry = await screen.findByRole("button", {name: "Retry availability check"});
-    expect(within(section()).queryByText("Free on your selected date")).not.toBeInTheDocument();
+    expect(within(section()).queryByLabelText(/^Available\./)).not.toBeInTheDocument();
     fireEvent.click(retry);
     await waitFor(() => expect(mocks.check).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getAllByText("Free on your selected date")).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByLabelText(/^Available\./)).toHaveLength(2));
+    expect(screen.queryByText("Free on date")).not.toBeInTheDocument();
   });
 
   it("ignores stale responses after event changes and removes confirmations immediately on sign-out", async () => {
@@ -77,11 +80,13 @@ describe("page-scoped Best Fit UI", () => {
     view.rerender(<ProviderResults page={page} filters={newer} authenticatedCustomer />);
     await waitFor(() => expect(mocks.check).toHaveBeenCalledTimes(2));
     await act(async () => next.resolve([available(provider.id), available(second.id)]));
-    expect(screen.getAllByText("Free on your selected date")).toHaveLength(2);
+    expect(screen.getAllByLabelText(/^Available\./)).toHaveLength(2);
+    expect(screen.queryByText("Free on date")).not.toBeInTheDocument();
     await act(async () => first.resolve([available(provider.id, false), available(second.id, false)]));
     expect(screen.queryByLabelText("Unavailable")).not.toBeInTheDocument();
     view.rerender(<ProviderResults page={page} filters={newer} authenticatedCustomer={false} />);
-    expect(screen.queryByText("Free on your selected date")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Available\./)).not.toBeInTheDocument();
+    expect(screen.queryByText("Free on date")).not.toBeInTheDocument();
     expect(section()).toHaveTextContent("These providers match your service. Sign in to check who is free on your date.");
   });
 

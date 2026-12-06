@@ -76,7 +76,10 @@ export function CustomerBookingPaymentAction({
               : "Includes the deposit and any services payable upfront."}</p>
           <p>Remaining after payment: {formatCurrency(presentation.prospectiveBalance ?? 0)}</p>
           {request.remainingBalanceDueAt ? <p>Balance due: {formatCustomerBalanceDeadline(request.remainingBalanceDueAt)}</p> : null}
-        </div> : option.choice === "full" ? <p className="text-xs text-muted-foreground">Pay the entire service price now. No remaining balance after this payment.</p> : null}
+        </div> : option.choice === "full" ? <p className="text-xs text-muted-foreground">Pay the entire service price now, including the FEASTA service fee. No remaining balance after this payment.</p>
+          : option.choice === "remaining_balance" ? <p className="text-xs text-muted-foreground">Pay the remaining service balance. The FEASTA service fee was already collected with your first payment.</p>
+          : option.choice === "minimum" ? <p className="text-xs text-muted-foreground">Includes the full FEASTA service fee with this first payment. Your remaining balance will be service only.</p>
+          : null}
         <Button
         key={option.choice}
         fullWidth

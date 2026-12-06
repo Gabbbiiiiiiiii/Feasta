@@ -26,7 +26,7 @@ export function MarketplaceProviderSection({
         </Button>
       </div>
       {providers.length > 0 ? (
-        <div className="grid min-w-0 auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,12.5rem),1fr))] gap-3">
+        <div className="grid min-w-0 auto-rows-fr grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {providers.map((provider) => (
             <ProviderLogoCard
               key={provider.id}

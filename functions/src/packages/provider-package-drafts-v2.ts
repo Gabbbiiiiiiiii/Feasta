@@ -37,6 +37,10 @@ import {EditorProgressError, validatePackageEditorProgress,
 
 import {inspectFixedRecovery, assertRecoveryPreserved, recoveryHash, recoveryValue,
   recoveryConflict} from "./fixed-package-recovery.js";
+import {
+  assertProviderCanPublishPackage,
+  assertProviderPackageGalleryWithinLimit,
+} from "../provider-subscription/provider-subscription-domain.js";
 
 const baseFields = ["name", "description", "serviceCategoryCode", "price", "serviceOptions",
   "themeOptions", "paymentPolicy", "depositPercentage", "minimumGuests", "maximumGuests",
@@ -418,6 +422,23 @@ function callable(mode: Mode) {
       const old = recoverySource ?? (mode === "update" ? authorizeOwnedPackage({providerId,
         packageSnapshot: await tx.get(packageRef)}) : null);
       const wasPublished = Boolean(old && !recovery && old.status === "published");
+      const previousImageCount = Array.isArray(old?.packageData?.imageUrls)
+        ? old.packageData.imageUrls.length
+        : typeof old?.packageData?.imageUrl === "string" && old.packageData.imageUrl.trim()
+          ? 1
+          : 0;
+      const nextImageCount = Array.isArray(base.imageUrls)
+        ? base.imageUrls.length
+        : typeof base.imageUrl === "string" && base.imageUrl.trim()
+          ? 1
+          : 0;
+      await assertProviderPackageGalleryWithinLimit({
+        transaction: tx,
+        db,
+        providerId,
+        nextImageCount,
+        previousImageCount,
+      });
       if (old && !recovery) {
         assertEditablePackage(old);
         const data = old.packageData;
@@ -761,6 +782,12 @@ function callable(mode: Mode) {
         occasionEligibilityState: occasion.occasionEligibilityState,
       };
       if (publication) {
+        await assertProviderCanPublishPackage({
+          transaction: tx,
+          db,
+          providerId,
+          packageAlreadyPublished: wasPublished,
+        });
         const result = {success: true, packageId: packageRef.id, packageRevision: next,
           sharedContractVersion: 2, status: "published"};
         tx.update(packageRef, {...discoveryProjection, status: "published", isActive: true, isPublished: true,

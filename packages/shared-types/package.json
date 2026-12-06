@@ -59,6 +59,11 @@
       "types": "./dist/provider-service-area.d.cts",
       "import": "./dist/provider-service-area.cjs",
       "require": "./dist/provider-service-area.cjs"
+    },
+    "./provider-subscription": {
+      "types": "./dist/provider-subscription.d.cts",
+      "import": "./dist/provider-subscription.cjs",
+      "require": "./dist/provider-subscription.cjs"
     }
   },
   "scripts": {
@@ -88,6 +93,9 @@
       ],
       "provider-service-area": [
         "dist/provider-service-area.d.cts"
+      ],
+      "provider-subscription": [
+        "dist/provider-subscription.d.cts"
       ]
     }
   }

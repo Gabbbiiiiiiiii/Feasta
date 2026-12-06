@@ -327,9 +327,12 @@ describe("customer marketplace search presentation", () => {
   it("keeps conditional provider capacity, lead time, and favorite controls on compact cards", () => {
     const {rerender} = render(<ProviderResults page={pageWith([{...provider, minimumGuests: null, maximumGuests: 100, bookingLeadTimeDays: 0}])} filters={emptyFilters} />);
     expect(screen.getByText("Up to 100 guests")).toBeVisible();
-    expect(screen.getByText("0 days")).toBeVisible();
+    expect(screen.queryByText("0 days")).not.toBeInTheDocument();
     expect(screen.getByText("Approved")).toBeVisible();
     expect(screen.getByRole("link", {name: /Add Ana Events to favorites/})).toBeVisible();
+    rerender(<ProviderResults page={pageWith([{...provider, minimumGuests: null, maximumGuests: null, bookingLeadTimeDays: 3}])} filters={emptyFilters} />);
+    expect(screen.queryByText(/guests/i)).not.toBeInTheDocument();
+    expect(screen.getByText("3 days")).toBeVisible();
     rerender(<ProviderResults page={pageWith([{...provider, minimumGuests: null, maximumGuests: null, bookingLeadTimeDays: null}])} filters={emptyFilters} />);
     expect(screen.queryByText("Capacity")).not.toBeInTheDocument();
     expect(screen.queryByText("Lead time")).not.toBeInTheDocument();
@@ -428,9 +431,13 @@ describe("customer marketplace server query contracts", () => {
     const directoryShell = readFileSync(join(webRoot, "src/components/customer/providers/provider-directory-shell.tsx"), "utf8");
     const marketplaceHeader = readFileSync(join(webRoot, "src/components/customer/layout/customer-marketplace-header.tsx"), "utf8");
     const loading = readFileSync(join(webRoot, "src/app/customer/providers/loading.tsx"), "utf8");
+    const directoryLoading = readFileSync(join(webRoot, "src/components/customer/providers/provider-directory-loading.tsx"), "utf8");
     const globalStyles = readFileSync(join(webRoot, "src/app/globals.css"), "utf8");
     expect(providerResults).toContain(
-      "grid-cols-[repeat(auto-fill,minmax(min(100%,12.5rem),1fr))]",
+      "grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5",
+    );
+    expect(directoryLoading).toContain(
+      "grid-cols-2 gap-2.5 sm:grid-cols-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5",
     );
     expect(globalStyles).toContain("--breakpoint-sm: 37.5rem");
     expect(globalStyles).toContain("--breakpoint-md: 64rem");
@@ -439,12 +446,22 @@ describe("customer marketplace server query contracts", () => {
     expect(providerPage).not.toContain("ProviderFilterForm");
     expect(providerPage).not.toContain("md:grid-cols-[17rem_minmax(0,1fr)]");
     expect(loading).not.toContain("ProviderDirectoryShell");
+    expect(loading).toContain("ProviderDirectoryLoading");
+    expect(loading).toContain('label="Loading providers"');
     expect(directoryShell).toContain("sm:-mx-6");
     expect(directoryShell).toContain("lg:-mx-8");
     expect(directoryShell).not.toContain("lg:-mx-10");
     expect(marketplaceHeader).toContain("Plan your event");
     expect(marketplaceHeader).not.toContain("Search event services in Ormoc City");
-    expect(loading).toContain('role="status"');
-    expect(loading).toContain('aria-label="Loading providers"');
+    expect(directoryLoading).toContain('role="status"');
+    expect(directoryLoading).toContain("aria-label={label}");
+    expect(directoryLoading).toContain("motion-reduce:animate-none");
+    expect(directoryLoading).toContain("embedded");
+    const navigationProgress = readFileSync(join(
+      webRoot,
+      "src/components/customer/layout/customer-navigation-progress.tsx",
+    ), "utf8");
+    expect(navigationProgress).toContain("ProviderDirectoryLoading");
+    expect(navigationProgress).toContain("embedded");
   });
 });

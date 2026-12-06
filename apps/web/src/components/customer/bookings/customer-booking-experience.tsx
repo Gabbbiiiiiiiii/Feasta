@@ -192,10 +192,6 @@ function CustomerBookingExperience({initialPage}: CustomerBookingExperienceProps
                 ? "Other providers still responding"
                 : "Review rejected request"}
             </p>
-          ) : booking.status === "waiting_for_down_payment" ? (
-            <p className="text-xs text-muted-foreground">
-              Payment required
-            </p>
           ) : null}
         </div>
       ),

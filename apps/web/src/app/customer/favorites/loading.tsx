@@ -12,7 +12,7 @@ export default function CustomerFavoritesLoading() {
         <div className="h-8 w-full max-w-md animate-pulse rounded bg-skeleton motion-reduce:animate-none sm:h-10" />
         <div className="h-5 w-full max-w-xl animate-pulse rounded bg-skeleton motion-reduce:animate-none" />
       </div>
-      <div className="grid min-w-0 auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,12.5rem),1fr))] gap-3">
+      <div className="grid min-w-0 auto-rows-fr grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {Array.from({length: 3}, (_, index) => (
           <div
             key={index}

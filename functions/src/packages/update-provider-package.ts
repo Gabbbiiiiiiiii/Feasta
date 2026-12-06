@@ -59,6 +59,7 @@ import {
   packagePaymentPolicyBoundsFromData,
   packagePaymentPolicySettingsReference,
 } from "./package-payment-policy.js";
+import {assertProviderPackageGalleryWithinLimit} from "../provider-subscription/provider-subscription-domain.js";
 
 const ALLOWED_FIELDS = [
   "packageId",
@@ -349,6 +350,25 @@ export const updateProviderPackage = onCall(
           validated.serviceCategoryCode,
         );
         await verifyPackageImages(validated, actor.uid, packageRecord.packageData);
+
+        const previousImageCount = Array.isArray(packageRecord.packageData.imageUrls)
+          ? packageRecord.packageData.imageUrls.length
+          : typeof packageRecord.packageData.imageUrl === "string" &&
+              packageRecord.packageData.imageUrl.trim()
+            ? 1
+            : 0;
+        const nextImageCount = Array.isArray(validated.imageUrls)
+          ? validated.imageUrls.length
+          : typeof validated.imageUrl === "string" && validated.imageUrl.trim()
+            ? 1
+            : 0;
+        await assertProviderPackageGalleryWithinLimit({
+          transaction,
+          db,
+          providerId: provider.providerId,
+          nextImageCount,
+          previousImageCount,
+        });
 
         // Registry maintenance is provisional until complete historical
         // coverage and all package writers are independently verified.

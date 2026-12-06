@@ -1405,7 +1405,7 @@ function stringValue(
 }
 export function parsePackageImageUrls(
   value: unknown,
-  maximumImages = 8,
+  maximumImages = 30,
   label = "package images",
 ): string[] | undefined {
   if (value === undefined) return undefined;

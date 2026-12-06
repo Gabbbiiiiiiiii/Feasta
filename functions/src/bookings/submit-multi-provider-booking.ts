@@ -267,7 +267,9 @@ export async function submitAuthorizedMultiProviderBooking(
           ...customerPaidFields,
           selectedFoods: selection.selectedFoods ?? [], selectedDecorations: selection.selectedDecorations ?? [],
           selectedFurniture: selection.selectedFurniture ?? [], foodChoiceSelections: catering?.resolved.foodChoices ?? [],
-          menuSelections: [], services, amount: gross, downPaymentPercentage: percentage,
+          menuSelections: [], services, amount: gross,
+          // Persist the actual upfront/gross share (includes front-loaded fee), not only the package deposit rate.
+          downPaymentPercentage: gross === 0 ? 0 : Math.round((upfront / gross) * 10000) / 100,
           downPaymentAmount: upfront, remainingBalance: (financial.grossAmountInCentavos - agreement.requiredUpfrontAmountInCentavos) / 100,
           status: "pending", ...initialPaymentEnrollment(rollout),
           rejectionReason: null, cancellationReason: null, requestedAt: serverTimestamp(),

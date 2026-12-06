@@ -11,7 +11,7 @@ export function MarketplaceHomeLoading() {
       </section>
       <section className="grid gap-4" aria-label="Loading approved providers">
         <div className="h-8 w-64 max-w-full animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,12.5rem),1fr))] gap-3">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {Array.from({length: 6}, (_, index) => (
             <div key={index} className="h-96 animate-pulse rounded-card border border-border bg-card shadow-card motion-reduce:animate-none" />
           ))}

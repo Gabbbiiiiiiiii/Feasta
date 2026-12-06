@@ -97,7 +97,6 @@ import {
   remainingBalanceSchedule,
 } from "./remaining-balance-domain.js";
 import {
-  allocateCumulativeFixedTotal,
   isDirectProviderSplitRouting,
   PAYMENT_SETTLEMENT_ROUTING_DIRECT_SPLIT_V1,
 } from "./platform-commission-policy.js";
@@ -1085,26 +1084,20 @@ function buildDirectSplitCheckoutMetadata(
     return undefined;
   }
 
+  // Customer-paid FEASTA service fee is front-loaded on the first
+  // checkout (minimum or full). Remaining balance carries ₱0 fee.
   let platformFeeShare: number;
-  if (input.paymentChoice === "full") {
+  if (
+    input.paymentChoice === "full" ||
+    input.paymentChoice === "minimum"
+  ) {
     platformFeeShare = totalFee;
-  } else if (input.paymentChoice === "minimum") {
-    platformFeeShare = allocateCumulativeFixedTotal({
-      totalInCentavos: totalFee,
-      grossAmountInCentavos: gross,
-      cumulativeBaseAfterInCentavos: input.paymentAmountInCentavos,
-    });
   } else {
-    const priorSettled = gross - input.paymentAmountInCentavos;
-    const priorFee =
-      priorSettled === 0
-        ? 0
-        : allocateCumulativeFixedTotal({
-            totalInCentavos: totalFee,
-            grossAmountInCentavos: gross,
-            cumulativeBaseAfterInCentavos: priorSettled,
-          });
-    platformFeeShare = Math.max(0, totalFee - priorFee);
+    platformFeeShare = 0;
+  }
+
+  if (platformFeeShare > input.paymentAmountInCentavos) {
+    return undefined;
   }
 
   const providerShare = Math.max(

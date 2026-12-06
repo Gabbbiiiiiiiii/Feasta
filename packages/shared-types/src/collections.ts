@@ -32,6 +32,8 @@ export const FIRESTORE_COLLECTIONS = {
 
   bookingRecoveryOffers: "bookingRecoveryOffers",
   appSettings: "appSettings",
+  providerSubscriptions: "providerSubscriptions",
+  providerSubscriptionPayments: "providerSubscriptionPayments",
 } as const;
 
 export const FIRESTORE_SUBCOLLECTIONS = {

@@ -42,7 +42,7 @@ export function FavoriteProviderList({
       <h2 id="favorite-provider-results" className="sr-only">
         Saved provider results
       </h2>
-      <div className="grid min-w-0 auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,12.5rem),1fr))] gap-3">
+      <div className="grid min-w-0 auto-rows-fr grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {providers.map((provider) => (
           <ProviderLogoCard
             key={provider.id}

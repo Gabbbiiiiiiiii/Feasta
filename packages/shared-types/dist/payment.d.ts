@@ -118,9 +118,36 @@ export declare function allocateCumulativeBasisPoints(input: {
  */
 export declare function computeTieredCappedCommissionInCentavos(grossAmountInCentavos: unknown, rateBps?: number): number | null;
 /**
+ * Front-loaded allocation of a frozen customer-paid
+ * FEASTA service fee across split settlements.
+ *
+ * The entire fee accrues on the first successful
+ * settlement (settledBefore === 0). Later settlements
+ * accrue 0 so deposit + balance still sum to the
+ * frozen total exactly once.
+ */
+export declare function allocateFrontLoadedFixedTotal(input: {
+    totalInCentavos: number;
+    settledBeforeInCentavos: number;
+    settledAfterInCentavos: number;
+}): number | null;
+/**
+ * Required upfront for customer-paid deposit_then_balance:
+ * service deposit (already computed on service subtotal) + full fee.
+ * When the service deposit covers the full subtotal, upfront is gross.
+ */
+export declare function computeCustomerPaidDepositUpfrontInCentavos(input: {
+    serviceSubtotalInCentavos: number;
+    platformFeeInCentavos: number;
+    serviceDepositInCentavos: number;
+}): number | null;
+/**
  * Allocates a frozen booking commission total
  * across cumulative collected gross so split
  * payments reconcile to the snapshotted total.
+ *
+ * Legacy proportional split. Customer-paid flat
+ * settlements use allocateFrontLoadedFixedTotal.
  */
 export declare function allocateCumulativeFixedTotal(input: {
     totalInCentavos: number;

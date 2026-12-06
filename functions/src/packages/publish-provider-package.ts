@@ -43,6 +43,7 @@ import {isLegacyOccasionPackage} from "./legacy-occasion-publication-guard.js";
 import {assertLegacyPackagePublication} from "./legacy-package-publication-guard.js";
 import {stableOccasionPublicationGeneration} from "./occasion-publication-generation.js";
 import {activeOccasionAuthority} from "./occasion-publication-generation.js";
+import {assertProviderCanPublishPackage} from "../provider-subscription/provider-subscription-domain.js";
 
 export const publishProviderPackage = onCall(
   {
@@ -203,6 +204,14 @@ export const publishProviderPackage = onCall(
         assertPackagePublishable(
           packageRecord.packageData,
         );
+
+        await assertProviderCanPublishPackage({
+          transaction,
+          db,
+          providerId: provider.providerId,
+          packageAlreadyPublished:
+            packageRecord.packageData.status === "published",
+        });
 
         if (
           !isProviderPubliclyEligible(

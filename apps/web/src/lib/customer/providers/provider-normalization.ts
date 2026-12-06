@@ -88,6 +88,9 @@ export function normalizePublicProvider(
     coverImageUrl: providerImageUrl(provider, "cover"),
     approvalLabel: "Approved",
     favoriteCount: safeInteger(provider.favoriteCount, 0, Number.MAX_SAFE_INTEGER),
+    isPremiumSubscriber: provider.isPremiumSubscriber === true,
+    subscriptionDiscoveryBoost:
+      safeInteger(provider.subscriptionDiscoveryBoost, 0, 10_000) ?? 0,
   };
 }
 

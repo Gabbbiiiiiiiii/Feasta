@@ -23,6 +23,10 @@ import {
   buildProviderRequestRefundPolicyEvidence,
 } from "./booking-refund-policy.js";
 
+import {
+  computeCustomerPaidDepositUpfrontInCentavos,
+} from "../payments/platform-commission-policy.js";
+
 import type {
   TrustedMultiProviderPackage,
 } from "./multi-provider-transaction-reader.js";
@@ -224,10 +228,20 @@ export function prepareMultiProviderBookingAgreements(
 
     const requiredUpfrontAmountInCentavos =
       initial.depositEligible
-        ? canonicalMinimumCentavos(
-            grossAmountInCentavos,
-            financial.packagePaymentTerms.depositRateBps,
-          )
+        ? financial.serviceSubtotalInCentavos !== undefined &&
+            financial.platformFeeInCentavos !== undefined
+          ? computeCustomerPaidDepositUpfrontInCentavos({
+              serviceSubtotalInCentavos: financial.serviceSubtotalInCentavos,
+              platformFeeInCentavos: financial.platformFeeInCentavos,
+              serviceDepositInCentavos: canonicalMinimumCentavos(
+                financial.serviceSubtotalInCentavos,
+                financial.packagePaymentTerms.depositRateBps,
+              ),
+            })
+          : canonicalMinimumCentavos(
+              grossAmountInCentavos,
+              financial.packagePaymentTerms.depositRateBps,
+            )
         : grossAmountInCentavos;
 
     const refundPolicy =

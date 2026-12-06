@@ -589,7 +589,8 @@ describe("public provider detail security contracts", () => {
       "src/components/customer/packages/provider-package-grid.tsx",
     ), "utf8");
     expect(packageGrid).toContain('layout="marketplace"');
-    expect(packageGrid).toContain("xl:grid-cols-4");
+    expect(packageGrid).toContain("grid-cols-2");
+    expect(packageGrid).toContain("lg:grid-cols-4");
     expect(packageGrid).toContain("Provider packages pagination");
     expect(profile).toContain(
       "md:grid-cols-[minmax(0,1fr)_18rem]",

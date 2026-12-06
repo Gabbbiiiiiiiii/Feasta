@@ -1,5 +1,6 @@
 import {
   allocateCumulativeFixedTotal,
+  allocateFrontLoadedFixedTotal,
   isCustomerPaidCommissionModel,
   parsePlatformCommissionModel,
   type PlatformCommissionModel,
@@ -500,6 +501,35 @@ function allocateCommissionForSettlement(
       .platformCommissionTotalInCentavos !==
       null
   ) {
+    if (
+      isCustomerPaidCommissionModel(
+        financial.platformCommissionModel,
+      )
+    ) {
+      const commissionForPayment =
+        allocateFrontLoadedFixedTotal({
+          totalInCentavos:
+            financial
+              .platformCommissionTotalInCentavos,
+          settledBeforeInCentavos: settledBefore,
+          settledAfterInCentavos: settledAfter,
+        });
+
+      const commissionBefore =
+        settledBefore === 0
+          ? 0
+          : financial
+              .platformCommissionTotalInCentavos;
+      const commissionAfter =
+        commissionBefore + commissionForPayment;
+
+      return {
+        commissionBefore,
+        commissionAfter,
+        commissionForPayment,
+      };
+    }
+
     const commissionBefore =
       settledBefore === 0
         ? 0

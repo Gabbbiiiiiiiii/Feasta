@@ -29,6 +29,9 @@ import {
   parseStoredProviderCancellationPolicy,
   resolveEffectiveCancellationPolicy,
 } from "../cancellations/cancellation-policy-domain.js";
+import {
+  computeCustomerPaidDepositUpfrontInCentavos,
+} from "../payments/platform-commission-policy.js";
 
 export async function convertSpecialOfferToBooking(input: {
   tx: Transaction;
@@ -138,7 +141,30 @@ export async function convertSpecialOfferToBooking(input: {
           ? ((offer.pricing as Record<string, unknown>).platformCommissionRateBps as number)
           : null);
   const depositRateBps = eligibility.depositEligible ? packagePaymentTerms.depositRateBps : 10_000;
-  const upfront = Math.max(1, Number((BigInt(gross) * BigInt(depositRateBps) + 5000n) / 10000n));
+  const offerSubtotal =
+    typeof offer.subtotalInCentavos === "number" &&
+    Number.isSafeInteger(offer.subtotalInCentavos) &&
+    offer.subtotalInCentavos > 0
+      ? offer.subtotalInCentavos
+      : null;
+  const upfront = (() => {
+    if (
+      !eligibility.depositEligible ||
+      offerSubtotal === null ||
+      offerPlatformFee === null
+    ) {
+      return Math.max(1, Number((BigInt(gross) * BigInt(depositRateBps) + 5000n) / 10000n));
+    }
+    const serviceDeposit = Math.max(
+      1,
+      Number((BigInt(offerSubtotal) * BigInt(depositRateBps) + 5000n) / 10000n),
+    );
+    return computeCustomerPaidDepositUpfrontInCentavos({
+      serviceSubtotalInCentavos: offerSubtotal,
+      platformFeeInCentavos: offerPlatformFee,
+      serviceDepositInCentavos: Math.min(serviceDeposit, offerSubtotal),
+    });
+  })();
   const deadline = Timestamp.fromDate(calculateInitialPaymentDeadlineV4({
     acceptedAt, eventStartAt, hardDeadlines: [timing.hardPaymentDeadlineAt],
   }));
@@ -165,8 +191,11 @@ export async function convertSpecialOfferToBooking(input: {
         }
       : {};
   const payment = {
-    amount, downPaymentAmount: upfront / 100, downPaymentPercentage: depositRateBps / 100,
-    remainingBalance: (gross - upfront) / 100, paymentStatus: "unpaid",
+    amount,
+    downPaymentAmount: upfront / 100,
+    downPaymentPercentage: gross === 0 ? 0 : Math.round((upfront / gross) * 10000) / 100,
+    remainingBalance: (gross - upfront) / 100,
+    paymentStatus: "unpaid",
     ...customerPaidFields,
     packagePaymentTerms, bookingPaymentPolicySnapshot,
     initialPaymentEligibilitySchemaVersion: 2,

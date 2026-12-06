@@ -11,7 +11,7 @@ export default function CustomerPackagesLoading() {
       >
         <span className="sr-only">Loading marketplace packages.</span>
         <div className="h-24 animate-pulse rounded-xl border border-feasta-border-strong bg-white shadow-sm motion-reduce:animate-none" />
-        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="grid min-w-0 auto-rows-fr grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4">
           {Array.from({length: 8}, (_, index) => (
             <div key={index} className="overflow-hidden rounded-[18px] border border-feasta-border-soft bg-white shadow-[0_4px_16px_rgb(0_75_59/0.04)]">
               <div className="aspect-[16/10] animate-pulse bg-primary-tint motion-reduce:animate-none" />

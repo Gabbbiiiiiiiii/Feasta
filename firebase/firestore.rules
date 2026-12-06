@@ -1133,6 +1133,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Provider subscription entitlements and payment ledger are server-managed.
+    match /providerSubscriptions/{providerId} {
+      allow read, write: if false;
+    }
+    match /providerSubscriptionPayments/{paymentId} {
+      allow read, write: if false;
+    }
+
     // P9 provider earnings are canonical server-managed financial records.
     // Providers consume a bounded view through the authenticated web server.
     match /providerEarnings/{earningId} {
@@ -1572,6 +1580,7 @@ service cloud.firestore {
       // Financial rollout controls are server-managed even for Admin users.
       allow create, update: if isAdmin() &&
           settingId != 'platform' &&
+          settingId != 'providerSubscriptions' &&
           settingId != 'refundPolicyBookingAgreement' &&
           settingId != 'cancellationPolicy' &&
           settingId != 'cancellationRefundRollout' &&

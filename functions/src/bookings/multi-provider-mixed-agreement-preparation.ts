@@ -27,6 +27,10 @@ import type {
   PreparedMultiProviderEligibilityItem,
 } from "./multi-provider-payment-eligibility.js";
 
+import {
+  computeCustomerPaidDepositUpfrontInCentavos,
+} from "../payments/platform-commission-policy.js";
+
 type Agreement = ReturnType<typeof buildBookingPaymentAgreement>;
 
 export type PreparedMixedProviderAgreements = {
@@ -266,10 +270,20 @@ export function prepareMixedProviderBookingAgreements(
         grossAmountInCentavos: gross,
         requiredUpfrontAmountInCentavos:
           initial.depositEligible
-            ? minimumCentavos(
-                gross,
-                financial.packagePaymentTerms.depositRateBps,
-              )
+            ? financial.serviceSubtotalInCentavos !== undefined &&
+                financial.platformFeeInCentavos !== undefined
+              ? computeCustomerPaidDepositUpfrontInCentavos({
+                  serviceSubtotalInCentavos: financial.serviceSubtotalInCentavos,
+                  platformFeeInCentavos: financial.platformFeeInCentavos,
+                  serviceDepositInCentavos: minimumCentavos(
+                    financial.serviceSubtotalInCentavos,
+                    financial.packagePaymentTerms.depositRateBps,
+                  ),
+                })
+              : minimumCentavos(
+                  gross,
+                  financial.packagePaymentTerms.depositRateBps,
+                )
             : gross,
         ...(financial.serviceSubtotalInCentavos !== undefined &&
           financial.platformFeeInCentavos !== undefined &&

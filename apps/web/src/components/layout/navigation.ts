@@ -7,6 +7,7 @@ import {
   CircleUserRound,
   ClipboardList,
   CreditCard,
+  Crown,
   FileCheck2,
   FolderCog,
   Heart,
@@ -155,6 +156,14 @@ const providerServiceNavigation: NavigationLinkItem = {
 };
 
 const providerBusinessNavigation: readonly NavigationItem[] = [
+  {
+    kind: "link",
+    section: "My Business",
+    label: "Subscription",
+    href: "/provider/subscription",
+    activeRouteAliases: ["/provider/subscription/sandbox-checkout"],
+    icon: Crown,
+  },
   {
     kind: "link",
     section: "My Business",

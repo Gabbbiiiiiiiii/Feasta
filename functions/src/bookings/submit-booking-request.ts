@@ -77,6 +77,7 @@ import {
   buildPackagePaymentTermsSnapshot,
 } from "../payments/package-payment-terms.js";
 import {
+  computeCustomerPaidDepositUpfrontInCentavos,
   computeCustomerPaidPlatformFeeInCentavos,
   PLATFORM_COMMISSION_MODEL_CUSTOMER_PAID_FLAT_V1,
   resolvePlatformCommissionRateBps,
@@ -1274,28 +1275,16 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
           const cateringGrossAmount =
             cateringGrossCentavos / 100;
 
+          // Front-load the full FEASTA service fee on the first payment:
+          // service deposit + entire fee; remaining balance is service only.
           const cateringRequiredUpfrontCentavos =
-            cateringServiceDownPaymentAmount >= cateringSubtotal
-              ? cateringGrossCentavos
-              : cateringServices.length > 0 &&
-                  cateringServices.every(
-                    (service) =>
-                      service.downPaymentPercentage ===
-                      cateringServices[0].downPaymentPercentage,
-                  )
-                ? Math.round(
-                    (cateringGrossCentavos *
-                      cateringServices[0].downPaymentPercentage) /
-                      100,
-                  )
-                : Math.min(
-                    cateringGrossCentavos,
-                    Math.round(
-                      (cateringGrossCentavos *
-                        Math.round(cateringServiceDownPaymentAmount * 100)) /
-                        cateringServiceSubtotalCentavos,
-                    ),
-                  );
+            computeCustomerPaidDepositUpfrontInCentavos({
+              serviceSubtotalInCentavos: cateringServiceSubtotalCentavos,
+              platformFeeInCentavos: cateringPlatformFeeCentavos,
+              serviceDepositInCentavos: Math.round(
+                cateringServiceDownPaymentAmount * 100,
+              ),
+            });
 
           const cateringDownPaymentAmount =
             cateringRequiredUpfrontCentavos / 100;

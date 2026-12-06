@@ -17,6 +17,9 @@
     "paths": {
       "@feasta/shared-types/provider-package-v2": [
         "../packages/shared-types/dist/provider-package-v2.d.cts"
+      ],
+      "@feasta/shared-types/provider-subscription": [
+        "../packages/shared-types/dist/provider-subscription.d.cts"
       ]
     }
   },

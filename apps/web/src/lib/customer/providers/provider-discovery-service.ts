@@ -118,6 +118,8 @@ export async function getPublicProviderPage(
   const documents = [...new Map(snapshots.flatMap((snapshot) =>
     snapshot.docs.map((document) => [document.id, document] as const),
   )).values()].sort((left, right) =>
+    nonnegativeNumber(right.data().subscriptionDiscoveryBoost) -
+      nonnegativeNumber(left.data().subscriptionDiscoveryBoost) ||
     nonnegativeNumber(right.data().favoriteCount) - nonnegativeNumber(left.data().favoriteCount) ||
     Buffer.compare(Buffer.from(right.id), Buffer.from(left.id)),
   );
