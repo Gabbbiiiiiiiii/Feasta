@@ -294,7 +294,7 @@ export function ProviderRequestsClient({initialPage, initialFilters, initialDeta
                 variant="secondary"
                 asChild
               >
-                <Link href="/provider/payments">
+                <Link href="/provider/reports?tab=payments">
                   Set up payouts
                 </Link>
               </Button>

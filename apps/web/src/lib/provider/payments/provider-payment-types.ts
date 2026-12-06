@@ -74,6 +74,7 @@ export type ProviderPaymentSummary = {
 export type ProviderPaymentPage = {
   payments: ProviderPayment[];
   summary: ProviderPaymentSummary;
+  availableStatuses?: readonly ProviderPaymentStatus[];
   nextCursor: string | null;
   hasMore: boolean;
   skippedMalformedCount: number;

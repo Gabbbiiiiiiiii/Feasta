@@ -293,9 +293,9 @@ export function ProviderTaxProfileClient({
     <div className="grid min-w-0 gap-6">
       <div className="flex items-center">
         <Button asChild variant="secondary" size="compact">
-          <Link href="/provider/payments">
+          <Link href="/provider/reports?tab=payments">
             <ArrowLeft aria-hidden="true" className="size-4" />
-            Back to payments
+            Back to reports
           </Link>
         </Button>
       </div>

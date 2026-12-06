@@ -29,6 +29,14 @@ function ApplicationShell({
   const [sidebarCollapsed, setSidebarCollapsed] =
     useState(false);
 
+  const isOperationalProvider =
+    role === "provider" &&
+    providerContext?.kind === "profile" &&
+    providerContext.verificationStatus === "approved" &&
+    providerContext.isActive &&
+    !providerContext.isSuspended &&
+    !providerContext.isDeleted;
+
   return (
     <div
         data-application-shell
@@ -57,16 +65,8 @@ function ApplicationShell({
             <ApplicationHeader
               role={role}
               accountLabel={accountLabel}
-              showNotifications={
-                role !== "provider" ||
-                (
-                  providerContext?.kind === "profile" &&
-                  providerContext.verificationStatus === "approved" &&
-                  providerContext.isActive &&
-                  !providerContext.isSuspended &&
-                  !providerContext.isDeleted
-                )
-              }
+              showNotifications={role !== "provider" || isOperationalProvider}
+              showProviderProfileLinks={isOperationalProvider}
               pageTitle={
                 pageTitle ??
                 `${roleLabels[role]} workspace`

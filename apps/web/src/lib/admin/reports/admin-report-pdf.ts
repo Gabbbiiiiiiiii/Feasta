@@ -6,7 +6,10 @@ import {
   type PDFPage,
 } from "pdf-lib";
 
-import type {PrintableReportSpec} from "@/lib/admin/reports/admin-report-modules-types";
+import type {
+  StructuredReportColumn,
+  StructuredReportSpec,
+} from "@/lib/reports/structured-report-types";
 
 // A4 Landscape dimensions (points) for clean wide business report tables.
 const PAGE_WIDTH = 841.89;
@@ -40,7 +43,7 @@ export function sanitizePdfText(value: string): string {
 }
 
 export async function createSubModuleReportPdf(
-  spec: PrintableReportSpec,
+  spec: StructuredReportSpec,
 ): Promise<{
   blob: Blob;
   bytes: Uint8Array;
@@ -53,14 +56,6 @@ export async function createSubModuleReportPdf(
 
   const regular = await document.embedFont(StandardFonts.Helvetica);
   const bold = await document.embedFont(StandardFonts.HelveticaBold);
-
-  const totalWeight = Math.max(
-    1,
-    spec.columns.reduce((sum, column) => sum + column.weight, 0),
-  );
-  const columnWidths = spec.columns.map(
-    (column) => (column.weight / totalWeight) * CONTENT_WIDTH,
-  );
 
   const generatedLabel = formatGeneratedTimestamp(spec.generatedAt);
 
@@ -164,90 +159,130 @@ export async function createSubModuleReportPdf(
     cursorY = summaryY - 14;
   }
 
-  const drawTableHeader = (targetPage: PDFPage, topY: number): number => {
-    const headerHeight = 22;
-    const bottomY = topY - headerHeight;
-    targetPage.drawRectangle({
-      x: MARGIN_X,
-      y: bottomY,
-      width: CONTENT_WIDTH,
-      height: headerHeight,
-      color: EMERALD_TINT,
-      borderColor: BORDER_GRAY,
-      borderWidth: 0.75,
-    });
+  const drawTable = (table: {
+    sectionTitle?: string;
+    columns: readonly StructuredReportColumn[];
+    rows: readonly Record<string, string>[];
+    emptyMessage?: string;
+  }) => {
+    const totalWeight = Math.max(
+      1,
+      table.columns.reduce((sum, column) => sum + column.weight, 0),
+    );
+    const columnWidths = table.columns.map(
+      (column) => (column.weight / totalWeight) * CONTENT_WIDTH,
+    );
 
-    let cellX = MARGIN_X;
-    spec.columns.forEach((column, index) => {
-      const width = columnWidths[index];
-      const textValue = truncateToWidth(
-        sanitizePdfText(column.header),
-        bold,
-        8.5,
-        width - 10,
-      );
-      const textWidth = bold.widthOfTextAtSize(textValue, 8.5);
-      const drawX =
-        column.align === "right"
-          ? cellX + width - 5 - textWidth
-          : cellX + 5;
-      targetPage.drawText(textValue, {
-        x: drawX,
-        y: bottomY + 7,
-        size: 8.5,
-        font: bold,
-        color: EMERALD_DARK,
+    const drawTableHeader = (targetPage: PDFPage, topY: number): number => {
+      const headerHeight = 22;
+      const bottomY = topY - headerHeight;
+      targetPage.drawRectangle({
+        x: MARGIN_X,
+        y: bottomY,
+        width: CONTENT_WIDTH,
+        height: headerHeight,
+        color: EMERALD_TINT,
+        borderColor: BORDER_GRAY,
+        borderWidth: 0.75,
       });
-      cellX += width;
-    });
 
-    return bottomY;
-  };
+      let cellX = MARGIN_X;
+      table.columns.forEach((column, index) => {
+        const width = columnWidths[index];
+        const textValue = truncateToWidth(
+          sanitizePdfText(column.header),
+          bold,
+          8.5,
+          width - 10,
+        );
+        const textWidth = bold.widthOfTextAtSize(textValue, 8.5);
+        const drawX =
+          column.align === "right"
+            ? cellX + width - 5 - textWidth
+            : cellX + 5;
+        targetPage.drawText(textValue, {
+          x: drawX,
+          y: bottomY + 7,
+          size: 8.5,
+          font: bold,
+          color: EMERALD_DARK,
+        });
+        cellX += width;
+      });
 
-  const startContinuationPage = (): number => {
-    page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let nextY = PAGE_HEIGHT - MARGIN_TOP;
-    page.drawText(
-      sanitizePdfText(`${spec.title} (continued) - ${spec.periodLabel}`),
-      {
+      return bottomY;
+    };
+
+    const startContinuationPage = (): number => {
+      page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+      let nextY = PAGE_HEIGHT - MARGIN_TOP;
+      const contLabel = table.sectionTitle
+        ? `${spec.title} - ${table.sectionTitle} (continued)`
+        : `${spec.title} (continued) - ${spec.periodLabel}`;
+      page.drawText(sanitizePdfText(contLabel), {
         x: MARGIN_X,
         y: nextY - 8,
         size: 9.5,
         font: bold,
         color: INK_MUTED,
-      },
-    );
-    nextY -= 20;
-    return drawTableHeader(page, nextY);
-  };
+      });
+      nextY -= 20;
+      return drawTableHeader(page, nextY);
+    };
 
-  cursorY = drawTableHeader(page, cursorY);
+    if (table.sectionTitle) {
+      if (cursorY - 56 < MARGIN_BOTTOM) {
+        page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+        cursorY = PAGE_HEIGHT - MARGIN_TOP;
+      }
+      page.drawText(sanitizePdfText(table.sectionTitle), {
+        x: MARGIN_X,
+        y: cursorY - 10,
+        size: 10.5,
+        font: bold,
+        color: EMERALD_DARK,
+      });
+      cursorY -= 18;
+    } else if (cursorY - 40 < MARGIN_BOTTOM) {
+      page = document.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+      cursorY = PAGE_HEIGHT - MARGIN_TOP;
+    }
 
-  if (spec.rows.length === 0) {
-    const emptyHeight = 32;
-    const bottomY = cursorY - emptyHeight;
-    page.drawRectangle({
-      x: MARGIN_X,
-      y: bottomY,
-      width: CONTENT_WIDTH,
-      height: emptyHeight,
-      borderColor: BORDER_GRAY,
-      borderWidth: 0.5,
-    });
-    page.drawText("No records match the selected report filters.", {
-      x: MARGIN_X + 10,
-      y: bottomY + 12,
-      size: 9,
-      font: regular,
-      color: INK_MUTED,
-    });
-  } else {
+    cursorY = drawTableHeader(page, cursorY);
+
+    if (table.rows.length === 0) {
+      const emptyHeight = 32;
+      const bottomY = cursorY - emptyHeight;
+      page.drawRectangle({
+        x: MARGIN_X,
+        y: bottomY,
+        width: CONTENT_WIDTH,
+        height: emptyHeight,
+        borderColor: BORDER_GRAY,
+        borderWidth: 0.5,
+      });
+      page.drawText(
+        sanitizePdfText(
+          table.emptyMessage ?? "No records match the selected report filters.",
+        ),
+        {
+          x: MARGIN_X + 10,
+          y: bottomY + 12,
+          size: 9,
+          font: regular,
+          color: INK_MUTED,
+        },
+      );
+      cursorY = bottomY;
+      return;
+    }
+
     const fontSize = 8;
     const lineHeight = 10.5;
     const verticalPad = 5;
 
-    spec.rows.forEach((row, rowIndex) => {
-      const wrappedCells = spec.columns.map((column, columnIndex) =>
+    table.rows.forEach((row, rowIndex) => {
+      const wrappedCells = table.columns.map((column, columnIndex) =>
         wrapText(
           sanitizePdfText(row[column.key] ?? ""),
           regular,
@@ -281,7 +316,7 @@ export async function createSubModuleReportPdf(
       });
 
       let cellX = MARGIN_X;
-      spec.columns.forEach((column, columnIndex) => {
+      table.columns.forEach((column, columnIndex) => {
         const width = columnWidths[columnIndex];
         const lines = wrappedCells[columnIndex];
         lines.forEach((line, lineIndex) => {
@@ -305,8 +340,30 @@ export async function createSubModuleReportPdf(
 
       cursorY = bottomY;
     });
+  };
+
+  drawTable({
+    sectionTitle: spec.tableTitle,
+    columns: spec.columns,
+    rows: spec.rows,
+    emptyMessage: spec.emptyMessage,
+  });
+
+  if (spec.extraSections) {
+    for (const extra of spec.extraSections) {
+      cursorY -= 16;
+      drawTable({
+        sectionTitle: extra.title,
+        columns: extra.columns,
+        rows: extra.rows,
+        emptyMessage: extra.emptyMessage,
+      });
+    }
   }
 
+  const footerText = sanitizePdfText(
+    spec.footerLabel ?? "FEASTA Administration Report - Confidential",
+  );
   const pages = document.getPages();
   const totalPages = pages.length;
   pages.forEach((targetPage, index) => {
@@ -316,7 +373,7 @@ export async function createSubModuleReportPdf(
       thickness: 0.5,
       color: BORDER_GRAY,
     });
-    targetPage.drawText("FEASTA Administration Report - Confidential", {
+    targetPage.drawText(footerText, {
       x: MARGIN_X,
       y: MARGIN_BOTTOM - 24,
       size: 8,
@@ -347,7 +404,7 @@ export async function createSubModuleReportPdf(
 }
 
 export async function downloadSubModuleReportPdf(
-  spec: PrintableReportSpec,
+  spec: StructuredReportSpec,
 ): Promise<string> {
   const exported = await createSubModuleReportPdf(spec);
   const downloadUrl = URL.createObjectURL(exported.blob);

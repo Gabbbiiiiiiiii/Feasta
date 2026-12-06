@@ -12,7 +12,35 @@ import {
 
 const CREATE_CHECKOUT_FUNCTION = "createProviderSubscriptionCheckout";
 const COMPLETE_SANDBOX_FUNCTION = "completeProviderSubscriptionSandboxCheckout";
+const PROVIDER_SANDBOX_CHECKOUT_ORIGIN = "https://feasta-web.vercel.app";
+const PROVIDER_SANDBOX_CHECKOUT_PATH = "/provider/subscription/sandbox-checkout";
 const SAFE_PAYMENT_ID = /^[A-Za-z0-9_-]{8,160}$/u;
+
+export function resolveProviderSubscriptionCheckoutTarget(
+  checkoutUrl: string,
+): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(checkoutUrl);
+  } catch {
+    return checkoutUrl;
+  }
+
+  const paymentId = parsed.searchParams.get("paymentId");
+  if (
+    parsed.protocol === "https:" &&
+    !parsed.username &&
+    !parsed.password &&
+    parsed.origin === PROVIDER_SANDBOX_CHECKOUT_ORIGIN &&
+    parsed.pathname === PROVIDER_SANDBOX_CHECKOUT_PATH &&
+    paymentId !== null &&
+    SAFE_PAYMENT_ID.test(paymentId)
+  ) {
+    return `${parsed.pathname}${parsed.search}`;
+  }
+
+  return checkoutUrl;
+}
 
 export type CreateProviderSubscriptionCheckoutResult = {
   paymentId: string;

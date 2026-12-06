@@ -1,7 +1,7 @@
 import {CheckCircle2} from "lucide-react";
+import Link from "next/link";
 
 import {ProviderSubscriptionPanel} from "@/components/provider/subscription/provider-subscription-panel";
-import {getProviderSubscriptionAnalytics} from "@/lib/provider/subscription/provider-subscription-analytics-service";
 import {getProviderSubscriptionWorkspace} from "@/lib/provider/subscription/provider-subscription-service";
 
 export default async function ProviderSubscriptionPage({
@@ -16,20 +16,27 @@ export default async function ProviderSubscriptionPage({
   const showUpgraded = upgradedRaw === "1" || upgradedRaw === "true";
 
   const workspace = await getProviderSubscriptionWorkspace();
-  const analytics = await getProviderSubscriptionAnalytics(workspace);
 
   return (
     <div className="grid gap-4">
       {showUpgraded ? (
-        <p
-          className="flex items-center gap-2 rounded-card border border-border bg-card px-4 py-3 text-sm text-foreground"
+        <div
+          className="mx-auto flex w-full max-w-[53rem] flex-wrap items-center justify-between gap-2 rounded-card border border-primary/25 bg-primary-tint/50 px-4 py-3 text-sm font-medium text-foreground shadow-xs"
           role="status"
         >
-          <CheckCircle2 className="size-4 text-brand" aria-hidden />
-          Premium is active. You can publish unlimited packages for this billing period.
-        </p>
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="size-4 shrink-0 text-primary" aria-hidden />
+            Premium is active. You can publish unlimited packages and view full analytics in Reports.
+          </span>
+          <Link
+            href="/provider/reports?tab=analytics"
+            className="text-xs font-semibold text-link underline-offset-4 hover:underline"
+          >
+            View Analytics
+          </Link>
+        </div>
       ) : null}
-      <ProviderSubscriptionPanel workspace={workspace} analytics={analytics} />
+      <ProviderSubscriptionPanel workspace={workspace} />
     </div>
   );
 }

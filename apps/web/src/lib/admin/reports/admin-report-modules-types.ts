@@ -1,5 +1,11 @@
 import type {MainEventStatus} from "@feasta/shared-types";
 
+import type {
+  StructuredReportColumn,
+  StructuredReportSpec,
+  StructuredReportSummaryItem,
+} from "@/lib/reports/structured-report-types";
+
 export const ADMIN_REPORT_MODULE_IDS = [
   "service_fees",
   "fee_withdrawals",
@@ -231,29 +237,12 @@ export type AdminReportModulePayload =
   | ProviderPerformanceReportPayload
   | UsersDirectoryReportPayload;
 
-export type PrintableReportColumn = {
-  key: string;
-  header: string;
-  weight: number;
-  align?: "left" | "right";
-};
+export type PrintableReportColumn = StructuredReportColumn;
 
-export type PrintableReportSummaryItem = {
-  label: string;
-  value: string;
-};
+export type PrintableReportSummaryItem = StructuredReportSummaryItem;
 
-export type PrintableReportSpec = {
+export type PrintableReportSpec = StructuredReportSpec & {
   module: AdminReportModuleId;
-  fileSlug: string;
-  title: string;
-  subtitle: string;
-  periodLabel: string;
-  filterSummary: string;
-  generatedAt: string;
-  summary: PrintableReportSummaryItem[];
-  columns: PrintableReportColumn[];
-  rows: Array<Record<string, string>>;
 };
 
 export const DEFAULT_SERVICE_FEES_FILTERS: ServiceFeesReportFilters = {

@@ -1,6 +1,5 @@
 import {
   Bell,
-  Building2,
   CalendarClock,
   CalendarDays,
   ChartNoAxesCombined,
@@ -23,7 +22,6 @@ import {
   Star,
   Store,
   Users,
-  WalletCards,
   type LucideIcon,
 } from "lucide-react";
 
@@ -167,14 +165,6 @@ const providerBusinessNavigation: readonly NavigationItem[] = [
   {
     kind: "link",
     section: "My Business",
-    label: "Payments",
-    href: "/provider/payments",
-    activeRouteAliases: ["/provider/tax-profile"],
-    icon: WalletCards,
-  },
-  {
-    kind: "link",
-    section: "My Business",
     label: "Cancellation & Refund",
     href: "/provider/refund-policy",
     icon: CalendarClock,
@@ -189,10 +179,10 @@ const providerBusinessNavigation: readonly NavigationItem[] = [
   {
     kind: "link",
     section: "My Business",
-    label: "Business Profile",
-    href: "/provider/business-profile",
-    activeRouteAliases: ["/provider/verification", "/provider/status"],
-    icon: Building2,
+    label: "Reports",
+    href: "/provider/reports",
+    activeRouteAliases: ["/provider/payments"],
+    icon: ChartNoAxesCombined,
   },
 ];
 
@@ -300,7 +290,6 @@ export function getRoleNavigation(
     ...providerBookingNavigation,
     ...catalogNavigation,
     ...providerBusinessNavigation,
-    providerAccountNavigation,
   ];
 }
 

@@ -242,8 +242,8 @@ describe("ApplicationShell", () => {
     expect(
       within(
         screen.getByRole("navigation", {name: "Provider primary navigation"}),
-      ).getByRole("link", {name: "Payments"}),
-    ).toHaveAttribute("href", "/provider/payments");
+      ).getByRole("link", {name: "Reports"}),
+    ).toHaveAttribute("href", "/provider/reports");
   });
 
   it("places a skip link first and exposes one semantic main region", async () => {

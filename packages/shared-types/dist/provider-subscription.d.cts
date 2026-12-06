@@ -57,6 +57,8 @@ export type ProviderSubscriptionEntitlement = {
     currentPeriodEndAt: string | null;
     priceInCentavos: number | null;
     introUsed: boolean;
+    cancelAtPeriodEnd?: boolean;
+    canceledAt?: string | null;
     catalogVersionAtPurchase: number | null;
     updatedAt: string | null;
 };

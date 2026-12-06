@@ -552,7 +552,7 @@ describe("notification destination resolver", () => {
       relatedCollection: "payments",
       relatedId: "payment_123",
     },
-    "/provider/payments",
+    "/provider/reports?tab=payments",
   ],
   [
     "refund",
@@ -561,7 +561,7 @@ describe("notification destination resolver", () => {
       relatedCollection: "payments",
       relatedId: "payment_456",
     },
-    "/provider/payments",
+    "/provider/reports?tab=payments",
   ],
   [
     "review",

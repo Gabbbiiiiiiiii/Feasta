@@ -15,8 +15,8 @@ export default async function ProviderAccountPage() {
     <div className="grid min-w-0 gap-6">
       <PageHeading
         eyebrow="Provider account"
-        title="Settings"
-        description="Manage your account, notifications, and sign-in security."
+        title="Account settings"
+        description="Manage your owner details, notification preferences, and sign-in security."
       />
       <AccountManagementPanel profile={profile} />
     </div>

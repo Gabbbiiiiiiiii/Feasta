@@ -109,7 +109,7 @@ export function resolveNotificationDestination(
   ) {
     return role === "admin"
       ? "/admin/payments"
-      : "/provider/payments";
+      : "/provider/reports?tab=payments";
   }
 
   if (

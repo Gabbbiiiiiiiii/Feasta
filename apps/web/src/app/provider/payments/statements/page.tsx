@@ -10,10 +10,14 @@ import {
   getProviderEarningsStatement,
   normalizeProviderEarningsStatementMonth,
 } from "@/lib/provider/payments/provider-earnings-statement-service";
+import {getProviderFinanceOverview} from "@/lib/provider/payments/provider-finance-service";
 
 import {
   ProviderEarningsStatementClient,
 } from "./provider-earnings-statement-client";
+import {
+  ProviderStatementWithdrawalsPanel,
+} from "./provider-statement-withdrawals-panel";
 
 export const metadata: Metadata = {
   title:
@@ -57,14 +61,20 @@ export default async function ProviderEarningsStatementPage({
     notFound();
   }
 
-  const statement =
-    await getProviderEarningsStatement(
-      month,
-    );
+  const [statement, finance] = await Promise.all([
+    getProviderEarningsStatement(month),
+    getProviderFinanceOverview(),
+  ]);
 
   return (
-    <ProviderEarningsStatementClient
-      statement={statement}
-    />
+    <div className="grid gap-6">
+      <ProviderEarningsStatementClient
+        key={statement.period.month}
+        statement={statement}
+      />
+      <ProviderStatementWithdrawalsPanel
+        initialFinance={finance}
+      />
+    </div>
   );
 }

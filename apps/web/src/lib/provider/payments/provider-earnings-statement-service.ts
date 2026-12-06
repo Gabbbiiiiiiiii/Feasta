@@ -70,12 +70,9 @@ export async function getProviderEarningsStatement(
   }
 
   const month =
-    requestedMonth ===
-      undefined ||
-    requestedMonth ===
-      null ||
-    requestedMonth.trim() ===
-      ""
+    requestedMonth === undefined ||
+    requestedMonth === null ||
+    requestedMonth.trim() === ""
       ? currentManilaMonth()
       : normalizeProviderEarningsStatementMonth(
           requestedMonth,
@@ -86,50 +83,6 @@ export async function getProviderEarningsStatement(
       "The Provider Earnings Statement month is invalid.",
     );
   }
-
-  const period =
-    statementPeriod(
-      month,
-    );
-
-  const startTimestamp =
-    Timestamp.fromDate(
-      new Date(
-        period.startAt,
-      ),
-    );
-
-  const endTimestamp =
-    Timestamp.fromDate(
-      new Date(
-        period.endAtExclusive,
-      ),
-    );
-
-  const earningsQuery =
-    adminDb
-      .collection(
-        "providerEarnings",
-      )
-      .where(
-        "providerId",
-        "==",
-        providerId,
-      )
-      .where(
-        "createdAt",
-        ">=",
-        startTimestamp,
-      )
-      .where(
-        "createdAt",
-        "<",
-        endTimestamp,
-      )
-      .orderBy(
-        "createdAt",
-        "desc",
-      );
 
   /*
    * Settlements are read independently from earnings because
@@ -146,6 +99,63 @@ export async function getProviderEarningsStatement(
         "==",
         providerId,
       );
+
+  const isAllTime =
+    month === "all";
+
+  let period =
+    isAllTime
+      ? allTimeStatementPeriod()
+      : statementPeriod(
+          month,
+        );
+
+  const earningsQuery =
+    isAllTime
+      ? adminDb
+          .collection(
+            "providerEarnings",
+          )
+          .where(
+            "providerId",
+            "==",
+            providerId,
+          )
+          .orderBy(
+            "createdAt",
+            "desc",
+          )
+      : adminDb
+          .collection(
+            "providerEarnings",
+          )
+          .where(
+            "providerId",
+            "==",
+            providerId,
+          )
+          .where(
+            "createdAt",
+            ">=",
+            Timestamp.fromDate(
+              new Date(
+                period.startAt,
+              ),
+            ),
+          )
+          .where(
+            "createdAt",
+            "<",
+            Timestamp.fromDate(
+              new Date(
+                period.endAtExclusive,
+              ),
+            ),
+          )
+          .orderBy(
+            "createdAt",
+            "desc",
+          );
 
   const [
     providerSnapshot,
@@ -218,6 +228,21 @@ export async function getProviderEarningsStatement(
     );
   }
 
+  if (
+    isAllTime &&
+    rows.length > 0
+  ) {
+    const oldestCreatedAt =
+      rows.at(-1)?.createdAt;
+
+    if (oldestCreatedAt) {
+      period = {
+        ...period,
+        startAt: oldestCreatedAt,
+      };
+    }
+  }
+
   const missingSettlementCount =
     rows.filter(
       (row) =>
@@ -277,6 +302,13 @@ export function normalizeProviderEarningsStatementMonth(
   const normalized =
     value.trim();
 
+  if (
+    normalized.toLowerCase() ===
+      "all"
+  ) {
+    return "all";
+  }
+
   const match =
     /^(\d{4})-(0[1-9]|1[0-2])$/u
       .exec(
@@ -307,6 +339,14 @@ export function normalizeProviderEarningsStatementMonth(
 
 function currentManilaMonth():
 string {
+  return manilaMonthForDate(
+    new Date(),
+  );
+}
+
+function manilaMonthForDate(
+  date: Date,
+): string {
   const parts =
     new Intl.DateTimeFormat(
       "en-US",
@@ -321,7 +361,7 @@ string {
           "2-digit",
       },
     ).formatToParts(
-      new Date(),
+      date,
     );
 
   const year =
@@ -348,6 +388,21 @@ string {
   }
 
   return `${year}-${month}`;
+}
+
+function allTimeStatementPeriod(): ProviderEarningsStatementPeriod {
+  const nowIso =
+    new Date()
+      .toISOString();
+
+  return {
+    month: "all",
+    scope: "all",
+    label: "All time",
+    startAt: nowIso,
+    endAtExclusive: nowIso,
+    timeZone: "Asia/Manila",
+  };
 }
 
 function statementPeriod(
@@ -399,6 +454,7 @@ function statementPeriod(
 
   return {
     month,
+    scope: "month",
     label,
 
     startAt:

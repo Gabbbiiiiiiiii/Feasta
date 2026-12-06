@@ -254,7 +254,7 @@ describe("provider request acceptance copy", () => {
     );
     expect(screen.getByRole("link", {name: "Set up payouts"})).toHaveAttribute(
       "href",
-      "/provider/payments",
+      "/provider/reports?tab=payments",
     );
     expect(screen.queryByText(/400/)).not.toBeInTheDocument();
     expect(screen.queryByText(/FAILED_PRECONDITION/)).not.toBeInTheDocument();

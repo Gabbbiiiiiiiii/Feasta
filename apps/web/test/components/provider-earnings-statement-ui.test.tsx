@@ -2,21 +2,69 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 
 import {
+  beforeEach,
   expect,
   it,
   vi,
 } from "vitest";
 
+const reportOutputMocks = vi.hoisted(() => ({
+  downloadPdf: vi.fn(),
+  printReport: vi.fn(),
+}));
+
+vi.mock("@/lib/admin/reports/admin-report-pdf", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("@/lib/admin/reports/admin-report-pdf")
+  >();
+  return {
+    ...actual,
+    downloadSubModuleReportPdf: reportOutputMocks.downloadPdf,
+  };
+});
+
+vi.mock("@/lib/admin/reports/admin-report-print", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("@/lib/admin/reports/admin-report-print")
+  >();
+  return {
+    ...actual,
+    printSubModuleReport: reportOutputMocks.printReport,
+  };
+});
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/session", () => ({
+  requireApprovedProvider: vi.fn(),
+}));
+vi.mock("@/lib/firebase/admin", () => ({
+  adminDb: {},
+}));
+
 import {
   ProviderEarningsStatementClient,
 } from "@/app/provider/payments/statements/provider-earnings-statement-client";
+import {createSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
+import {buildPrintableReportHtml} from "@/lib/admin/reports/admin-report-print";
+import {normalizeProviderEarningsStatementMonth} from "@/lib/provider/payments/provider-earnings-statement-service";
+import {summarizeSettlements} from "@/lib/provider/payments/provider-finance-service";
+import {buildProviderEarningsStatementReportSpec} from "@/lib/provider/reports/provider-report-specs";
 
 import type {
   ProviderEarningsStatement,
 } from "@/lib/provider/payments/provider-earnings-statement-types";
+
+beforeEach(() => {
+  reportOutputMocks.downloadPdf.mockReset();
+  reportOutputMocks.downloadPdf.mockResolvedValue(
+    "feasta-provider-earnings-statement-2026-09-2026-09-27.pdf",
+  );
+  reportOutputMocks.printReport.mockReset();
+});
 
 const statement: ProviderEarningsStatement = {
   documentKind:
@@ -224,48 +272,38 @@ it(
     ).toBeVisible();
     expect(
       screen.getByRole("button", {
-        name: "More information about Confirmed settlement paid out",
+        name: "More information about Total paid out",
       }),
     ).toBeVisible();
   },
 );
 
-it(
-  "prints through the browser print workflow",
-  () => {
-    const print =
-      vi
-        .spyOn(
-          window,
-          "print",
-        )
-        .mockImplementation(
-          () => undefined,
-        );
+it("exports structured PDF and prints standalone report values consistently", async () => {
+  render(<ProviderEarningsStatementClient statement={statement} />);
 
-    render(
-      <ProviderEarningsStatementClient
-        statement={statement}
-      />,
-    );
+  fireEvent.click(screen.getByRole("button", {name: "Export PDF"}));
+  await waitFor(() => {
+    expect(reportOutputMocks.downloadPdf).toHaveBeenCalledOnce();
+  });
+  expect(reportOutputMocks.downloadPdf.mock.calls[0]?.[0]).toMatchObject({
+    fileSlug: "feasta-provider-earnings-statement-2026-09",
+    title: "Provider Earnings Statement",
+    periodLabel: "September 2026",
+  });
 
-    fireEvent.click(
-      screen.getByRole(
-        "button",
-        {
-          name:
-            "Print statement",
-        },
-      ),
-    );
+  fireEvent.click(screen.getByRole("button", {name: "Print"}));
+  expect(reportOutputMocks.printReport).toHaveBeenCalledOnce();
 
-    expect(
-      print,
-    ).toHaveBeenCalledOnce();
+  const spec = buildProviderEarningsStatementReportSpec(statement);
+  const pdf = await createSubModuleReportPdf(spec);
+  expect(String.fromCharCode(...pdf.bytes.slice(0, 5))).toBe("%PDF-");
 
-    print.mockRestore();
-  },
-);
+  const html = buildPrintableReportHtml(spec);
+  expect(html).toContain("Provider Earnings Statement");
+  expect(html).toContain("Ormoc Event Catering");
+  expect(html).toContain("September 2026");
+  expect(html).not.toContain("Back to reports");
+});
 
 it(
   "keeps the statement distinct from a statutory invoice or receipt",
@@ -286,3 +324,126 @@ it(
     );
   },
 );
+
+it("supports the All time statement view and normalizes month/all parameters", () => {
+  expect(normalizeProviderEarningsStatementMonth("all")).toBe("all");
+  expect(normalizeProviderEarningsStatementMonth(" ALL ")).toBe("all");
+  expect(normalizeProviderEarningsStatementMonth("2026-11")).toBe("2026-11");
+  expect(normalizeProviderEarningsStatementMonth("2026-13")).toBeNull();
+
+  render(
+    <ProviderEarningsStatementClient
+      statement={{
+        ...statement,
+        period: {
+          ...statement.period,
+          month: "all",
+          scope: "all",
+          label: "All time",
+        },
+      }}
+    />,
+  );
+
+  const allTimeLink = screen.getByRole("link", {name: "All time"});
+  expect(allTimeLink).toHaveAttribute("href", "/provider/payments/statements?month=all");
+  expect(allTimeLink).toHaveAttribute("aria-current", "page");
+
+  const spec = buildProviderEarningsStatementReportSpec({
+    ...statement,
+    period: {
+      ...statement.period,
+      month: "all",
+      scope: "all",
+      label: "All time",
+    },
+  });
+  expect(spec.fileSlug).toBe("feasta-provider-earnings-statement-all");
+  expect(spec.periodLabel).toBe("All time");
+});
+
+it("subtracts paid-out and reserved amounts from ready settlements when summarizing settlements", () => {
+  const summary = summarizeSettlements([
+    {
+      settlementId: "settlement_partial",
+      earningId: "earning_1",
+      paymentId: "payment_1",
+      providerRequestId: "req_1",
+      mainEventId: "evt_1",
+      status: "ready",
+      netSettlementAmountInCentavos: 1_800_000,
+      reservedAmountInCentavos: 0,
+      paidOutAmountInCentavos: 820_000,
+      reconciliationRequired: false,
+      reconciliationReason: null,
+      activePayoutAttemptId: null,
+      lastPayoutAttemptId: null,
+      createdAt: "2026-10-01T00:00:00.000Z",
+      updatedAt: "2026-11-19T00:00:00.000Z",
+      paidOutAt: null,
+    },
+    {
+      settlementId: "settlement_full_ready",
+      earningId: "earning_2",
+      paymentId: "payment_2",
+      providerRequestId: "req_2",
+      mainEventId: "evt_2",
+      status: "ready",
+      netSettlementAmountInCentavos: 90_000,
+      reservedAmountInCentavos: 10_000,
+      paidOutAmountInCentavos: 0,
+      reconciliationRequired: false,
+      reconciliationReason: null,
+      activePayoutAttemptId: null,
+      lastPayoutAttemptId: null,
+      createdAt: "2026-10-13T00:00:00.000Z",
+      updatedAt: null,
+      paidOutAt: null,
+    },
+  ]);
+
+  expect(summary.readyAmountInCentavos).toBe(1_060_000);
+  expect(summary.reservedAmountInCentavos).toBe(10_000);
+  expect(summary.paidOutAmountInCentavos).toBe(820_000);
+});
+
+it("paginates earnings activity 10 rows per page while keeping PDF export on all rows", async () => {
+  const rows = Array.from({length: 12}, (_, index) => ({
+    ...statement.rows[0],
+    earningId: `earning-${index + 1}`,
+    paymentId: `payment-${index + 1}`,
+    earningAmountInCentavos: (index + 1) * 100_000,
+    reversedAmountInCentavos: 0,
+    netEarningAmountInCentavos: (index + 1) * 100_000,
+  }));
+
+  render(
+    <ProviderEarningsStatementClient
+      statement={{
+        ...statement,
+        rows,
+      }}
+    />,
+  );
+
+  expect(screen.getByText("12 records")).toBeVisible();
+  expect(screen.getByText("Showing 1–10 of 12 · Page 1 of 2")).toBeVisible();
+  expect(screen.getByRole("button", {name: "Previous"})).toBeDisabled();
+  expect(screen.getByRole("button", {name: "Next"})).toBeEnabled();
+  expect(screen.getAllByRole("row")).toHaveLength(11); // 1 header + 10 body rows
+
+  fireEvent.click(screen.getByRole("button", {name: "Next"}));
+  expect(screen.getByText("Showing 11–12 of 12 · Page 2 of 2")).toBeVisible();
+  expect(screen.getByRole("button", {name: "Previous"})).toBeEnabled();
+  expect(screen.getByRole("button", {name: "Next"})).toBeDisabled();
+  expect(screen.getAllByRole("row")).toHaveLength(3); // 1 header + 2 body rows
+
+  fireEvent.click(screen.getByRole("button", {name: "Previous"}));
+  expect(screen.getByText("Showing 1–10 of 12 · Page 1 of 2")).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", {name: "Export PDF"}));
+  await waitFor(() => {
+    expect(reportOutputMocks.downloadPdf).toHaveBeenCalledOnce();
+  });
+  expect(reportOutputMocks.downloadPdf.mock.calls[0]?.[0].rows).toHaveLength(12);
+});

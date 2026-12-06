@@ -121,7 +121,11 @@ beforeEach(() => {
 
 describe("provider booking payments route contract", () => {
   const root = process.cwd();
-  const pageSource = readFileSync(
+  const reportsPageSource = readFileSync(
+    join(root, "src/app/provider/reports/page.tsx"),
+    "utf8",
+  );
+  const legacyPaymentsPageSource = readFileSync(
     join(root, "src/app/provider/payments/page.tsx"),
     "utf8",
   );
@@ -134,12 +138,14 @@ describe("provider booking payments route contract", () => {
     "utf8",
   );
 
-  it("renders from the approved-provider server service without client provider identity", () => {
-    expect(pageSource).toContain("getProviderPaymentPage(initialFilters)");
+  it("renders from the approved-provider server service without client provider identity and redirects legacy /provider/payments", () => {
+    expect(reportsPageSource).toContain("getProviderPaymentPage(initialFilters)");
+    expect(legacyPaymentsPageSource).toContain("redirect(`/provider/reports?");
     expect(actionSource).toContain("getProviderPaymentRows(filters)");
     expect(actionSource).toContain("getProviderPayment(paymentId)");
     expect(serviceSource).toContain("await requireApprovedProvider()");
-    expect(pageSource).not.toContain("providerId");
+    expect(reportsPageSource).not.toContain("providerId");
+    expect(legacyPaymentsPageSource).not.toContain("providerId");
     expect(actionSource).not.toContain("providerId");
   });
 });
@@ -196,17 +202,86 @@ describe("provider booking payments workspace", () => {
     expect(screen.getByText(/Reload the page to refresh all financial summaries/)).toBeVisible();
   });
 
-  it("renders the provider finance heading, direct-split summary metrics, and hides legacy hold controls when escrow balance is zero", () => {
-    renderWorkspace();
+  it("renders the provider finance heading, direct-split summary metrics, and hides legacy escrow UI even when historical balances exist", () => {
+    render(
+      <ProviderPaymentsClient
+        initialFilters={{status: "all", pageSize: 10, cursor: null}}
+        initialPage={paymentPage()}
+        initialFinance={{
+          payoutAccount: {
+            setupStatus: "not_started",
+            linkedAccountType: null,
+            invitationStatus: null,
+            activationStatus: null,
+            payoutReady: false,
+            relationshipStatus: null,
+            settlementTransportMode: "disabled",
+            settlementTransportReady: false,
+            paymongoAccountId: null,
+            childAccountPresent: false,
+            activationProfileComplete: false,
+            identityVerificationStatus: null,
+            gatewayLastStatusCode: null,
+            updatedAt: null,
+          },
+          earningSummary: {
+            pendingAmountInCentavos: 500_000,
+            availableAmountInCentavos: 250_000,
+            paidAmountInCentavos: 1_500_000,
+            reversedAmountInCentavos: 100_000,
+          },
+          earnings: [],
+          settlementSummary: {
+            awaitingAvailabilityAmountInCentavos: 500_000,
+            readyAmountInCentavos: 250_000,
+            reservedAmountInCentavos: 50_000,
+            paidOutAmountInCentavos: 1_500_000,
+            reconciliationRequiredCount: 0,
+          },
+          settlements: [],
+          mockWithdrawals: [
+            {
+              withdrawalId: "legacy_wd_1",
+              amountInCentavos: 100_000,
+              status: "succeeded",
+              mode: "mock",
+              destinationType: "gcash",
+              accountName: "Test Provider",
+              mobileMasked: "••••1234",
+              bankName: null,
+              accountNumberMasked: null,
+              allocationCount: 1,
+              createdAt: "2026-10-01T00:00:00.000Z",
+              completedAt: "2026-10-01T00:00:00.000Z",
+            },
+          ],
+          disbursements: [
+            {
+              id: "legacy_disb_1",
+              status: "ready",
+              amountInCentavos: 250_000,
+              eligibleAt: "2026-10-14T02:00:00Z",
+              trigger: "completed_booking",
+            },
+          ],
+        }}
+      />,
+    );
 
     expect(screen.getByRole("heading", {level: 1, name: "Payments"}))
       .toBeVisible();
     expect(screen.getByText("Provider finance")).toBeVisible();
-    expect(screen.getByLabelText("Direct payments received")).toBeVisible();
-    expect(screen.getByLabelText("Refund reversals")).toBeVisible();
+    expect(screen.getByLabelText("Total net earnings")).toHaveTextContent("22,500.00");
+    expect(screen.getByLabelText("Pending release")).toHaveTextContent("5,000.00");
+    expect(screen.getByLabelText("Paid out & withdrawn")).toHaveTextContent("15,000.00");
+    expect(screen.getByLabelText("Refund reversals")).toHaveTextContent("1,000.00");
     expect(screen.queryByLabelText("Pending earnings (legacy escrow)")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Available earnings (legacy escrow)")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", {name: "Withdraw available earnings"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", {name: /withdrawal history/i})).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", {name: /Legacy escrow payout updates/i})).not.toBeInTheDocument();
+    expect(screen.queryByText(/Reserved \/ processing \(legacy\)/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Legacy escrow awaiting eligibility/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Legacy escrow eligible/i)).not.toBeInTheDocument();
     expect(screen.getByRole("link", {name: "View earnings statement"})).toHaveAttribute("href", "/provider/payments/statements");
   });
 
@@ -295,7 +370,8 @@ describe("provider booking payments workspace", () => {
 
     const table = screen.getByRole("table", {name: "Provider booking payment results"});
     for (const heading of [
-      "Customer / Event",
+      "Customer",
+      "Event",
       "Payment amount",
       "Payment status",
       "Activity date",
@@ -305,6 +381,7 @@ describe("provider booking payments workspace", () => {
     }
     expect(within(table).getByText("Ana Reyes")).toBeVisible();
     expect(within(table).queryByText("Celebration Package")).not.toBeInTheDocument();
+    expect(within(table).queryByText(/Commission/i)).not.toBeInTheDocument();
     expect(within(table).getByLabelText("Status: Paid")).toBeVisible();
 
     const mobile = screen.getByLabelText(
@@ -447,6 +524,39 @@ describe("provider booking payments workspace", () => {
     await user.click(screen.getByRole("button", {name: /try again/i}));
     await screen.findByRole("table");
     expect(mocks.loadPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("dynamically renders only available statuses from data plus All and caches visited status filters", async () => {
+    const user = userEvent.setup();
+    mocks.loadPage.mockResolvedValueOnce(
+      paymentPage([payment("paid")]),
+    );
+
+    renderWorkspace({
+      initialPage: {
+        ...paymentPage([payment("paid"), payment("refunded")]),
+        availableStatuses: ["paid", "refunded"],
+      },
+    });
+
+    const filters = screen.getByRole("group", {name: "Payment status filters"});
+    expect(within(filters).getByRole("button", {name: "All"})).toBeVisible();
+    expect(within(filters).getByRole("button", {name: "Paid"})).toBeVisible();
+    expect(within(filters).getByRole("button", {name: "Refunded"})).toBeVisible();
+    expect(within(filters).queryByRole("button", {name: "Pending"})).not.toBeInTheDocument();
+    expect(within(filters).queryByRole("button", {name: "Processing"})).not.toBeInTheDocument();
+    expect(within(filters).queryByRole("button", {name: "Expired"})).not.toBeInTheDocument();
+
+    // First click to Paid loads from server action.
+    await user.click(within(filters).getByRole("button", {name: "Paid"}));
+    await waitFor(() => expect(mocks.loadPage).toHaveBeenCalledTimes(1));
+
+    // Switching back to All and then back to Paid uses cached first pages with zero extra server calls.
+    await user.click(within(filters).getByRole("button", {name: "All"}));
+    expect(within(filters).getByRole("button", {name: "All"})).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(filters).getByRole("button", {name: "Paid"}));
+    expect(within(filters).getByRole("button", {name: "Paid"})).toHaveAttribute("aria-pressed", "true");
+    expect(mocks.loadPage).toHaveBeenCalledTimes(1);
   });
 
 });

@@ -1,10 +1,13 @@
-import Link from "next/link";
 import {ArrowLeft, ShieldAlert} from "lucide-react";
+import Link from "next/link";
+import {
+  FIRESTORE_COLLECTIONS,
+  defaultProviderSubscriptionCatalog,
+} from "@feasta/shared-types";
 
 import {ProviderSubscriptionSandboxCheckoutClient} from "@/components/provider/subscription/provider-subscription-sandbox-checkout-client";
 import {requireApprovedProvider} from "@/lib/auth/session";
 import {adminDb} from "@/lib/firebase/admin";
-import {FIRESTORE_COLLECTIONS} from "@feasta/shared-types";
 
 const SAFE_ID = /^[A-Za-z0-9_-]{8,160}$/u;
 
@@ -12,32 +15,43 @@ function stringValue(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function readPositiveInt(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? value
+    : fallback;
+}
+
+function readNonNegativeInt(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : fallback;
+}
+
 function formatPhp(centavos: number): string {
-  return new Intl.NumberFormat("en-PH", {
-    style: "currency",
-    currency: "PHP",
+  return `₱${new Intl.NumberFormat("en-PH", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(centavos / 100);
+  }).format(centavos / 100)}`;
 }
 
 function UnavailableSandboxSession() {
   return (
-    <div className="mx-auto grid max-w-lg gap-4 rounded-card border border-border bg-card p-6">
+    <div className="mx-auto grid w-full max-w-lg gap-4 rounded-card border border-border/75 bg-card p-6 shadow-card">
       <div className="flex items-start gap-3">
-        <ShieldAlert className="size-5 text-destructive" aria-hidden />
+        <ShieldAlert className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden />
         <div className="grid gap-1">
           <h1 className="text-lg font-extrabold text-foreground">
             Checkout unavailable
           </h1>
           <p className="text-sm text-muted-foreground">
-            This Premium sandbox checkout link is invalid or no longer available.
+            This Premium checkout link is invalid or no longer available. Return to
+            Subscription to start a new checkout.
           </p>
         </div>
       </div>
       <Link
         href="/provider/subscription"
-        className="inline-flex w-fit items-center gap-2 text-sm font-medium text-brand"
+        className="inline-flex w-fit items-center gap-2 text-sm font-semibold text-link hover:text-link-hover"
       >
         <ArrowLeft className="size-4" aria-hidden />
         Back to subscription
@@ -65,16 +79,32 @@ export default async function ProviderSubscriptionSandboxCheckoutPage({
     return <UnavailableSandboxSession />;
   }
 
-  const paymentSnap = await adminDb
-    .collection(FIRESTORE_COLLECTIONS.providerSubscriptionPayments)
-    .doc(paymentId)
-    .get();
+  const [paymentSnap, catalogSnap, providerSnap, taxProfileSnap] =
+    await Promise.all([
+      adminDb
+        .collection(FIRESTORE_COLLECTIONS.providerSubscriptionPayments)
+        .doc(paymentId)
+        .get(),
+      adminDb
+        .collection(FIRESTORE_COLLECTIONS.appSettings)
+        .doc("providerSubscriptions")
+        .get(),
+      adminDb
+        .collection(FIRESTORE_COLLECTIONS.providers)
+        .doc(providerId)
+        .get(),
+      adminDb
+        .collection("providerTaxProfiles")
+        .doc(providerId)
+        .get()
+        .catch(() => null),
+    ]);
 
   if (!paymentSnap.exists) {
     return <UnavailableSandboxSession />;
   }
 
-  const payment = paymentSnap.data() ?? {};
+  const payment = (paymentSnap.data() ?? {}) as Record<string, unknown>;
   if (
     payment.providerId !== providerId ||
     payment.ownerUid !== account.uid ||
@@ -94,15 +124,67 @@ export default async function ProviderSubscriptionSandboxCheckoutPage({
     return <UnavailableSandboxSession />;
   }
 
+  const defaults = defaultProviderSubscriptionCatalog();
+  const catalogData = (catalogSnap.data() ?? {}) as Record<string, unknown>;
+  const premiumData = (catalogData.premium ?? {}) as Record<string, unknown>;
+  const billingPeriodDays = readPositiveInt(
+    catalogData.billingPeriodDays,
+    defaults.billingPeriodDays,
+  );
+  const gracePeriodDays = readNonNegativeInt(
+    catalogData.gracePeriodDays,
+    defaults.gracePeriodDays,
+  );
+  const regularPriceInCentavos = readNonNegativeInt(
+    premiumData.priceInCentavos,
+    defaults.premium.priceInCentavos,
+  );
+  const premiumGalleryLimit = readPositiveInt(
+    premiumData.maxPackageGalleryImages,
+    defaults.premium.maxPackageGalleryImages,
+  );
+
+  const provider = (providerSnap.data() ?? {}) as Record<string, unknown>;
+  const taxProfile = (taxProfileSnap?.data() ?? {}) as Record<string, unknown>;
+
+  const usingIntro = payment.usingIntro === true;
+  const discountInCentavos =
+    usingIntro && regularPriceInCentavos > amountInCentavos
+      ? regularPriceInCentavos - amountInCentavos
+      : 0;
+
   const status =
     typeof payment.status === "string" ? payment.status : "pending";
+  const checkoutSessionId = stringValue(payment.checkoutId) || paymentId;
 
   return (
     <ProviderSubscriptionSandboxCheckoutClient
       paymentId={paymentId}
+      checkoutSessionId={checkoutSessionId}
       amountFormatted={formatPhp(amountInCentavos)}
-      usingIntro={payment.usingIntro === true}
+      regularAmountFormatted={formatPhp(
+        discountInCentavos > 0 ? regularPriceInCentavos : amountInCentavos,
+      )}
+      discountFormatted={
+        discountInCentavos > 0 ? formatPhp(discountInCentavos) : null
+      }
+      usingIntro={usingIntro}
+      billingPeriodDays={billingPeriodDays}
+      gracePeriodDays={gracePeriodDays}
+      premiumGalleryLimit={premiumGalleryLimit}
       status={status}
+      billingProfile={{
+        name:
+          stringValue(taxProfile.birRegisteredName) ||
+          stringValue(provider.businessName) ||
+          stringValue(account.email) ||
+          "FEASTA Provider",
+        address: stringValue(provider.address),
+        city: stringValue(provider.city),
+        province: stringValue(provider.province),
+        phone: stringValue(provider.businessPhone),
+        tin: stringValue(taxProfile.tin),
+      }}
     />
   );
 }

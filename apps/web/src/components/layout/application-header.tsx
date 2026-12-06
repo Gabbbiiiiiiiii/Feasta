@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  Building2,
   ChevronDown,
+  FileCheck2,
   Settings,
 } from "lucide-react";
 import Image from "next/image";
@@ -28,6 +30,7 @@ type ApplicationHeaderProps = {
   accountLabel: string;
   pageTitle?: string;
   showNotifications?: boolean;
+  showProviderProfileLinks?: boolean;
 };
 
 type BrandProps = {
@@ -65,6 +68,7 @@ function ApplicationHeader({
   accountLabel,
   pageTitle,
   showNotifications = true,
+  showProviderProfileLinks = false,
 }: ApplicationHeaderProps) {
   const actions = roleActions[role];
   const accountDetails = useRef<HTMLDetailsElement>(null);
@@ -158,25 +162,50 @@ function ApplicationHeader({
               </div>
             </div>
 
+            {role === "provider" && showProviderProfileLinks ? (
+              <>
+                <Link
+                  role="menuitem"
+                  href="/provider/business-profile"
+                  className="flex min-h-11 items-center gap-3 rounded-lg px-3 font-semibold hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => accountDetails.current?.removeAttribute("open")}
+                >
+                  <Building2 aria-hidden="true" className="size-5 text-muted-foreground" />
+                  Business profile
+                </Link>
+                <Link
+                  role="menuitem"
+                  href="/provider/tax-profile"
+                  className="flex min-h-11 items-center gap-3 rounded-lg px-3 font-semibold hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => accountDetails.current?.removeAttribute("open")}
+                >
+                  <FileCheck2 aria-hidden="true" className="size-5 text-muted-foreground" />
+                  Tax profile
+                </Link>
+              </>
+            ) : null}
+
             <Link
               role="menuitem"
               href={actions.profileHref}
-              className="flex min-h-12 items-center gap-3 rounded-lg px-3 font-semibold hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex min-h-11 items-center gap-3 rounded-lg px-3 font-semibold hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => accountDetails.current?.removeAttribute("open")}
             >
               <Settings aria-hidden="true" className="size-5 text-muted-foreground" />
               Account settings
             </Link>
 
-            <LogoutButton
-              destination={
-                role === "admin"
-                  ? "/admin-login"
-                  : role === "provider"
-                    ? "/provider-login"
-                    : "/customer/providers"
-              }
-            />
+            <div className="mt-1 border-t border-border pt-2">
+              <LogoutButton
+                destination={
+                  role === "admin"
+                    ? "/admin-login"
+                    : role === "provider"
+                      ? "/provider-login"
+                      : "/customer/providers"
+                }
+              />
+            </div>
           </div>
         </details>
       </div>

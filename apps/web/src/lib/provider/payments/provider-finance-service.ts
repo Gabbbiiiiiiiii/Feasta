@@ -16,8 +16,6 @@ import {
 } from "@/lib/firebase/admin";
 
 import type {
-  ProviderEarning,
-  ProviderEarningStatus,
   ProviderFinanceOverview,
   ProviderLinkedAccountType,
   ProviderMockWithdrawalView,
@@ -36,14 +34,6 @@ const PAYOUT_SETUP_STATUSES =
     "action_required",
     "ready",
     "unavailable",
-  ]);
-
-const EARNING_STATUSES =
-  new Set<ProviderEarningStatus>([
-    "pending",
-    "available",
-    "paid",
-    "reversed",
   ]);
 
 const LINKED_ACCOUNT_TYPES =
@@ -121,21 +111,11 @@ Promise<ProviderFinanceOverview> {
 
   const [
     payoutSnapshot,
-    earningsSnapshot,
     aggregateSnapshot,
     settlementsSnapshot,
-    disbursementsSnapshot,
     mockWithdrawalsSnapshot,
   ] = await Promise.all([
     payoutReference.get(),
-
-    earningsQuery
-      .orderBy(
-        "createdAt",
-        "desc",
-      )
-      .limit(20)
-      .get(),
 
     earningsQuery
       .aggregate({
@@ -162,12 +142,11 @@ Promise<ProviderFinanceOverview> {
       .get(),
 
     settlementsQuery.get(),
-    adminDb.collection("providerDisbursements").where("providerId", "==", providerId).get(),
-    /*
-     * Equality-only query avoids a new composite index.
-     * Newest-first ordering is applied after trusted normalization.
-     */
-    adminDb.collection("providerMockWithdrawals").where("providerId", "==", providerId).get(),
+
+    adminDb
+      .collection("providerMockWithdrawals")
+      .where("providerId", "==", providerId)
+      .get(),
   ]);
 
   const aggregate =
@@ -199,23 +178,19 @@ Promise<ProviderFinanceOverview> {
       );
 
   return {
-    disbursements: disbursementsSnapshot.docs.flatMap(document => {
-      const data = document.data();
-      if (data.schemaVersion !== 1 || data.policyVersion !== 1 || data.providerId !== providerId ||
-          data.disbursementId !== document.id || data.currency !== "PHP") return [];
-      return [{id: document.id, status: String(data.status),
-        amountInCentavos: Number.isSafeInteger(data.amountInCentavos) ? data.amountInCentavos : null,
-        eligibleAt: data.payoutEligibleAt instanceof Timestamp ? data.payoutEligibleAt.toDate().toISOString() : null,
-        trigger: String(data.trigger)}];
-    }).sort((a, b) => String(b.eligibleAt).localeCompare(String(a.eligibleAt))).slice(0, 20),
+    disbursements: [],
     mockWithdrawals: mockWithdrawalsSnapshot.docs
       .flatMap((document) => {
         const withdrawal = normalizeMockWithdrawal(document, providerId);
         return withdrawal ? [withdrawal] : [];
       })
       .sort((left, right) => {
-        const leftMillis = new Date(left.completedAt ?? left.createdAt ?? 0).getTime();
-        const rightMillis = new Date(right.completedAt ?? right.createdAt ?? 0).getTime();
+        const leftMillis = new Date(
+          left.completedAt ?? left.createdAt ?? 0,
+        ).getTime();
+        const rightMillis = new Date(
+          right.completedAt ?? right.createdAt ?? 0,
+        ).getTime();
         return rightMillis - leftMillis;
       })
       .slice(0, 20),
@@ -253,21 +228,7 @@ Promise<ProviderFinanceOverview> {
         ),
     },
 
-    earnings:
-      earningsSnapshot.docs
-        .flatMap(
-          (document) => {
-            const earning =
-              normalizeEarning(
-                document,
-                providerId,
-              );
-
-            return earning
-              ? [earning]
-              : [];
-          },
-        ),
+    earnings: [],
 
     settlements:
       settlements.slice(
@@ -291,14 +252,9 @@ function normalizeMockWithdrawal(
     data.destination &&
     typeof data.destination === "object" &&
     !Array.isArray(data.destination)
-      ? data.destination as DocumentData
+      ? (data.destination as DocumentData)
       : null;
 
-  /*
-   * Admin mock releases share this collection but belong on the Admin
-   * payout board, not the provider self-withdrawal history.
-   * Available/paid earnings still update from the ledger either way.
-   */
   if (data.releaseChannel === "admin_disbursement") {
     return null;
   }
@@ -319,9 +275,7 @@ function normalizeMockWithdrawal(
     return null;
   }
 
-  const allocations = Array.isArray(data.allocations)
-    ? data.allocations
-    : [];
+  const allocations = Array.isArray(data.allocations) ? data.allocations : [];
 
   return {
     withdrawalId: document.id,
@@ -335,9 +289,7 @@ function normalizeMockWithdrawal(
         ? destination.mobileMasked
         : null,
     bankName:
-      typeof destination.bankName === "string"
-        ? destination.bankName
-        : null,
+      typeof destination.bankName === "string" ? destination.bankName : null,
     accountNumberMasked:
       typeof destination.accountNumberMasked === "string"
         ? destination.accountNumberMasked
@@ -601,130 +553,6 @@ function gatewayStatusCode(
   return value;
 }
 
-function normalizeEarning(
-  document:
-    QueryDocumentSnapshot<
-      DocumentData
-    >,
-
-  expectedProviderId:
-    string,
-): ProviderEarning | null {
-  const data =
-    document.data();
-
-  if (
-    data.schemaVersion !== 1 ||
-    data.providerId !==
-      expectedProviderId
-  ) {
-    return null;
-  }
-
-  if (
-    typeof data.status !==
-      "string" ||
-    !EARNING_STATUSES.has(
-      data.status as
-        ProviderEarningStatus,
-    )
-  ) {
-    return null;
-  }
-
-  const paymentId =
-    optionalText(
-      data.paymentId,
-    );
-
-  const providerRequestId =
-    optionalText(
-      data.providerRequestId,
-    );
-
-  const mainEventId =
-    optionalText(
-      data.mainEventId,
-    );
-
-  const createdAt =
-    dateString(
-      data.createdAt,
-    );
-
-  if (
-    !paymentId ||
-    !providerRequestId ||
-    !mainEventId ||
-    !createdAt
-  ) {
-    return null;
-  }
-
-  return {
-    earningId:
-      document.id,
-    economicSource: data.economicSource === "payment_default_reservation_compensation" ? "payment_default_reservation_compensation" : "service_earnings",
-
-    paymentId,
-    providerRequestId,
-    mainEventId,
-
-    status:
-      data.status as
-        ProviderEarningStatus,
-
-    earningAmountInCentavos:
-      safeMoney(
-        data
-          .earningAmountInCentavos,
-      ),
-
-    pendingAmountInCentavos:
-      safeMoney(
-        data
-          .pendingAmountInCentavos,
-      ),
-
-    availableAmountInCentavos:
-      safeMoney(
-        data
-          .availableAmountInCentavos,
-      ),
-
-    paidAmountInCentavos:
-      safeMoney(
-        data
-          .paidAmountInCentavos,
-      ),
-
-    reversedAmountInCentavos:
-      safeMoney(
-        data
-          .reversedAmountInCentavos,
-      ),
-
-    commissionDeductedInCentavos:
-      safeMoney(
-        data
-          .commissionDeductedInCentavos,
-      ),
-
-    withholdingDeductedInCentavos:
-      safeMoney(
-        data
-          .withholdingDeductedInCentavos,
-      ),
-
-    createdAt,
-
-    updatedAt:
-      dateString(
-        data.updatedAt,
-      ),
-  };
-}
-
 function normalizeSettlement(
   document:
     QueryDocumentSnapshot<
@@ -876,7 +704,7 @@ function normalizeSettlement(
   };
 }
 
-function summarizeSettlements(
+export function summarizeSettlements(
   settlements:
     readonly ProviderSettlementView[],
 ): ProviderSettlementSummary {
@@ -915,11 +743,21 @@ function summarizeSettlements(
       settlement.status ===
         "ready"
     ) {
+      const remainingReady =
+        Math.max(
+          0,
+          settlement
+            .netSettlementAmountInCentavos -
+            settlement
+              .paidOutAmountInCentavos -
+            settlement
+              .reservedAmountInCentavos,
+        );
+
       readyAmountInCentavos =
         checkedMoneyAdd(
           readyAmountInCentavos,
-          settlement
-            .netSettlementAmountInCentavos,
+          remainingReady,
         );
     }
 

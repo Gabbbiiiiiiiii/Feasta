@@ -86,6 +86,8 @@ export type ProviderSubscriptionEntitlement = {
   currentPeriodEndAt: string | null;
   priceInCentavos: number | null;
   introUsed: boolean;
+  cancelAtPeriodEnd?: boolean;
+  canceledAt?: string | null;
   catalogVersionAtPurchase: number | null;
   updatedAt: string | null;
 };
@@ -157,6 +159,8 @@ export function defaultProviderSubscriptionEntitlement(
     currentPeriodEndAt: null,
     priceInCentavos: 0,
     introUsed: false,
+    cancelAtPeriodEnd: false,
+    canceledAt: null,
     catalogVersionAtPurchase: null,
     updatedAt: null,
   };
@@ -219,6 +223,8 @@ export function resolveEffectiveSubscriptionStatus(
   }
 
   if (nowMs < endMs) return "active";
+
+  if (entitlement.cancelAtPeriodEnd === true) return "lapsed";
 
   const graceDays =
     Number.isSafeInteger(catalog.gracePeriodDays) && catalog.gracePeriodDays >= 0

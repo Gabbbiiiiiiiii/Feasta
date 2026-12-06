@@ -111,6 +111,32 @@ test("expired Premium enters grace then lapses to Basic limits", () => {
   assert.equal(resolvePublishedPackageLimit(catalog, entitlement, afterGrace), 5);
 });
 
+test("canceled-at-period-end Premium stays active until period end then lapses without grace", () => {
+  const catalog = defaultProviderSubscriptionCatalog();
+  const entitlement = {
+    ...defaultProviderSubscriptionEntitlement("prov_1"),
+    tier: "premium",
+    status: "active",
+    currentPeriodEndAt: "2026-07-01T00:00:00.000Z",
+    cancelAtPeriodEnd: true,
+    canceledAt: "2026-06-15T00:00:00.000Z",
+  };
+
+  const beforeEnd = Date.parse("2026-06-25T00:00:00.000Z");
+  assert.equal(resolveEffectiveSubscriptionStatus(catalog, entitlement, beforeEnd), "active");
+  assert.equal(
+    resolveEffectiveSubscriptionFeatures(catalog, entitlement, beforeEnd).premiumFeaturesActive,
+    true,
+  );
+
+  const rightAfterEnd = Date.parse("2026-07-01T00:01:00.000Z");
+  assert.equal(resolveEffectiveSubscriptionStatus(catalog, entitlement, rightAfterEnd), "lapsed");
+  assert.equal(
+    resolveEffectiveSubscriptionFeatures(catalog, entitlement, rightAfterEnd).premiumFeaturesActive,
+    false,
+  );
+});
+
 test("intro checkout price is used until intro is consumed", () => {
   const catalog = defaultProviderSubscriptionCatalog();
   assert.equal(

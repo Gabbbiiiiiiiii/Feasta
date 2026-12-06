@@ -153,6 +153,8 @@ function mapEntitlement(
     priceInCentavos:
       typeof data.priceInCentavos === "number" ? data.priceInCentavos : defaults.priceInCentavos,
     introUsed: data.introUsed === true,
+    cancelAtPeriodEnd: data.cancelAtPeriodEnd === true,
+    canceledAt: toIso(data.canceledAt),
     catalogVersionAtPurchase:
       typeof data.catalogVersionAtPurchase === "number"
         ? data.catalogVersionAtPurchase
@@ -406,6 +408,9 @@ export function activatePremiumEntitlementWrite(input: {
       currentPeriodEndAt: periodEnd,
       priceInCentavos: input.priceInCentavos,
       introUsed: input.introUsed,
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+      cancelReason: null,
       catalogVersionAtPurchase: input.catalogVersion,
       updatedAt: serverTimestamp(),
     },

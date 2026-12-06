@@ -7,6 +7,9 @@ export type ProviderEarningsStatementPeriod = {
   month:
     string;
 
+  scope?:
+    "month" | "all";
+
   label:
     string;
 

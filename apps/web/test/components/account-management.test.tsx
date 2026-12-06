@@ -73,6 +73,7 @@ describe("shared account management", () => {
     const user = userEvent.setup();
     mocks.logout.mockRejectedValueOnce(new Error("offline"));
     render(<AccountManagementPanel profile={baseProfile} />);
+    await user.click(screen.getByRole("tab", {name: "Security & Sessions"}));
     await user.click(screen.getByRole("button", {name: "Sign out"}));
     expect(await screen.findByRole("alert")).toHaveTextContent("We could not complete that request");
     expect(mocks.replace).not.toHaveBeenCalled();
@@ -100,6 +101,8 @@ describe("shared account management", () => {
     expect(screen.queryByText("Active provider")).not.toBeInTheDocument();
     expect(screen.getByText("Test Customer")).toBeVisible();
     expect(screen.getByText("Provider account")).toBeVisible();
+    expect(screen.queryByText(/Terms version|Privacy version|unversioned/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", {name: "Notifications"}));
     expect(screen.queryByRole("checkbox", {name: "Marketing messages"})).not.toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", {name: "Push notifications"}));
     await user.click(screen.getByRole("button", {name: "Save preferences"}));
@@ -110,13 +113,44 @@ describe("shared account management", () => {
     }));
   });
 
-  it.each(["customer", "admin"] as const)("keeps %s notification and overview presentation", (role) => {
+  it.each(["customer", "admin"] as const)("keeps %s notification and overview presentation", async (role) => {
+    const user = userEvent.setup();
     render(<AccountManagementPanel profile={{...baseProfile, role}} />);
     expect(screen.getByRole("heading", {name: "Account summary"})).toBeVisible();
     expect(screen.getByText(`Active ${role}`)).toBeVisible();
+    expect(screen.queryByText(/Terms version|Privacy version|unversioned/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", {name: "Notifications"}));
     expect(screen.getByRole("heading", {name: "Privacy and notifications"})).toBeVisible();
     expect(screen.getByRole("checkbox", {name: "Marketing messages"})).toBeVisible();
+    await user.click(screen.getByRole("tab", {name: "Security & Sessions"}));
     expect(screen.queryByText("Danger zone")).not.toBeInTheDocument();
+  });
+
+  it("supports keyboard navigation across account settings tabs", async () => {
+    const user = userEvent.setup();
+    render(<AccountManagementPanel profile={providerProfile} />);
+
+    const profileTab = screen.getByRole("tab", {name: "Profile"});
+    const notificationsTab = screen.getByRole("tab", {name: "Notifications"});
+    const securityTab = screen.getByRole("tab", {name: "Security & Sessions"});
+
+    expect(profileTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", {name: "Profile details"})).toBeVisible();
+
+    profileTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(notificationsTab).toHaveFocus();
+    expect(notificationsTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", {name: "Notification preferences"})).toBeVisible();
+
+    await user.keyboard("{End}");
+    expect(securityTab).toHaveFocus();
+    expect(securityTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", {name: "Sign-in security"})).toBeVisible();
+
+    await user.keyboard("{Home}");
+    expect(profileTab).toHaveFocus();
+    expect(profileTab).toHaveAttribute("aria-selected", "true");
   });
 
   it.each(["approved", "draft", "resubmission_required"])("saves owner details for %s providers", async (verificationStatus) => {
@@ -136,6 +170,7 @@ describe("shared account management", () => {
   it("keeps Danger zone collapsed and requires deliberate confirmation", async () => {
     const user = userEvent.setup();
     render(<AccountManagementPanel profile={providerProfile} />);
+    await user.click(screen.getByRole("tab", {name: "Security & Sessions"}));
     const summary = screen.getByText("Danger zone");
     expect(summary.closest("details")).not.toHaveAttribute("open");
     expect(screen.getByLabelText("Optional reason")).not.toBeVisible();
@@ -167,6 +202,7 @@ describe("shared account management", () => {
     const user = userEvent.setup();
     mocks.deactivate.mockRejectedValueOnce(Object.assign(new Error("Resolve active event obligations first."), {code: "functions/failed-precondition"}));
     render(<AccountManagementPanel profile={{...providerProfile, supportsPasswordChanges: false}} />);
+    await user.click(screen.getByRole("tab", {name: "Security & Sessions"}));
     await user.click(screen.getByText("Danger zone"));
     expect(screen.getByText(/reauthenticate before deactivation/)).toBeVisible();
     await user.click(screen.getByRole("button", {name: "Deactivate account"}));
@@ -181,6 +217,7 @@ describe("shared account management", () => {
   it.each([true, false])("preserves provider session actions with password support %s", async (supportsPasswordChanges) => {
     const user = userEvent.setup();
     render(<AccountManagementPanel profile={{...providerProfile, supportsPasswordChanges}} />);
+    await user.click(screen.getByRole("tab", {name: "Security & Sessions"}));
     if (supportsPasswordChanges) {
       await user.type(screen.getByLabelText(/Current password for all-session sign out/), "Current123!");
     } else {
@@ -217,6 +254,9 @@ describe("shared account management", () => {
     expect(payload).not.toHaveProperty("role");
     expect(payload).not.toHaveProperty("isBlocked");
     expect(payload).not.toHaveProperty("isEmailVerified");
+    await user.click(screen.getByRole("tab", {name: "Security & Sessions"}));
+    expect(screen.queryByRole("button", {name: /deactivate account/i}))
+      .not.toBeInTheDocument();
   });
 
   it("updates provider business fields without approval controls", async () => {
@@ -289,7 +329,8 @@ describe("shared account management", () => {
       .toHaveAttribute("href", "/provider/business-profile");
   });
 
-  it("limits admin editing and disallows self-deactivation", () => {
+  it("limits admin editing and disallows self-deactivation", async () => {
+    const user = userEvent.setup();
     render(<AccountManagementPanel profile={{
       ...baseProfile,
       role: "admin",
@@ -298,16 +339,18 @@ describe("shared account management", () => {
     }} />);
     expect(screen.getByRole("textbox", {name: /^First name/})).toBeVisible();
     expect(screen.getByRole("textbox", {name: /^Last name/})).toBeVisible();
+    expect(screen.queryByLabelText(/role|blocked|account status/i))
+      .not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", {name: "Security & Sessions"}));
     expect(screen.queryByRole("button", {name: /deactivate account/i}))
       .not.toBeInTheDocument();
     expect(screen.getByText(/cannot deactivate themselves/i)).toBeVisible();
-    expect(screen.queryByLabelText(/role|blocked|account status/i))
-      .not.toBeInTheDocument();
   });
 
   it.each([baseProfile, providerProfile])("requires matching password confirmation and supports verified email update for $role", async (profile) => {
     const user = userEvent.setup();
     render(<AccountManagementPanel profile={profile} />);
+    await user.click(screen.getByRole("tab", {name: "Security & Sessions"}));
     const passwordFields = screen.getAllByLabelText(/password/i);
     fireEvent.change(passwordFields[0], {target: {value: "Current123!"}});
     fireEvent.change(passwordFields[1], {target: {value: "NewPassword123!"}});
@@ -353,10 +396,12 @@ describe("shared account management", () => {
       ...baseProfile,
       supportsPasswordChanges: false,
     }} />);
+    await user.click(screen.getByRole("tab", {name: "Security & Sessions"}));
     expect(screen.getByText(/managed by your external identity provider/i))
       .toBeVisible();
     expect(screen.queryByRole("button", {name: /change password/i}))
       .not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", {name: "Notifications"}));
     await user.click(screen.getByRole("checkbox", {name: /marketing messages/i}));
     await user.click(screen.getByRole("button", {name: /save preferences/i}));
     await waitFor(() => expect(mocks.updatePreferences).toHaveBeenCalledWith({

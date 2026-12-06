@@ -1,27 +1,29 @@
-import type {PrintableReportSpec} from "@/lib/admin/reports/admin-report-modules-types";
+import type {
+  StructuredReportColumn,
+  StructuredReportSpec,
+} from "@/lib/reports/structured-report-types";
 
-export function buildPrintableReportHtml(spec: PrintableReportSpec): string {
-  const generatedLabel = formatGeneratedTimestamp(spec.generatedAt);
-  const summaryCells = spec.summary
-    .map(
-      (item) =>
-        `<div class="summary-item"><div class="summary-label">${escapeHtml(item.label)}</div><div class="summary-value">${escapeHtml(item.value)}</div></div>`,
-    )
-    .join("");
-
-  const headerCells = spec.columns
+function renderPrintableTable(table: {
+  title?: string;
+  columns: readonly StructuredReportColumn[];
+  rows: readonly Record<string, string>[];
+  emptyMessage?: string;
+}): string {
+  const headerCells = table.columns
     .map(
       (column) =>
         `<th scope="col" class="${column.align === "right" ? "num" : ""}">${escapeHtml(column.header)}</th>`,
     )
     .join("");
 
+  const emptyMessage =
+    table.emptyMessage ?? "No records match the selected report filters.";
   const bodyRows =
-    spec.rows.length === 0
-      ? `<tr><td colspan="${spec.columns.length}" class="empty">No records match the selected report filters.</td></tr>`
-      : spec.rows
+    table.rows.length === 0
+      ? `<tr><td colspan="${table.columns.length}" class="empty">${escapeHtml(emptyMessage)}</td></tr>`
+      : table.rows
           .map((row) => {
-            const cells = spec.columns
+            const cells = table.columns
               .map(
                 (column) =>
                   `<td class="${column.align === "right" ? "num" : ""}">${escapeHtml(row[column.key] || "—")}</td>`,
@@ -30,6 +32,48 @@ export function buildPrintableReportHtml(spec: PrintableReportSpec): string {
             return `<tr>${cells}</tr>`;
           })
           .join("");
+
+  const headingHtml = table.title
+    ? `<h2 class="section-title">${escapeHtml(table.title)}</h2>`
+    : "";
+
+  return `${headingHtml}<table><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table>`;
+}
+
+export function buildPrintableReportHtml(spec: StructuredReportSpec): string {
+  const generatedLabel = formatGeneratedTimestamp(spec.generatedAt);
+  const summaryCells = spec.summary
+    .map(
+      (item) =>
+        `<div class="summary-item"><div class="summary-label">${escapeHtml(item.label)}</div><div class="summary-value">${escapeHtml(item.value)}</div></div>`,
+    )
+    .join("");
+
+  const tablesHtml = [
+    renderPrintableTable({
+      title: spec.tableTitle,
+      columns: spec.columns,
+      rows: spec.rows,
+      emptyMessage: spec.emptyMessage,
+    }),
+    ...(spec.extraSections ?? []).map((extra) =>
+      renderPrintableTable({
+        title: extra.title,
+        columns: extra.columns,
+        rows: extra.rows,
+        emptyMessage: extra.emptyMessage,
+      }),
+    ),
+  ].join("\n  ");
+
+  const totalRecordCount =
+    spec.rows.length +
+    (spec.extraSections ?? []).reduce(
+      (sum, section) => sum + section.rows.length,
+      0,
+    );
+  const footerLabel =
+    spec.footerLabel ?? "FEASTA Administration Report — Confidential";
 
   return `<!doctype html>
 <html lang="en">
@@ -73,6 +117,12 @@ export function buildPrintableReportHtml(spec: PrintableReportSpec): string {
       font-weight: 800;
       color: #044234;
       margin: 0 0 4px;
+    }
+    .section-title {
+      font-size: 10.5pt;
+      font-weight: 800;
+      color: #044234;
+      margin: 14px 0 6px;
     }
     .meta {
       font-size: 8.5pt;
@@ -168,20 +218,17 @@ export function buildPrintableReportHtml(spec: PrintableReportSpec): string {
       <div>Time zone: Asia/Manila &nbsp;|&nbsp; Currency: PHP</div>
     </div>
   </header>
-  <section class="summary">${summaryCells}</section>
-  <table>
-    <thead><tr>${headerCells}</tr></thead>
-    <tbody>${bodyRows}</tbody>
-  </table>
+  ${spec.summary.length > 0 ? `<section class="summary">${summaryCells}</section>` : ""}
+  ${tablesHtml}
   <footer class="footer">
-    <span>FEASTA Administration Report — Confidential</span>
-    <span>Total records: ${spec.rows.length.toLocaleString("en-PH")}</span>
+    <span>${escapeHtml(footerLabel)}</span>
+    <span>Total records: ${totalRecordCount.toLocaleString("en-PH")}</span>
   </footer>
 </body>
 </html>`;
 }
 
-export function printSubModuleReport(spec: PrintableReportSpec): void {
+export function printSubModuleReport(spec: StructuredReportSpec): void {
   const html = buildPrintableReportHtml(spec);
   const iframe = document.createElement("iframe");
   iframe.setAttribute("aria-hidden", "true");

@@ -1,23 +1,15 @@
-import {getProviderFinanceOverview} from "@/lib/provider/payments/provider-finance-service";
-import {getProviderPaymentPage} from "@/lib/provider/payments/provider-payment-service";
-import type {ProviderPaymentFilter} from "@/lib/provider/payments/provider-payment-types";
+import {PAYMENT_STATUSES} from "@feasta/shared-types";
+import {redirect} from "next/navigation";
 
-import {ProviderPaymentsClient} from "./provider-payments-client";
-import Link from "next/link";
-import {Button} from "@/components/ui/button";
+import type {ProviderPaymentFilter} from "@/lib/provider/payments/provider-payment-types";
 
 type ProviderPaymentsPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-const paymentFilters: readonly ProviderPaymentFilter[] = [
+const VALID_STATUSES: readonly ProviderPaymentFilter[] = [
   "all",
-  "pending",
-  "processing",
-  "paid",
-  "failed",
-  "expired",
-  "refunded",
+  ...PAYMENT_STATUSES,
 ];
 
 export default async function ProviderPaymentsPage({
@@ -27,35 +19,15 @@ export default async function ProviderPaymentsPage({
   const requestedStatus = Array.isArray(values.status)
     ? values.status[0]
     : values.status;
-  const status = paymentFilters.includes(
-    requestedStatus as ProviderPaymentFilter,
-  )
-    ? requestedStatus as ProviderPaymentFilter
-    : "all";
-  const initialFilters = {
-    status,
-    pageSize: 10,
-    cursor: null,
-  } as const;
-  const [
-    initialPage,
-    initialFinance,
-  ] = await Promise.all([
-    getProviderPaymentPage(initialFilters),
-    getProviderFinanceOverview(),
-  ]);
 
-  return (
-    <div className="grid gap-6">
-      <nav aria-label="Payment tools" className="flex flex-wrap gap-2">
-        {[["Subscription", "/provider/subscription"], ["Tax Profile", "/provider/tax-profile"], ["Earnings Statement", "/provider/payments/statements"]].map(([label, href]) =>
-          <Button key={href} asChild variant="secondary" size="compact"><Link href={href}>{label}</Link></Button>)}
-      </nav>
-    <ProviderPaymentsClient
-      initialFilters={initialFilters}
-      initialPage={initialPage}
-      initialFinance={initialFinance}
-    />
-    </div>
-  );
+  const query = new URLSearchParams({tab: "payments"});
+  if (
+    requestedStatus &&
+    requestedStatus !== "all" &&
+    VALID_STATUSES.includes(requestedStatus as ProviderPaymentFilter)
+  ) {
+    query.set("status", requestedStatus);
+  }
+
+  redirect(`/provider/reports?${query.toString()}`);
 }

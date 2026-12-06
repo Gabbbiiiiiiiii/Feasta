@@ -66,10 +66,11 @@ export async function getProviderPaymentPage(
   const account = await requireApprovedProvider();
   const providerId = normalizeDocumentId(account.providerId);
   const filters = normalizeFilters(input);
-  const [summary, rows] = await Promise.all([
-    loadProviderPaymentSummary(providerId), loadProviderPaymentRows(providerId, filters),
+  const [{summary, availableStatuses}, rows] = await Promise.all([
+    loadProviderPaymentSummary(providerId),
+    loadProviderPaymentRows(providerId, filters),
   ]);
-  return {...rows, summary};
+  return {...rows, summary, availableStatuses};
 }
 
 export async function getProviderPaymentRows(input: Partial<ProviderPaymentFilters> = {}): Promise<Omit<ProviderPaymentPage, "summary">> {
@@ -191,33 +192,41 @@ Promise<ProviderPaymentSummary> {
   const account = await requireApprovedProvider();
   const providerId = normalizeDocumentId(account.providerId);
 
-  return loadProviderPaymentSummary(providerId);
+  const {summary} = await loadProviderPaymentSummary(providerId);
+  return summary;
 }
 
 async function loadProviderPaymentSummary(
   providerId: string,
-): Promise<ProviderPaymentSummary> {
+): Promise<{
+  summary: ProviderPaymentSummary;
+  availableStatuses: PaymentStatus[];
+}> {
   const payments = adminDb
     .collection(COLLECTIONS.payments)
     .where("providerId", "==", providerId);
-  const metric = (status: PaymentStatus) =>
-    loadPaymentMetric(
-      payments.where("status", "==", status),
-    );
+  const countStatus = async (status: PaymentStatus): Promise<number> => {
+    const snapshot = await payments.where("status", "==", status).count().get();
+    return safeAggregateInteger(snapshot.data().count);
+  };
   const [
     confirmedCustomerPayments,
-    processingPayments,
-    failedPayments,
-    expiredPayments,
-    fullyRefundedPayments,
+    pendingCount,
+    processingCount,
+    partiallyRefundedCount,
+    failedCount,
+    expiredCount,
+    refundedCount,
     paymentRecords,
     refundAwaitingConfirmation,
   ] = await Promise.all([
-    metric("paid"),
-    metric("processing"),
-    metric("failed"),
-    metric("expired"),
-    metric("refunded"),
+    loadPaymentMetric(payments.where("status", "==", "paid")),
+    countStatus("pending"),
+    countStatus("processing"),
+    countStatus("partially_refunded"),
+    countStatus("failed"),
+    countStatus("expired"),
+    countStatus("refunded"),
     payments.count().get(),
     payments
       .where("status", "==", "paid")
@@ -226,16 +235,32 @@ async function loadProviderPaymentSummary(
       .get(),
   ]);
 
+  const countsByStatus: Record<PaymentStatus, number> = {
+    pending: pendingCount,
+    processing: processingCount,
+    paid: confirmedCustomerPayments.count,
+    partially_refunded: partiallyRefundedCount,
+    failed: failedCount,
+    expired: expiredCount,
+    refunded: refundedCount,
+  };
+  const availableStatuses = PAYMENT_STATUSES.filter(
+    (status) => countsByStatus[status] > 0,
+  );
+
   return {
-    confirmedCustomerPayments,
-    processingPayments,
-    failedPayments,
-    expiredPayments,
-    fullyRefundedPayments,
-    paymentRecords: safeAggregateInteger(paymentRecords.data().count),
-    refundAwaitingConfirmation: safeAggregateInteger(
-      refundAwaitingConfirmation.data().count,
-    ),
+    summary: {
+      confirmedCustomerPayments,
+      processingPayments: {count: processingCount, totalAmountInCentavos: 0},
+      failedPayments: {count: failedCount, totalAmountInCentavos: 0},
+      expiredPayments: {count: expiredCount, totalAmountInCentavos: 0},
+      fullyRefundedPayments: {count: refundedCount, totalAmountInCentavos: 0},
+      paymentRecords: safeAggregateInteger(paymentRecords.data().count),
+      refundAwaitingConfirmation: safeAggregateInteger(
+        refundAwaitingConfirmation.data().count,
+      ),
+    },
+    availableStatuses,
   };
 }
 

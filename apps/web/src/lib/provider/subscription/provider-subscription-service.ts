@@ -12,6 +12,7 @@ import {
   type ProviderSubscriptionEntitlement,
   type ResolvedProviderSubscriptionFeatures,
 } from "@feasta/shared-types";
+import {FieldValue} from "firebase-admin/firestore";
 
 import {requireApprovedProvider} from "@/lib/auth/session";
 import {adminDb} from "@/lib/firebase/admin";
@@ -136,6 +137,8 @@ function mapEntitlement(
     priceInCentavos:
       typeof data.priceInCentavos === "number" ? data.priceInCentavos : 0,
     introUsed: data.introUsed === true,
+    cancelAtPeriodEnd: data.cancelAtPeriodEnd === true,
+    canceledAt: toIso(data.canceledAt),
     catalogVersionAtPurchase:
       typeof data.catalogVersionAtPurchase === "number"
         ? data.catalogVersionAtPurchase
@@ -255,4 +258,369 @@ export async function getProviderSubscriptionWorkspace(): Promise<ProviderSubscr
     ...workspaceWithoutPromo,
     promo: buildProviderPremiumPromo(workspaceWithoutPromo, providerId),
   };
+}
+
+const SAFE_PAYMENT_ID = /^[A-Za-z0-9_-]{8,160}$/u;
+
+export type CompleteProviderSubscriptionSandboxInput = {
+  paymentId: string;
+  outcome: "paid" | "failed";
+  paymentMethod?: "gcash" | "card" | "maya";
+};
+
+export type CompleteProviderSubscriptionSandboxResult = {
+  paymentId: string;
+  outcome: "paid" | "failed";
+  applied: boolean;
+  duplicate: boolean;
+  tier: "basic" | "premium";
+};
+
+export async function completeProviderSubscriptionSandboxCheckoutServer(
+  input: CompleteProviderSubscriptionSandboxInput,
+): Promise<CompleteProviderSubscriptionSandboxResult> {
+  const paymentId =
+    typeof input.paymentId === "string" ? input.paymentId.trim() : "";
+  if (!SAFE_PAYMENT_ID.test(paymentId)) {
+    throw new Error("The subscription checkout link is invalid.");
+  }
+  if (input.outcome !== "paid" && input.outcome !== "failed") {
+    throw new Error("Invalid subscription checkout outcome.");
+  }
+  const paymentMethod =
+    input.paymentMethod === "gcash" ||
+    input.paymentMethod === "card" ||
+    input.paymentMethod === "maya"
+      ? input.paymentMethod
+      : null;
+
+  const account = await requireApprovedProvider();
+  const providerId = requireProviderId(account.providerId);
+
+  const paymentRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.providerSubscriptionPayments)
+    .doc(paymentId);
+  const catalogRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.appSettings)
+    .doc("providerSubscriptions");
+  const entitlementRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.providerSubscriptions)
+    .doc(providerId);
+  const providerRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.providers)
+    .doc(providerId);
+
+  return adminDb.runTransaction(async (transaction) => {
+    const [paymentSnap, catalogSnap] = await Promise.all([
+      transaction.get(paymentRef),
+      transaction.get(catalogRef),
+    ]);
+
+    if (!paymentSnap.exists) {
+      throw new Error("Subscription checkout was not found.");
+    }
+
+    const payment = (paymentSnap.data() ?? {}) as Record<string, unknown>;
+    if (
+      payment.providerId !== providerId ||
+      payment.ownerUid !== account.uid
+    ) {
+      throw new Error("This subscription checkout does not belong to your account.");
+    }
+    if (payment.gatewayMode !== "sandbox_mock") {
+      throw new Error("This subscription checkout is not in sandbox mode.");
+    }
+
+    if (payment.status === "paid") {
+      return {
+        paymentId,
+        outcome: "paid",
+        applied: false,
+        duplicate: true,
+        tier: "premium",
+      };
+    }
+    if (payment.status !== "pending") {
+      throw new Error("This subscription checkout can no longer be completed.");
+    }
+
+    const timestamp = FieldValue.serverTimestamp();
+
+    if (input.outcome === "failed") {
+      transaction.update(paymentRef, {
+        status: "failed",
+        ...(paymentMethod ? {paymentMethod} : {}),
+        updatedAt: timestamp,
+        completedAt: timestamp,
+      });
+
+      return {
+        paymentId,
+        outcome: "failed",
+        applied: true,
+        duplicate: false,
+        tier: "basic",
+      };
+    }
+
+    const amountInCentavos = payment.amountInCentavos;
+    if (
+      typeof amountInCentavos !== "number" ||
+      !Number.isSafeInteger(amountInCentavos) ||
+      amountInCentavos <= 0
+    ) {
+      throw new Error("Subscription payment amount is invalid.");
+    }
+
+    const catalog = mapCatalog(
+      catalogSnap.data() as Record<string, unknown> | undefined,
+    );
+    const catalogVersion =
+      typeof payment.catalogVersion === "number" &&
+      Number.isSafeInteger(payment.catalogVersion) &&
+      payment.catalogVersion > 0
+        ? payment.catalogVersion
+        : catalog.catalogVersion;
+
+    const now = new Date();
+    const billingDays = catalog.billingPeriodDays || 30;
+    const periodEnd = new Date(
+      now.getTime() + billingDays * 24 * 60 * 60 * 1000,
+    );
+
+    transaction.set(
+      entitlementRef,
+      {
+        schemaVersion: 1,
+        providerId,
+        tier: "premium",
+        status: "active",
+        currentPeriodStartAt: now,
+        currentPeriodEndAt: periodEnd,
+        priceInCentavos: amountInCentavos,
+        introUsed: true,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        cancelReason: null,
+        catalogVersionAtPurchase: catalogVersion,
+        updatedAt: timestamp,
+      },
+      {merge: true},
+    );
+
+    transaction.set(
+      providerRef,
+      {
+        isPremiumSubscriber: true,
+        subscriptionDiscoveryBoost: catalog.premium.discoveryBoostWeight,
+        subscriptionTier: "premium",
+        subscriptionUpdatedAt: timestamp,
+      },
+      {merge: true},
+    );
+
+    transaction.update(paymentRef, {
+      status: "paid",
+      ...(paymentMethod ? {paymentMethod} : {}),
+      updatedAt: timestamp,
+      completedAt: timestamp,
+    });
+
+    return {
+      paymentId,
+      outcome: "paid",
+      applied: true,
+      duplicate: false,
+      tier: "premium",
+    };
+  });
+}
+
+export type ProviderSubscriptionCancelMode = "end_of_period" | "immediate";
+
+export type CancelProviderSubscriptionInput = {
+  mode: ProviderSubscriptionCancelMode;
+  reason?: string;
+};
+
+export type CancelProviderSubscriptionResult = {
+  modeApplied: ProviderSubscriptionCancelMode;
+  effectiveTier: "basic" | "premium";
+  effectiveStatus: "active" | "grace" | "lapsed";
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEndAt: string | null;
+};
+
+export type ResumeProviderSubscriptionResult = {
+  effectiveTier: "premium";
+  effectiveStatus: "active";
+  cancelAtPeriodEnd: false;
+  currentPeriodEndAt: string | null;
+};
+
+export async function cancelProviderSubscription(
+  input: CancelProviderSubscriptionInput,
+): Promise<CancelProviderSubscriptionResult> {
+  if (input.mode !== "end_of_period" && input.mode !== "immediate") {
+    throw new Error("Choose how you want to cancel your subscription.");
+  }
+
+  const trimmedReason =
+    typeof input.reason === "string" ? input.reason.trim().slice(0, 500) : "";
+
+  const provider = await requireApprovedProvider();
+  const providerId = requireProviderId(provider.providerId);
+
+  const catalogRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.appSettings)
+    .doc("providerSubscriptions");
+  const entitlementRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.providerSubscriptions)
+    .doc(providerId);
+  const providerRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.providers)
+    .doc(providerId);
+
+  return adminDb.runTransaction(async (transaction) => {
+    const [catalogSnap, entitlementSnap] = await Promise.all([
+      transaction.get(catalogRef),
+      transaction.get(entitlementRef),
+    ]);
+
+    const catalog = mapCatalog(
+      catalogSnap.data() as Record<string, unknown> | undefined,
+    );
+    const entitlement = mapEntitlement(
+      providerId,
+      entitlementSnap.data() as Record<string, unknown> | undefined,
+    );
+    const features = resolveEffectiveSubscriptionFeatures(catalog, entitlement);
+
+    if (!features.premiumFeaturesActive) {
+      throw new Error("You do not have an active Premium subscription to cancel.");
+    }
+
+    const timestamp = FieldValue.serverTimestamp();
+    const applyImmediate =
+      input.mode === "immediate" || features.effectiveStatus !== "active";
+
+    if (applyImmediate) {
+      transaction.set(
+        entitlementRef,
+        {
+          schemaVersion: 1,
+          providerId,
+          tier: "basic",
+          status: "lapsed",
+          priceInCentavos: 0,
+          introUsed: true,
+          cancelAtPeriodEnd: false,
+          canceledAt: timestamp,
+          cancelReason: trimmedReason || null,
+          currentPeriodEndAt: timestamp,
+          updatedAt: timestamp,
+        },
+        {merge: true},
+      );
+
+      transaction.set(
+        providerRef,
+        {
+          isPremiumSubscriber: false,
+          subscriptionDiscoveryBoost: 0,
+          subscriptionTier: "basic",
+          subscriptionUpdatedAt: timestamp,
+        },
+        {merge: true},
+      );
+
+      return {
+        modeApplied: "immediate",
+        effectiveTier: "basic",
+        effectiveStatus: "lapsed",
+        cancelAtPeriodEnd: false,
+        currentPeriodEndAt: null,
+      };
+    }
+
+    transaction.set(
+      entitlementRef,
+      {
+        schemaVersion: 1,
+        providerId,
+        tier: "premium",
+        status: "active",
+        introUsed: true,
+        cancelAtPeriodEnd: true,
+        canceledAt: timestamp,
+        cancelReason: trimmedReason || null,
+        updatedAt: timestamp,
+      },
+      {merge: true},
+    );
+
+    return {
+      modeApplied: "end_of_period",
+      effectiveTier: "premium",
+      effectiveStatus: "active",
+      cancelAtPeriodEnd: true,
+      currentPeriodEndAt: entitlement.currentPeriodEndAt,
+    };
+  });
+}
+
+export async function resumeProviderSubscription(): Promise<ResumeProviderSubscriptionResult> {
+  const provider = await requireApprovedProvider();
+  const providerId = requireProviderId(provider.providerId);
+
+  const catalogRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.appSettings)
+    .doc("providerSubscriptions");
+  const entitlementRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.providerSubscriptions)
+    .doc(providerId);
+
+  return adminDb.runTransaction(async (transaction) => {
+    const [catalogSnap, entitlementSnap] = await Promise.all([
+      transaction.get(catalogRef),
+      transaction.get(entitlementRef),
+    ]);
+
+    const catalog = mapCatalog(
+      catalogSnap.data() as Record<string, unknown> | undefined,
+    );
+    const entitlement = mapEntitlement(
+      providerId,
+      entitlementSnap.data() as Record<string, unknown> | undefined,
+    );
+    const features = resolveEffectiveSubscriptionFeatures(catalog, entitlement);
+
+    if (
+      entitlement.tier !== "premium" ||
+      features.effectiveStatus !== "active" ||
+      !entitlement.cancelAtPeriodEnd
+    ) {
+      throw new Error(
+        "This Premium subscription cannot be resumed. Start a new checkout to subscribe.",
+      );
+    }
+
+    transaction.set(
+      entitlementRef,
+      {
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        cancelReason: null,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      {merge: true},
+    );
+
+    return {
+      effectiveTier: "premium",
+      effectiveStatus: "active",
+      cancelAtPeriodEnd: false,
+      currentPeriodEndAt: entitlement.currentPeriodEndAt,
+    };
+  });
 }

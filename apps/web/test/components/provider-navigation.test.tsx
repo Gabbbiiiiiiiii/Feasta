@@ -94,8 +94,11 @@ describe("provider navigation configuration", () => {
       null,
       "Bookings & Schedule",
       "My Business",
-      "Account",
     ]);
+    expect(hrefs(providerContext({providerServiceType: "both"})))
+      .not.toContain("/provider/account");
+    expect(hrefs(providerContext({providerServiceType: "both"})))
+      .not.toContain("/provider/business-profile");
   });
 
   it("enables every implemented core provider destination", () => {
@@ -104,8 +107,9 @@ describe("provider navigation configuration", () => {
 
     expect(disabled).toEqual([]);
     expect(hrefs(approvedProvider)).not.toContain("/provider/messages");
-    expect(hrefs(approvedProvider)).toContain("/provider/business-profile");
+    expect(hrefs(approvedProvider)).not.toContain("/provider/business-profile");
     expect(hrefs(approvedProvider)).toContain("/provider/reviews");
+    expect(hrefs(approvedProvider)).toContain("/provider/reports");
   });
 
   it("restricts navigation according to canonical provider state", () => {
@@ -174,10 +178,13 @@ describe("provider navigation configuration", () => {
     const existingRoutes = new Set([
       "/provider",
       "/provider/requests",
+      "/provider/special-requests",
       "/provider/bookings",
       "/provider/bookings/walk-in",
       "/provider/calendar",
       "/provider/availability",
+      "/provider/subscription",
+      "/provider/reports",
       "/provider/payments",
       "/provider/refund-policy",
       "/provider/reviews",
@@ -251,8 +258,10 @@ describe("provider navigation rendering", () => {
     });
     expect(within(desktop).getByRole("link", {name: "Dashboard"}))
       .toHaveAttribute("aria-current", "page");
-    expect(within(desktop).getByRole("link", {name: "Business Profile"}))
+    expect(within(desktop).getByRole("link", {name: "Reports"}))
       .not.toHaveAttribute("aria-current");
+    expect(within(desktop).queryByRole("link", {name: "Business Profile"}))
+      .not.toBeInTheDocument();
   });
 
   it("renders sections, disabled states, and the correct active route", () => {
@@ -273,10 +282,15 @@ describe("provider navigation rendering", () => {
     for (const section of [
       "Bookings & Schedule",
       "My Business",
-      "Account",
     ]) {
       expect(within(desktop).getByRole("heading", {name: section})).toBeVisible();
     }
+    expect(within(desktop).queryByRole("heading", {name: "Account"}))
+      .not.toBeInTheDocument();
+    expect(within(desktop).queryByRole("link", {name: "Settings"}))
+      .not.toBeInTheDocument();
+    expect(within(desktop).queryByRole("link", {name: "Business Profile"}))
+      .not.toBeInTheDocument();
 
     expect(within(desktop).getByRole("link", {name: "Booking Requests"}))
       .toHaveAttribute("aria-current", "page");
@@ -287,8 +301,8 @@ describe("provider navigation rendering", () => {
       .toHaveAttribute("href", "/provider/bookings");
     expect(within(desktop).getByRole("link", {name: "Calendar"}))
       .toHaveAttribute("href", "/provider/calendar");
-    expect(within(desktop).getByRole("link", {name: "Payments"}))
-      .toHaveAttribute("href", "/provider/payments");
+    expect(within(desktop).getByRole("link", {name: "Reports"}))
+      .toHaveAttribute("href", "/provider/reports");
     expect(within(desktop).queryByRole("link", {name: "Refund Policy"})).not.toBeInTheDocument();
     expect(within(desktop).queryByText("Payments & Earnings"))
       .not.toBeInTheDocument();
@@ -339,21 +353,30 @@ describe("provider navigation rendering", () => {
       .toBe(true);
   });
 
-  it("keeps Payments distinct and active for nested workspace routes", () => {
+  it("keeps Reports distinct and active for reports and nested payment routes", () => {
     const items = getRoleNavigation("provider", approvedProvider);
-    const payments = items.find(
+    const reports = items.find(
       (item): item is NavigationLinkItem =>
-        item.kind === "link" && item.href === "/provider/payments",
+        item.kind === "link" && item.href === "/provider/reports",
     );
     const availability = items.find(
       (item): item is NavigationLinkItem =>
         item.kind === "link" && item.href === "/provider/calendar",
     );
 
-    expect(payments).toBeDefined();
-    expect(payments?.label).toBe("Payments");
-    expect(isNavigationItemActive("/provider/payments", payments!)).toBe(true);
-    expect(isNavigationItemActive("/provider/payments/history", payments!)).toBe(true);
+    expect(reports).toBeDefined();
+    expect(reports?.label).toBe("Reports");
+    const reviewsIndex = items.findIndex(
+      (item) => item.kind === "link" && item.href === "/provider/reviews",
+    );
+    const reportsIndex = items.findIndex(
+      (item) => item.kind === "link" && item.href === "/provider/reports",
+    );
+    expect(reportsIndex).toBe(reviewsIndex + 1);
+    expect(isNavigationItemActive("/provider/reports", reports!)).toBe(true);
+    expect(isNavigationItemActive("/provider/payments", reports!)).toBe(true);
+    expect(isNavigationItemActive("/provider/payments/history", reports!)).toBe(true);
+    expect(isNavigationItemActive("/provider/tax-profile", reports!)).toBe(false);
     expect(isNavigationItemActive("/provider/payments/history", availability!))
       .toBe(false);
   });
@@ -391,14 +414,16 @@ describe("provider navigation rendering", () => {
       .toHaveAttribute("href", "/provider/bookings");
     expect(within(complete).getByRole("link", {name: "Calendar"}))
       .toHaveAttribute("href", "/provider/calendar");
-    expect(within(complete).getByRole("link", {name: "Payments"}))
-      .toHaveAttribute("href", "/provider/payments");
+    expect(within(complete).getByRole("link", {name: "Reports"}))
+      .toHaveAttribute("href", "/provider/reports");
     expect(within(complete).queryByRole("link", {name: "Refund Policy"})).not.toBeInTheDocument();
     expect(within(complete).getByRole("link", {name: "Reviews"}))
       .toHaveAttribute("href", "/provider/reviews");
-    expect(within(complete).getByRole("link", {name: "Business Profile"}))
-      .toHaveAttribute("href", "/provider/business-profile");
+    expect(within(complete).queryByRole("link", {name: "Business Profile"}))
+      .not.toBeInTheDocument();
     expect(within(complete).queryByRole("link", {name: "Messages"}))
+      .not.toBeInTheDocument();
+    expect(within(complete).queryByRole("link", {name: "Settings"}))
       .not.toBeInTheDocument();
 
     await user.keyboard("{Escape}");
@@ -416,7 +441,7 @@ describe("provider navigation rendering", () => {
     };
     document.addEventListener("click", preventDocumentNavigation);
     await user.click(within(reopened).getByRole("link", {
-      name: "Settings",
+      name: "Reports",
     }));
     document.removeEventListener("click", preventDocumentNavigation);
     expect(screen.queryByRole("navigation", {
@@ -453,7 +478,7 @@ describe("provider navigation rendering", () => {
       .toHaveAttribute("aria-current", "page");
   });
 
-  it("marks Payments active in desktop and mobile More navigation", async () => {
+  it("marks Reports active in desktop and mobile More navigation for payment routes", async () => {
     navigation.pathname = "/provider/payments/history";
     const user = userEvent.setup();
     render(
@@ -469,7 +494,7 @@ describe("provider navigation rendering", () => {
     const desktop = screen.getByRole("navigation", {
       name: "Provider primary navigation",
     });
-    expect(within(desktop).getByRole("link", {name: "Payments"}))
+    expect(within(desktop).getByRole("link", {name: "Reports"}))
       .toHaveAttribute("aria-current", "page");
     expect(within(desktop).getByRole("link", {name: "Calendar"}))
       .not.toHaveAttribute("aria-current");
@@ -480,14 +505,14 @@ describe("provider navigation rendering", () => {
     const complete = screen.getByRole("navigation", {
       name: "Provider complete mobile navigation",
     });
-    const payments = within(complete).getByRole("link", {name: "Payments"});
-    expect(payments).toHaveAttribute("aria-current", "page");
+    const reports = within(complete).getByRole("link", {name: "Reports"});
+    expect(reports).toHaveAttribute("aria-current", "page");
 
     const preventDocumentNavigation = (event: MouseEvent) => {
       event.preventDefault();
     };
     document.addEventListener("click", preventDocumentNavigation);
-    await user.click(payments);
+    await user.click(reports);
     document.removeEventListener("click", preventDocumentNavigation);
     expect(screen.queryByRole("navigation", {
       name: "Provider complete mobile navigation",
@@ -512,7 +537,7 @@ describe("provider navigation rendering", () => {
     });
     expect(within(desktop).getByRole("link", {name: "Reviews"}))
       .toHaveAttribute("aria-current", "page");
-    expect(within(desktop).getByRole("link", {name: "Business Profile"}))
+    expect(within(desktop).getByRole("link", {name: "Reports"}))
       .not.toHaveAttribute("aria-current");
 
     await user.click(screen.getByRole("button", {
@@ -571,49 +596,47 @@ describe("provider navigation rendering", () => {
       .not.toBeInTheDocument();
   });
 
-  it("marks nested Business Profile routes active and closes More on selection", async () => {
-    navigation.pathname = "/provider/business-profile/media";
+  it("exposes Business profile, Tax profile, and Account settings in the top-right account menu for approved providers only", async () => {
+    navigation.pathname = "/provider";
     const user = userEvent.setup();
-    render(
+    const {unmount} = render(
       <ApplicationShell
         role="provider"
         accountLabel="provider@feasta.test"
         providerContext={approvedProvider}
       >
-        Business profile workspace
+        Provider workspace
       </ApplicationShell>,
     );
 
-    const desktop = screen.getByRole("navigation", {
-      name: "Provider primary navigation",
-    });
-    expect(within(desktop).getByRole("link", {name: "Business Profile"}))
-      .toHaveAttribute("aria-current", "page");
+    await user.click(screen.getByLabelText("Open account menu"));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByRole("menuitem", {name: "Business profile"}))
+      .toHaveAttribute("href", "/provider/business-profile");
+    expect(within(menu).getByRole("menuitem", {name: "Tax profile"}))
+      .toHaveAttribute("href", "/provider/tax-profile");
+    expect(within(menu).getByRole("menuitem", {name: "Account settings"}))
+      .toHaveAttribute("href", "/provider/account");
 
-    await user.click(screen.getByRole("button", {
-      name: "More provider navigation",
-    }));
-    const complete = screen.getByRole("navigation", {
-      name: "Provider complete mobile navigation",
-    });
-    const businessProfile = within(complete).getByRole("link", {
-      name: "Business Profile",
-    });
-    expect(businessProfile).toHaveAttribute("aria-current", "page");
-    expect(within(complete).queryByRole("link", {name: "Messages"}))
+    unmount();
+    render(
+      <ApplicationShell
+        role="provider"
+        accountLabel="provider@feasta.test"
+        providerContext={{kind: "identity-limited"}}
+      >
+        Limited workspace
+      </ApplicationShell>,
+    );
+
+    await user.click(screen.getByLabelText("Open account menu"));
+    const restrictedMenu = screen.getByRole("menu");
+    expect(within(restrictedMenu).queryByRole("menuitem", {name: "Business profile"}))
       .not.toBeInTheDocument();
-    expect(within(complete).getByRole("link", {name: "Reviews"}))
-      .toHaveAttribute("href", "/provider/reviews");
-
-    const preventDocumentNavigation = (event: MouseEvent) => {
-      event.preventDefault();
-    };
-    document.addEventListener("click", preventDocumentNavigation);
-    await user.click(businessProfile);
-    document.removeEventListener("click", preventDocumentNavigation);
-    expect(screen.queryByRole("navigation", {
-      name: "Provider complete mobile navigation",
-    })).not.toBeInTheDocument();
+    expect(within(restrictedMenu).queryByRole("menuitem", {name: "Tax profile"}))
+      .not.toBeInTheDocument();
+    expect(within(restrictedMenu).getByRole("menuitem", {name: "Account settings"}))
+      .toHaveAttribute("href", "/provider/account");
   });
 
   it("marks Bookings active in desktop and More navigation and closes More on selection", async () => {
@@ -657,14 +680,13 @@ describe("provider navigation rendering", () => {
     })).not.toBeInTheDocument();
   });
 
-  it("marks Verification active on status routes in desktop and mobile navigation", async () => {
+  it("marks Verification active on status routes in desktop and mobile navigation for non-approved providers", () => {
     navigation.pathname = "/provider/status";
-    const user = userEvent.setup();
     render(
       <ApplicationShell
         role="provider"
         accountLabel="provider@feasta.test"
-        providerContext={approvedProvider}
+        providerContext={providerContext({verificationStatus: "submitted"})}
       >
         Provider status
       </ApplicationShell>,
@@ -673,20 +695,17 @@ describe("provider navigation rendering", () => {
     const desktop = screen.getByRole("navigation", {
       name: "Provider primary navigation",
     });
-    expect(within(desktop).getByRole("link", {name: "Business Profile"}))
+    expect(within(desktop).getByRole("link", {name: "Verification"}))
       .toHaveAttribute("aria-current", "page");
-    expect(within(desktop).getByRole("link", {name: "Dashboard"}))
+    expect(within(desktop).getByRole("link", {name: "Tax Profile"}))
       .not.toHaveAttribute("aria-current");
 
-    await user.click(screen.getByRole("button", {
-      name: "More provider navigation",
-    }));
     const mobile = screen.getByRole("navigation", {
-      name: "Provider complete mobile navigation",
+      name: "Provider mobile navigation",
     });
-    expect(within(mobile).getByRole("link", {name: "Business Profile"}))
+    expect(within(mobile).getByRole("link", {name: "Verification"}))
       .toHaveAttribute("aria-current", "page");
-    expect(within(mobile).getByRole("link", {name: "Dashboard"}))
+    expect(within(mobile).getByRole("link", {name: "Tax Profile"}))
       .not.toHaveAttribute("aria-current");
   });
 });

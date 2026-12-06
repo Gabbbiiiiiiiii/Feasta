@@ -4,6 +4,8 @@ import {
   ChevronRight,
   Eye,
   FileClock,
+  FileDown,
+  Printer,
 } from "lucide-react";
 
 import {useEffect, useMemo, useRef, useState} from "react";
@@ -21,6 +23,9 @@ import {formatPageLabel} from "@/lib/pagination";
 import {PageHeading} from "@/components/layout/page-heading";
 import {StatusBadge} from "@/components/shared/status-badge";
 import {Button} from "@/components/ui/button";
+import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
+import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
+import {buildProviderPaymentsReportSpec} from "@/lib/provider/reports/provider-report-specs";
 import type {
   ProviderFinanceOverview,
 } from "@/lib/provider/payments/provider-finance-types";
@@ -44,6 +49,7 @@ type ProviderPaymentsClientProps = {
   initialPage: ProviderPaymentPage;
   initialFilters: ProviderPaymentFilters;
   initialFinance?: ProviderFinanceOverview;
+  hideHeading?: boolean;
 };
 
 const EMPTY_PROVIDER_FINANCE: ProviderFinanceOverview = {
@@ -98,6 +104,7 @@ export function ProviderPaymentsClient({
   initialPage,
   initialFilters,
   initialFinance = EMPTY_PROVIDER_FINANCE,
+  hideHeading = false,
 }: ProviderPaymentsClientProps) {
 
   const [page, setPage] = useState(initialPage);
@@ -111,15 +118,70 @@ export function ProviderPaymentsClient({
   const [selectedPayment, setSelectedPayment] = useState<ProviderPaymentDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const listRequestId = useRef(0);
   const detailRequestId = useRef(0);
+  const statusPageCacheRef = useRef<
+    Map<ProviderPaymentFilter, Omit<ProviderPaymentPage, "summary">>
+  >(new Map());
+  useEffect(() => {
+    if (!initialFilters.cursor) {
+      const {
+        payments,
+        nextCursor,
+        hasMore,
+        skippedMalformedCount,
+        totalCount,
+        totalPages,
+      } = initialPage;
+      statusPageCacheRef.current.set(initialFilters.status, {
+        payments,
+        nextCursor,
+        hasMore,
+        skippedMalformedCount,
+        totalCount,
+        totalPages,
+      });
+    }
+  }, [initialFilters.cursor, initialFilters.status, initialPage]);
   useEffect(() => () => { detailRequestId.current += 1; listRequestId.current += 1; }, []);
+
+  const visibleFilterOptions = useMemo(() => {
+    if (!initialPage.availableStatuses) {
+      return filterOptions;
+    }
+    const availableSet = new Set<ProviderPaymentFilter>([
+      "all",
+      ...initialPage.availableStatuses,
+      filters.status,
+    ]);
+    return filterOptions.filter((option) => availableSet.has(option.value));
+  }, [filters.status, initialPage.availableStatuses]);
 
   const columns = useMemo<readonly DataTableColumn<ProviderPayment>[]>(() => [
     {
       id: "customer",
-      header: "Customer / Event",
-      cell: (payment) => <span><span className="block font-semibold">{payment.customerDisplayName}</span><span className="text-muted-foreground">{formatLabel(payment.eventType)} / {formatDate(payment.eventDate)}</span></span>,
+      header: "Customer",
+      cell: (payment) => (
+        <span className="block font-semibold text-foreground">
+          {payment.customerDisplayName}
+        </span>
+      ),
+    },
+    {
+      id: "event",
+      header: "Event",
+      cell: (payment) => (
+        <span>
+          <span className="block font-medium text-foreground">
+            {formatLabel(payment.eventType)}
+          </span>
+          <span className="text-muted-foreground">
+            {formatDate(payment.eventDate)}
+          </span>
+        </span>
+      ),
     },
     {
       id: "amount",
@@ -129,11 +191,6 @@ export function ProviderPaymentsClient({
           <span className="block font-semibold tabular-nums text-primary-strong">
             {formatCentavos(payment.amountInCentavos)}
           </span>
-          {payment.formattedCommissionAmount ? (
-            <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">
-              Commission {payment.formattedCommissionAmount}
-            </span>
-          ) : null}
           {payment.formattedProviderNetAmount ? (
             <span className="mt-0.5 block text-xs font-semibold tabular-nums text-foreground">
               Net {payment.formattedProviderNetAmount}
@@ -176,6 +233,9 @@ export function ProviderPaymentsClient({
     try {
       const result = await loadProviderPaymentsAction(nextFilters);
       if (requestId !== listRequestId.current) return;
+      if (!nextFilters.cursor) {
+        statusPageCacheRef.current.set(nextFilters.status, result);
+      }
       setPage(current => ({...current, ...result, summary: current.summary}));
       setFilters(nextFilters);
       setCursorHistory(nextHistory);
@@ -194,6 +254,19 @@ export function ProviderPaymentsClient({
     if (status === "all") url.searchParams.delete("status");
     else url.searchParams.set("status", status);
     window.history.pushState(null, "", url);
+
+    const cached = statusPageCacheRef.current.get(status);
+    if (cached) {
+      listRequestId.current += 1;
+      setPage(current => ({...current, ...cached, summary: current.summary}));
+      setFilters({...filters, status, cursor: null});
+      setCursorHistory([]);
+      setPageNumber(1);
+      setLoadError(null);
+      setLoading(false);
+      return;
+    }
+
     void loadPage({...filters, status, cursor: null}, [], 1);
   };
 
@@ -230,13 +303,62 @@ export function ProviderPaymentsClient({
   const previousCursor = cursorHistory.at(-1) ?? null;
   const emptyCopy = getEmptyCopy(filters.status);
 
+  const printableSpec = useMemo(
+    () =>
+      buildProviderPaymentsReportSpec({
+        payments: page.payments,
+        summary: page.summary,
+        finance: initialFinance,
+        statusFilter: filters.status,
+        pageNumber,
+        hasMore: page.hasMore,
+      }),
+    [
+      filters.status,
+      initialFinance,
+      page.hasMore,
+      page.payments,
+      page.summary,
+      pageNumber,
+    ],
+  );
+
+  const handleExportPdf = async () => {
+    setExportError(null);
+    setIsExportingPdf(true);
+    try {
+      await downloadSubModuleReportPdf({
+        ...printableSpec,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch {
+      setExportError("The PDF report could not be generated. Please try again.");
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handlePrintValues = () => {
+    setExportError(null);
+    try {
+      printSubModuleReport({
+        ...printableSpec,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch {
+      setExportError("Print preview could not be opened. Please try again.");
+    }
+  };
+
   return (
     <div className="grid min-w-0 gap-6">
-      <PageHeading
-        eyebrow="Provider finance"
-        title="Payments"
-        description="Track direct customer payments, manage your payout destination, and review settlement history."
-      />
+      {hideHeading ? null : (
+        <PageHeading
+          eyebrow="Provider finance"
+          title="Payments"
+          description="Track direct customer payments, manage your payout destination, and review settlement history."
+        />
+      )}
 
       <details className="group rounded-xl border border-border/80 bg-secondary/50 transition-colors duration-fast open:bg-secondary/35">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 text-sm font-semibold text-muted-foreground hover:text-foreground sm:px-4 [&::-webkit-details-marker]:hidden">
@@ -276,7 +398,7 @@ export function ProviderPaymentsClient({
           role="group"
           aria-label="Payment status filters"
         >
-          {filterOptions.map((option) => (
+          {visibleFilterOptions.map((option) => (
             <Button
               key={option.value}
               variant={filters.status === option.value ? "primary" : "secondary"}
@@ -292,14 +414,48 @@ export function ProviderPaymentsClient({
       </section>
 
       <section className="grid min-w-0 gap-4" aria-labelledby="payment-history-heading">
-        <div>
-          <h2 id="payment-history-heading" className="text-xl font-bold">
-            Customer Payments
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Customer payment records linked to your provider requests.
-          </p>
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 id="payment-history-heading" className="text-xl font-bold">
+              Customer Payments
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Customer payment records linked to your provider requests.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2" data-print-hidden>
+            <Button
+              type="button"
+              size="compact"
+              disabled={loading || loadError !== null || isExportingPdf}
+              onClick={() => {
+                void handleExportPdf();
+              }}
+            >
+              <FileDown aria-hidden="true" className="size-4" />
+              {isExportingPdf ? "Exporting PDF..." : "Export PDF"}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="compact"
+              disabled={loading || loadError !== null}
+              onClick={handlePrintValues}
+            >
+              <Printer aria-hidden="true" className="size-4" />
+              Print
+            </Button>
+          </div>
         </div>
+
+        {exportError ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-destructive/30 bg-destructive-subtle px-4 py-3 text-sm font-medium text-destructive"
+          >
+            {exportError}
+          </div>
+        ) : null}
 
         <p role="status" className={loading ? "sr-only" : "text-sm text-muted-foreground"}>{loading ? "" : loadError ? "Payment results unavailable." : `${page.payments.length} payments shown.`}</p>
         <DataTable
@@ -421,12 +577,6 @@ function PaymentMobileCard({
           <dt className="text-muted-foreground">Activity</dt>
           <dd className="mt-1 font-medium">{formatDateTime(activityDate(payment))}</dd>
         </div>
-        {payment.formattedCommissionAmount ? (
-          <div>
-            <dt className="text-muted-foreground">FEASTA commission</dt>
-            <dd className="mt-1 font-medium">{payment.formattedCommissionAmount}</dd>
-          </div>
-        ) : null}
         {payment.formattedProviderNetAmount ? (
           <div>
             <dt className="text-muted-foreground">Provider net</dt>

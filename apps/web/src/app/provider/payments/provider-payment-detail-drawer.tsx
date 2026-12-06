@@ -108,15 +108,9 @@ export function ProviderPaymentDetailDrawer({
               label="Customer paid"
               value={formatCentavos(payment.amountInCentavos)}
             />
-            {payment.formattedCommissionAmount ? (
-              <DetailRow
-                label="FEASTA commission"
-                value={payment.formattedCommissionAmount}
-              />
-            ) : null}
             {payment.formattedProviderNetAmount ? (
               <DetailRow
-                label="Provider net after commission"
+                label="Provider net"
                 value={payment.formattedProviderNetAmount}
               />
             ) : null}

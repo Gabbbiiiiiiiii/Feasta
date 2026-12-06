@@ -158,9 +158,9 @@ describe("provider payout activation form", () => {
     await user.click(screen.getByRole("button", {name: "Refresh status"}));
 
     expect(await screen.findByText(
-      "Provider link / transfer setup incomplete",
+      "Payout account ready",
     )).toBeVisible();
-    expect(screen.getByText(/Earnings can be eligible while transfers are unavailable/u)).toBeVisible();
+    expect(screen.queryByText(/Earnings can be eligible while transfers are unavailable/u)).not.toBeInTheDocument();
     await user.click(screen.getByText("View payout setup details"));
     expect(screen.getByText("Ready")).toBeVisible();
     expect(screen.queryByText("Payout setup required")).not.toBeInTheDocument();
@@ -169,36 +169,35 @@ describe("provider payout activation form", () => {
 
 
 describe("compact provider finance overview", () => {
-  it("shows earnings before setup and does not present eligible amounts as completed transfers", () => {
+  it("shows earnings before direct payout setup and keeps legacy transfer warnings and escrow payouts hidden", () => {
     render(<ProviderFinancePanel initialFinance={{...finance,
       payoutAccount: {...finance.payoutAccount, payoutReady: true, relationshipStatus: "unknown"},
       disbursements: [{id: "payout", status: "ready", amountInCentavos: 90000, eligibleAt: null, trigger: "completed_booking"}],
     }} />);
     const earnings = screen.getByRole("heading", {name: "Your earnings"});
-    const account = screen.getByRole("heading", {name: "Payout account"});
+    const account = screen.getByRole("heading", {name: "Direct payout account"});
     expect(earnings.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText("Eligible — payout setup incomplete")).toBeVisible();
-    expect(screen.getByText("Eligible earnings. This is not a completed transfer.")).toBeVisible();
-    expect(screen.getByText(/Your PayMongo provider link is not verified/)).toBeVisible();
-    expect(screen.queryByText("Ready for payout")).toBeNull();
+    expect(screen.getByText("Payout account ready")).toBeVisible();
+    expect(screen.queryByText(/Your PayMongo provider link is not verified/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", {name: /Legacy escrow payout updates/i})).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", {name: /Direct settlement history/i})).not.toBeInTheDocument();
   });
-  it("keeps earnings, settlement totals, reversals and warnings distinct", async () => {
+  it("keeps direct earnings, refund reversals, and reconciliation warnings distinct without redundant settlement accordions", () => {
     render(<ProviderFinancePanel initialFinance={{...finance,
       payoutAccount: {...finance.payoutAccount, payoutReady: true},
       earningSummary: {pendingAmountInCentavos: 1100, availableAmountInCentavos: 2200, paidAmountInCentavos: 3300, reversedAmountInCentavos: 4400},
       settlementSummary: {awaitingAvailabilityAmountInCentavos: 5500, readyAmountInCentavos: 6600, reservedAmountInCentavos: 7700, paidOutAmountInCentavos: 8800, reconciliationRequiredCount: 1},
     }} />);
-    expect(screen.getByLabelText("Pending earnings")).toHaveTextContent("11.00");
-    expect(screen.getByLabelText("Available earnings")).toHaveTextContent("22.00");
-    expect(screen.getByLabelText("Paid out")).toHaveTextContent("88.00");
-    expect(screen.getByLabelText("Paid out")).not.toHaveTextContent("33.00");
-    const user = userEvent.setup();
-    await user.click(screen.getByText("Settlement accounting details"));
-    expect(screen.getByText("Paid earnings (earnings accounting)").nextElementSibling).toHaveTextContent("33.00");
-    expect(screen.getByText(/Reversed by refunds:/)).toHaveTextContent("44.00");
-    expect(screen.getByText(/Reserved \/ processing:/)).toHaveTextContent("77.00");
+    expect(screen.getByLabelText("Total net earnings")).toHaveTextContent("66.00");
+    expect(screen.getByLabelText("Pending release")).toHaveTextContent("11.00");
+    expect(screen.getByLabelText("Paid out & withdrawn")).toHaveTextContent("33.00");
+    expect(screen.getByLabelText("Refund reversals")).toHaveTextContent("44.00");
+    expect(screen.queryByLabelText(/Pending earnings/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Available earnings/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Settlement accounting details")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recent settlement history")).not.toBeInTheDocument();
     expect(screen.getByText("Settlement review required")).toBeVisible();
-    expect(screen.getByText("Provider link / transfer setup incomplete")).toBeVisible();
+    expect(screen.getByText("Payout account ready")).toBeVisible();
     expect(screen.queryByRole("heading", {name: "Earnings activity"})).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });

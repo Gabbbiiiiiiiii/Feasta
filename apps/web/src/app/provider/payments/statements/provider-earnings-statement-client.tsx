@@ -3,111 +3,138 @@
 import {
   ArrowLeft,
   CalendarDays,
-  Download,
+  FileDown,
   FileText,
   Printer,
 } from "lucide-react";
-
 import Link from "next/link";
+import {useMemo, useState} from "react";
 
-import {
-  Button,
-} from "@/components/ui/button";
-import {
-  InfoTooltip,
-} from "@/components/ui/info-tooltip";
+import {CursorPagination} from "@/components/data";
+import {Badge} from "@/components/ui/badge";
+import {Button} from "@/components/ui/button";
+import {InfoTooltip} from "@/components/ui/info-tooltip";
+import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
+import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
+import type {ProviderEarningsStatement} from "@/lib/provider/payments/provider-earnings-statement-types";
+import {buildProviderEarningsStatementReportSpec} from "@/lib/provider/reports/provider-report-specs";
 
-import type {
-  ProviderEarningsStatement,
-} from "@/lib/provider/payments/provider-earnings-statement-types";
+const EARNINGS_ACTIVITY_PAGE_SIZE = 10;
 
 export function ProviderEarningsStatementClient({
   statement,
 }: {
-  statement:
-    ProviderEarningsStatement;
+  statement: ProviderEarningsStatement;
 }) {
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const isAllTime =
+    statement.period.scope === "all" || statement.period.month === "all";
+  const monthInputDefault = isAllTime
+    ? monthValueFromIso(statement.rows[0]?.createdAt ?? statement.generatedAt)
+    : statement.period.month;
+  const totalPages = Math.max(
+    1,
+    Math.ceil(statement.rows.length / EARNINGS_ACTIVITY_PAGE_SIZE),
+  );
+  const currentPage = Math.min(page, totalPages);
+  const startIndex = (currentPage - 1) * EARNINGS_ACTIVITY_PAGE_SIZE;
+  const visibleRows = statement.rows.slice(
+    startIndex,
+    startIndex + EARNINGS_ACTIVITY_PAGE_SIZE,
+  );
+  const rangeStart = statement.rows.length === 0 ? 0 : startIndex + 1;
+  const rangeEnd = Math.min(
+    startIndex + EARNINGS_ACTIVITY_PAGE_SIZE,
+    statement.rows.length,
+  );
+
+  const printableSpec = useMemo(
+    () => buildProviderEarningsStatementReportSpec(statement),
+    [statement],
+  );
+
+  const handleExportPdf = async () => {
+    setActionError(null);
+    setIsExportingPdf(true);
+    try {
+      await downloadSubModuleReportPdf(printableSpec);
+    } catch {
+      setActionError("The PDF statement could not be generated. Please try again.");
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handlePrintValues = () => {
+    setActionError(null);
+    try {
+      printSubModuleReport(printableSpec);
+    } catch {
+      setActionError("Print preview could not be opened. Please try again.");
+    }
+  };
+
   return (
     <div className="mx-auto grid w-full max-w-7xl gap-5">
       <div
         data-print-hidden
-        className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between"
+        className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
       >
-        <div className="flex flex-wrap gap-2">
+        <Button asChild variant="secondary" size="compact" className="w-fit">
+          <Link href="/provider/reports?tab=payments">
+            <ArrowLeft aria-hidden="true" className="size-4" />
+            Back to reports
+          </Link>
+        </Button>
+
+        <div className="flex flex-wrap items-end gap-2">
+          <form
+            action="/provider/payments/statements"
+            method="get"
+            className="flex flex-wrap items-end gap-2"
+          >
+            <label className="grid gap-1 text-xs font-semibold text-muted-foreground">
+              Statement month
+              <input
+                type="month"
+                name="month"
+                defaultValue={monthInputDefault}
+                required
+                className="h-10 rounded-lg border border-input bg-card px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </label>
+
+            <Button type="submit" variant="secondary" size="compact">
+              <CalendarDays aria-hidden="true" className="size-4" />
+              View month
+            </Button>
+          </form>
+
           <Button
             asChild
-            variant="secondary"
+            variant={isAllTime ? "primary" : "secondary"}
+            size="compact"
           >
-            <Link href="/provider/payments">
-              <ArrowLeft
-                aria-hidden="true"
-                className="size-4"
-              />
-              Back to payments
+            <Link
+              href="/provider/payments/statements?month=all"
+              aria-current={isAllTime ? "page" : undefined}
+            >
+              All time
             </Link>
           </Button>
-
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() =>
-              downloadStatementCsv(
-                statement,
-              )
-            }
-          >
-            <Download
-              aria-hidden="true"
-              className="size-4"
-            />
-            Export CSV
-          </Button>
-
-          <Button
-            type="button"
-            onClick={() =>
-              window.print()
-            }
-          >
-            <Printer
-              aria-hidden="true"
-              className="size-4"
-            />
-            Print statement
-          </Button>
         </div>
-
-        <form
-          action="/provider/payments/statements"
-          method="get"
-          className="flex flex-col gap-2 sm:flex-row sm:items-end"
-        >
-          <label className="grid gap-1 text-sm font-semibold">
-            Statement month
-
-            <input
-              type="month"
-              name="month"
-              defaultValue={
-                statement.period.month
-              }
-              required
-              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-            />
-          </label>
-
-          <Button
-            type="submit"
-            variant="secondary"
-          >
-            <CalendarDays
-              aria-hidden="true"
-              className="size-4"
-            />
-            View month
-          </Button>
-        </form>
       </div>
+
+      {actionError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive-subtle px-4 py-3 text-sm font-medium text-destructive"
+        >
+          {actionError}
+        </div>
+      ) : null}
 
       <article
         data-provider-earnings-statement
@@ -115,58 +142,79 @@ export function ProviderEarningsStatementClient({
       >
         <header className="border-b border-border px-5 py-6 sm:px-8">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 text-primary-strong">
-                <FileText
-                  aria-hidden="true"
-                  className="size-5"
-                />
-
+                <FileText aria-hidden="true" className="size-4" />
                 <p className="text-xs font-black uppercase tracking-[0.16em]">
                   FEASTA
                 </p>
               </div>
 
-              <h1 className="mt-2 text-2xl font-black sm:text-3xl">
+              <h1 className="mt-2 text-2xl font-black tracking-tight text-foreground sm:text-3xl">
                 Provider Earnings Statement
               </h1>
 
-              <p className="mt-2 text-sm text-muted-foreground">
-                {statement.providerName}
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                {statement.providerName} ·{" "}
+                <span className="font-semibold text-primary-strong">
+                  {statement.period.label}
+                </span>
               </p>
             </div>
 
-            <div className="text-sm lg:text-right">
-              <p className="font-bold">
-                {statement.period.label}
-              </p>
-
-              <p className="mt-1 text-muted-foreground">
-                Statement period
-              </p>
+            <div
+              data-print-hidden
+              className="flex shrink-0 flex-wrap items-center gap-2"
+            >
+              <Button
+                type="button"
+                size="compact"
+                disabled={isExportingPdf}
+                onClick={() => {
+                  void handleExportPdf();
+                }}
+              >
+                <FileDown aria-hidden="true" className="size-4" />
+                {isExportingPdf ? "Exporting PDF..." : "Export PDF"}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="compact"
+                onClick={handlePrintValues}
+              >
+                <Printer aria-hidden="true" className="size-4" />
+                Print
+              </Button>
             </div>
           </div>
         </header>
 
         <section
-          className="grid gap-3 border-b border-border bg-muted/30 px-5 py-5 sm:grid-cols-2 xl:grid-cols-3 sm:px-8"
+          className="grid gap-3 border-b border-border bg-muted/25 px-5 py-5 sm:grid-cols-2 xl:grid-cols-4 sm:px-8"
           aria-label="Provider earnings summary"
         >
           <AmountCard
             label="Original Provider earnings"
-            tooltip="Your provider share from successful customer payments this month, before refund reversals."
+            tooltip={
+              isAllTime
+                ? "Your provider share across all successful customer payments, before refund reversals."
+                : "Your provider share from successful customer payments this month, before refund reversals."
+            }
             value={formatCentavos(
-              statement.totals
-                .originalProviderEarningInCentavos,
+              statement.totals.originalProviderEarningInCentavos,
             )}
           />
 
           <AmountCard
             label="Reversed by refunds"
-            tooltip="Earnings taken back from your share because of completed refunds this month."
+            tooltip={
+              isAllTime
+                ? "Earnings taken back from your share because of completed refunds."
+                : "Earnings taken back from your share because of completed refunds this month."
+            }
             value={formatCentavos(
-              statement.totals
-                .providerEarningReversedInCentavos,
+              statement.totals.providerEarningReversedInCentavos,
             )}
           />
 
@@ -174,52 +222,37 @@ export function ProviderEarningsStatementClient({
             label="Net Provider earnings"
             tooltip="What you keep after refund reversals: original provider earnings minus reversed amounts."
             value={formatCentavos(
-              statement.totals
-                .netProviderEarningInCentavos,
+              statement.totals.netProviderEarningInCentavos,
             )}
             strong
           />
 
           <AmountCard
-            label="Pending"
-            tooltip="Earnings still on hold and not yet ready for payout."
+            label="Total paid out"
+            tooltip={
+              isAllTime
+                ? "Total earnings already released or paid out to you across all settlements."
+                : "Earnings already released or paid out to you from settlements this month."
+            }
             value={formatCentavos(
-              statement.totals
-                .pendingAmountInCentavos,
-            )}
-          />
-
-          <AmountCard
-            label="Available"
-            tooltip="Earnings that have cleared and are ready for settlement or payout processing."
-            value={formatCentavos(
-              statement.totals
-                .availableAmountInCentavos,
-            )}
-          />
-
-          <AmountCard
-            label="Confirmed settlement paid out"
-            tooltip="Amount already confirmed as paid out to you from settlements this month."
-            value={formatCentavos(
-              statement.totals
-                .settlementPaidOutInCentavos,
+              statement.totals.settlementPaidOutInCentavos,
             )}
             strong
           />
         </section>
 
-        {(statement.totals.providerVatComponentInCentavos > 0 ||
-          statement.totals.withholdingDeductedInCentavos > 0) ? (
+        {statement.totals.providerVatComponentInCentavos > 0 ||
+        statement.totals.withholdingDeductedInCentavos > 0 ? (
           <section className="grid gap-4 border-b border-border px-5 py-5 sm:px-8">
             <div>
-              <h2 className="font-black">
+              <h2 className="text-base font-bold text-foreground">
                 Tax information
               </h2>
 
               <p className="mt-1 max-w-4xl text-sm leading-6 text-muted-foreground">
-                Provider VAT is an informational component already included in your service earnings.
-                Withholding is deducted from your Provider earnings when applicable.
+                Provider VAT is an informational component already included in
+                your service earnings. Withholding is deducted from your
+                Provider earnings when applicable.
               </p>
             </div>
 
@@ -228,8 +261,7 @@ export function ProviderEarningsStatementClient({
                 <StatementDetail
                   label="Provider VAT component"
                   value={formatCentavos(
-                    statement.totals
-                      .providerVatComponentInCentavos,
+                    statement.totals.providerVatComponentInCentavos,
                   )}
                 />
               ) : null}
@@ -238,8 +270,7 @@ export function ProviderEarningsStatementClient({
                 <StatementDetail
                   label="Withholding deducted"
                   value={formatCentavos(
-                    statement.totals
-                      .withholdingDeductedInCentavos,
+                    statement.totals.withholdingDeductedInCentavos,
                   )}
                 />
               ) : null}
@@ -247,19 +278,18 @@ export function ProviderEarningsStatementClient({
           </section>
         ) : null}
 
-        {(statement.skippedMalformedCount > 0 ||
-          statement.missingSettlementCount > 0) ? (
+        {statement.skippedMalformedCount > 0 ||
+        statement.missingSettlementCount > 0 ? (
           <section
             className="border-b border-border bg-warning/5 px-5 py-4 text-sm sm:px-8"
             role="status"
           >
-            <p className="font-semibold">
-              Finance records require review
-            </p>
+            <p className="font-semibold">Finance records require review</p>
 
             <p className="mt-1 text-muted-foreground">
-              {statement.skippedMalformedCount.toLocaleString("en-PH")} malformed earning record(s)
-              were excluded and {statement.missingSettlementCount.toLocaleString("en-PH")} earning
+              {statement.skippedMalformedCount.toLocaleString("en-PH")}{" "}
+              malformed earning record(s) were excluded and{" "}
+              {statement.missingSettlementCount.toLocaleString("en-PH")} earning
               record(s) do not currently have a canonical settlement record.
             </p>
           </section>
@@ -269,138 +299,108 @@ export function ProviderEarningsStatementClient({
           className="grid gap-4 px-5 py-6 sm:px-8"
           aria-labelledby="statement-activity-heading"
         >
-          <div>
-            <h2
-              id="statement-activity-heading"
-              className="text-lg font-black"
-            >
-              Earnings activity
-            </h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2
+                id="statement-activity-heading"
+                className="text-lg font-black tracking-tight text-foreground"
+              >
+                Earnings activity
+              </h2>
 
-            <p className="mt-1 text-sm text-muted-foreground">
-              Each row represents one trusted Provider earning created from a successful Customer payment.
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Each row represents one verified Provider earning created from a
+                successful customer payment.
+              </p>
+            </div>
+            <p className="text-xs font-medium text-muted-foreground">
+              {statement.rows.length}{" "}
+              {statement.rows.length === 1 ? "record" : "records"}
             </p>
           </div>
 
           {statement.rows.length === 0 ? (
-            <div className="rounded-xl border border-border bg-muted/20 p-5 text-sm text-muted-foreground">
-              No Provider earnings were recorded for this statement month.
+            <div className="rounded-xl border border-dashed border-border bg-background p-6 text-center text-sm text-muted-foreground">
+              {isAllTime
+                ? "No Provider earnings have been recorded yet."
+                : "No Provider earnings were recorded for this statement month."}
             </div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-border">
-              <table className="w-full min-w-[860px] text-sm">
-                <thead className="border-b border-border bg-muted/40 text-left">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead className="border-b border-border bg-muted/35 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
-                    <th className="px-3 py-3 font-semibold">
-                      Date
-                    </th>
-
-                    <th className="px-3 py-3 font-semibold">
-                      Status
-                    </th>
-
-                    <th className="px-3 py-3 font-semibold">
-                      Original earning
-                    </th>
-
-                    <th className="px-3 py-3 font-semibold">
-                      Reversed
-                    </th>
-
-                    <th className="px-3 py-3 font-semibold">
-                      Net earning
-                    </th>
-
-                    <th className="px-3 py-3 font-semibold">
-                      Settlement
-                    </th>
-
-                    <th className="px-3 py-3 font-semibold">
-                      Paid out
-                    </th>
+                    <th className="px-4 py-3">Date &amp; Source</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Original earning</th>
+                    <th className="px-4 py-3 text-right">Reversed</th>
+                    <th className="px-4 py-3 text-right">Net earning</th>
+                    <th className="px-4 py-3 text-right">Paid out</th>
                   </tr>
                 </thead>
 
                 <tbody className="divide-y divide-border">
-                  {statement.rows.map(
-                    (row) => (
-                      <tr
-                        key={row.earningId}
-                        className="align-top"
-                      >
-                        <td className="px-3 py-3">
-                          <p className="font-medium">
-                            {formatDateTime(
-                              row.createdAt,
-                            )}
-                          </p>
+                  {visibleRows.map((row) => (
+                    <tr
+                      key={row.earningId}
+                      className="align-middle transition-colors hover:bg-table-hover"
+                    >
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-foreground">
+                          {formatDateTime(row.createdAt)}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          {row.economicSource ===
+                          "payment_default_reservation_compensation"
+                            ? "Reservation compensation"
+                            : "Service earnings"}
+                        </p>
+                      </td>
 
-                          <p className="mt-1 max-w-[180px] truncate font-mono text-[11px] text-muted-foreground">
-                            {row.paymentId}
-                          </p>
-                          <p>{row.economicSource === "payment_default_reservation_compensation" ? "Reservation compensation" : "Service earnings"}</p>
-                        </td>
+                      <td className="px-4 py-3">
+                        <StatementStatus value={row.status} />
+                      </td>
 
-                        <td className="px-3 py-3">
-                          <StatementStatus
-                            value={row.status}
-                          />
-                        </td>
+                      <td className="px-4 py-3 text-right tabular-nums text-foreground">
+                        {formatCentavos(row.earningAmountInCentavos)}
+                      </td>
 
-                        <td className="px-3 py-3">
-                          {formatCentavos(
-                            row.earningAmountInCentavos,
-                          )}
-                        </td>
+                      <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
+                        {formatCentavos(row.reversedAmountInCentavos)}
+                      </td>
 
-                        <td className="px-3 py-3">
-                          {formatCentavos(
-                            row.reversedAmountInCentavos,
-                          )}
-                        </td>
+                      <td className="px-4 py-3 text-right font-bold tabular-nums text-primary-strong">
+                        {formatCentavos(row.netEarningAmountInCentavos)}
+                      </td>
 
-                        <td className="px-3 py-3 font-bold">
-                          {formatCentavos(
-                            row.netEarningAmountInCentavos,
-                          )}
-                        </td>
-
-                        <td className="px-3 py-3">
-                          {row.settlement ? (
-                            <StatementStatus
-                              value={
-                                row.settlement.status
-                              }
-                            />
-                          ) : (
-                            <span className="text-muted-foreground">
-                              Not available
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="px-3 py-3 font-medium">
-                          {formatCentavos(
-                            row.settlement
-                              ?.paidOutAmountInCentavos ??
-                            0,
-                          )}
-                        </td>
-                      </tr>
-                    ),
-                  )}
+                      <td className="px-4 py-3 text-right font-medium tabular-nums text-foreground">
+                        {formatCentavos(
+                          row.settlement?.paidOutAmountInCentavos ?? 0,
+                        )}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
           )}
+
+          {totalPages > 1 ? (
+            <div data-print-hidden>
+              <CursorPagination
+                previousCursor={currentPage > 1 ? currentPage - 1 : null}
+                nextCursor={currentPage < totalPages ? currentPage + 1 : null}
+                onPrevious={(prevPage) => setPage(prevPage)}
+                onNext={(nextPage) => setPage(nextPage)}
+                pageLabel={`Showing ${rangeStart}–${rangeEnd} of ${statement.rows.length} · Page ${currentPage} of ${totalPages}`}
+              />
+            </div>
+          ) : null}
         </section>
 
-        <footer className="grid gap-2 border-t border-border px-5 py-5 text-xs leading-5 text-muted-foreground sm:px-8">
-          <p>
-            {statement.recordNotice}
-          </p>
-
-          <p>
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-4 text-xs leading-5 text-muted-foreground sm:px-8">
+          <p>{statement.recordNotice}</p>
+          <p className="shrink-0">
             Generated {formatDateTime(statement.generatedAt)} · Currency: PHP
           </p>
         </footer>
@@ -415,20 +415,13 @@ function AmountCard({
   tooltip,
   strong = false,
 }: {
-  label:
-    string;
-
-  value:
-    string;
-
-  tooltip?:
-    string;
-
-  strong?:
-    boolean;
+  label: string;
+  value: string;
+  tooltip?: string;
+  strong?: boolean;
 }) {
   return (
-    <div className="relative overflow-visible rounded-xl border border-border bg-background p-4">
+    <div className="relative overflow-visible rounded-xl border border-border bg-card p-4 shadow-xs">
       <div className="relative flex min-w-0 items-center gap-1.5">
         <p className="min-w-0 text-xs font-bold uppercase tracking-wide text-muted-foreground">
           {label}
@@ -437,13 +430,11 @@ function AmountCard({
       </div>
 
       <p
-        className={
-          `mt-1 ${
-            strong
-              ? "text-xl font-black text-primary-strong"
-              : "text-lg font-black"
-          }`
-        }
+        className={`mt-1.5 tabular-nums ${
+          strong
+            ? "text-xl font-black text-primary-strong"
+            : "text-lg font-extrabold text-foreground"
+        }`}
       >
         {value}
       </p>
@@ -451,276 +442,90 @@ function AmountCard({
   );
 }
 
-function StatementDetail({
-  label,
-  value,
-}: {
-  label:
-    string;
-
-  value:
-    string;
-}) {
+function StatementDetail({label, value}: {label: string; value: string}) {
   return (
     <div className="rounded-xl border border-border bg-background p-4">
       <dt className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
         {label}
       </dt>
-
-      <dd className="mt-1 font-bold">
-        {value}
-      </dd>
+      <dd className="mt-1 font-bold tabular-nums text-foreground">{value}</dd>
     </div>
   );
 }
 
-function StatementStatus({
-  value,
-}: {
-  value:
-    string;
-}) {
+function StatementStatus({value}: {value: string}) {
+  if (value === "paid") {
+    return (
+      <Badge tone="success" shape="rounded" size="compact" className="border-success/25">
+        Paid
+      </Badge>
+    );
+  }
+  if (value === "available") {
+    return (
+      <span className="inline-flex rounded-full border border-link/25 bg-primary-tint px-2.5 py-0.5 text-xs font-semibold text-primary">
+        Available
+      </span>
+    );
+  }
+  if (value === "pending") {
+    return (
+      <Badge tone="warning" shape="rounded" size="compact" className="border-warning/25">
+        Pending
+      </Badge>
+    );
+  }
+  if (value === "reversed") {
+    return (
+      <Badge tone="destructive" shape="rounded" size="compact" className="border-destructive/25">
+        Reversed
+      </Badge>
+    );
+  }
   return (
-    <span className="inline-flex rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs font-semibold">
-      {formatLabel(
-        value,
-      )}
-    </span>
+    <Badge tone="neutral" shape="rounded" size="compact" className="border-border">
+      {formatLabel(value)}
+    </Badge>
   );
 }
 
-function downloadStatementCsv(
-  statement:
-    ProviderEarningsStatement,
-): void {
-  const heading = [
-    "Statement Month",
-    "Provider",
-    "Earning Date",
-    "Earning ID",
-    "Payment ID",
-    "Provider Request ID",
-    "Main Event ID",
-    "Earning Status",
-    "Withholding PHP",
-    "Provider VAT Component PHP",
-    "Original Provider Earning PHP",
-    "Provider Earning Reversed PHP",
-    "Net Provider Earning PHP",
-    "Pending PHP",
-    "Available PHP",
-    "Provider Earning Paid Bucket PHP",
-    "Settlement Status",
-    "Net Settlement PHP",
-    "Reserved Settlement PHP",
-    "Confirmed Settlement Paid Out PHP",
-    "Settlement Paid Out At",
-    "Reconciliation Required",
-    "Entitlement source",
-  ];
-
-  const rows =
-    statement.rows.map(
-      (row) => [
-        statement.period.month,
-        statement.providerName,
-        row.createdAt,
-        row.earningId,
-        row.paymentId,
-        row.providerRequestId,
-        row.mainEventId,
-        row.status,
-        decimalPhp(row.withholdingDeductedInCentavos),
-        decimalPhp(row.providerVatComponentInCentavos),
-        decimalPhp(row.earningAmountInCentavos),
-        decimalPhp(row.reversedAmountInCentavos),
-        decimalPhp(row.netEarningAmountInCentavos),
-        decimalPhp(row.pendingAmountInCentavos),
-        decimalPhp(row.availableAmountInCentavos),
-        decimalPhp(row.paidAmountInCentavos),
-        row.settlement?.status ?? "",
-        row.settlement
-          ? decimalPhp(
-              row.settlement
-                .netSettlementAmountInCentavos,
-            )
-          : "",
-        row.settlement
-          ? decimalPhp(
-              row.settlement
-                .reservedAmountInCentavos,
-            )
-          : "",
-        row.settlement
-          ? decimalPhp(
-              row.settlement
-                .paidOutAmountInCentavos,
-            )
-          : "",
-        row.settlement?.paidOutAt ?? "",
-        row.settlement
-          ?.reconciliationRequired
-          ? "Yes"
-          : "No",
-        row.economicSource === "payment_default_reservation_compensation"
-          ? "Reservation compensation"
-          : "Service earnings",
-      ],
-    );
-
-  const csv =
-    "\uFEFF" +
-    [
-      heading,
-      ...rows,
-    ]
-      .map(
-        (row) =>
-          row
-            .map(
-              csvCell,
-            )
-            .join(","),
-      )
-      .join("\r\n");
-
-  const blob =
-    new Blob(
-      [csv],
-      {
-        type:
-          "text/csv;charset=utf-8",
-      },
-    );
-
-  const url =
-    URL.createObjectURL(
-      blob,
-    );
-
-  const anchor =
-    document.createElement(
-      "a",
-    );
-
-  anchor.href =
-    url;
-
-  anchor.download =
-    `feasta-provider-earnings-${statement.period.month}.csv`;
-
-  document.body.appendChild(
-    anchor,
-  );
-
-  anchor.click();
-  anchor.remove();
-
-  URL.revokeObjectURL(
-    url,
-  );
+function formatCentavos(value: number): string {
+  return new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value / 100);
 }
 
-function csvCell(
-  value:
-    string,
-): string {
-  const formulaSafe =
-    /^[=+\-@]/u.test(
-      value.trimStart(),
-    )
-      ? `'${value}`
-      : value;
-
-  return `"${formulaSafe.replaceAll(
-    '"',
-    '""',
-  )}"`;
-}
-
-function decimalPhp(
-  centavos:
-    number,
-): string {
-  return (
-    centavos /
-    100
-  ).toFixed(
-    2,
-  );
-}
-
-function formatCentavos(
-  value:
-    number,
-): string {
-  return new Intl.NumberFormat(
-    "en-PH",
-    {
-      style:
-        "currency",
-
-      currency:
-        "PHP",
-
-      minimumFractionDigits:
-        2,
-
-      maximumFractionDigits:
-        2,
-    },
-  ).format(
-    value /
-      100,
-  );
-}
-
-function formatDateTime(
-  value:
-    string,
-): string {
-  const date =
-    new Date(
-      value,
-    );
-
-  if (
-    Number.isNaN(
-      date.getTime(),
-    )
-  ) {
+function formatDateTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
     return "Not available";
   }
 
-  return new Intl.DateTimeFormat(
-    "en-PH",
-    {
-      dateStyle:
-        "medium",
-
-      timeStyle:
-        "short",
-
-      timeZone:
-        "Asia/Manila",
-    },
-  ).format(
-    date,
-  );
+  return new Intl.DateTimeFormat("en-PH", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Manila",
+  }).format(date);
 }
 
-function formatLabel(
-  value:
-    string,
-): string {
+function formatLabel(value: string): string {
   return value
-    .replaceAll(
-      "_",
-      " ",
-    )
-    .replace(
-      /\b\w/gu,
-      (character) =>
-        character.toUpperCase(),
-    );
+    .replaceAll("_", " ")
+    .replace(/\b\w/gu, (character) => character.toUpperCase());
+}
+
+function monthValueFromIso(value: string): string {
+  const date = new Date(value);
+  const safeDate = Number.isNaN(date.getTime()) ? new Date() : date;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(safeDate);
+  const year = parts.find((part) => part.type === "year")?.value ?? "2026";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+  return `${year}-${month}`;
 }

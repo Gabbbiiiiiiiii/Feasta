@@ -97,6 +97,8 @@ function defaultProviderSubscriptionEntitlement(providerId) {
         currentPeriodEndAt: null,
         priceInCentavos: 0,
         introUsed: false,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
         catalogVersionAtPurchase: null,
         updatedAt: null,
     };
@@ -136,6 +138,8 @@ function resolveEffectiveSubscriptionStatus(catalog, entitlement, nowMs = Date.n
     }
     if (nowMs < endMs)
         return "active";
+    if (entitlement.cancelAtPeriodEnd === true)
+        return "lapsed";
     const graceDays = Number.isSafeInteger(catalog.gracePeriodDays) && catalog.gracePeriodDays >= 0
         ? catalog.gracePeriodDays
         : exports.DEFAULT_SUBSCRIPTION_GRACE_PERIOD_DAYS;
