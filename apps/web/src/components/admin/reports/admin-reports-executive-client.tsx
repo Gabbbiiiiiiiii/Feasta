@@ -38,6 +38,7 @@ import {PhilippineDateInput} from "@/components/forms/philippine-date-input";
 import {
   PageHeading,
 } from "@/components/layout/page-heading";
+import {FeastaPrintLogo} from "@/components/shared/feasta-print-logo";
 import {Button, buttonVariants} from "@/components/ui/button";
 import {
   createAdminReportExcel,
@@ -139,11 +140,9 @@ export function AdminReportsExecutiveClient({
       >
         <div className="flex items-start justify-between gap-8 border-b-2 border-foreground pb-4">
           <div>
-            <p className="text-[10pt] font-black tracking-[0.14em] text-primary">
-              FEASTA
-            </p>
+            <FeastaPrintLogo className="h-8 w-auto" />
 
-            <h1 className="mt-1 text-[20pt] font-black text-foreground">
+            <h1 className="mt-2 text-[20pt] font-black text-foreground">
               Administrative Report
             </h1>
 

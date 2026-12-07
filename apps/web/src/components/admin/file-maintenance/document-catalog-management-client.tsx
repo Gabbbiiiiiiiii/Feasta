@@ -134,9 +134,11 @@ function useCatalogFilter<T extends {name: string; status: DocumentCatalogStatus
 export function AgreementTemplateManagement({
   initialAgreements,
   agreementTypes: initialAgreementTypes = [],
+  embedded = false,
 }: {
   initialAgreements: AdminAgreementTemplate[];
   agreementTypes?: AgreementTypeRecord[];
+  embedded?: boolean;
 }) {
   const [agreements, setAgreements] = useState(initialAgreements);
   const agreementTypes = initialAgreementTypes;
@@ -525,11 +527,13 @@ export function AgreementTemplateManagement({
   return (
     <>
     <CatalogSection
+      embedded={embedded}
       title="Agreements and contracts"
       description="Choose an agreement type, then draft and publish versions for that agreement. Provider onboarding uses the published Provider Agreement type."
       actionLabel="Update an agreement"
       showActionIcon={false}
       onCreate={openCreate}
+      searchPlaceholder="Search Agreement"
       searchValue={searchValue}
       onSearchChange={setSearchValue}
       onSearchSubmit={setSearch}
@@ -856,9 +860,11 @@ function businessDocumentRequirementSummary(
 export function BusinessDocumentManagement({
   initialDocuments,
   serviceCategories,
+  embedded = false,
 }: {
   initialDocuments: AdminBusinessDocumentType[];
   serviceCategories: AdminServiceCategory[];
+  embedded?: boolean;
 }) {
   const [documents, setDocuments] = useState(initialDocuments);
   const [searchValue, setSearchValue] = useState("");
@@ -1015,6 +1021,7 @@ export function BusinessDocumentManagement({
 
   return (
     <CatalogSection
+      embedded={embedded}
       title="Business documents"
       description="Define the files providers upload. Requirement rules decide who must provide each document. A document with no rules remains an optional upload."
       actionLabel="Add business document"
@@ -1024,6 +1031,7 @@ export function BusinessDocumentManagement({
         setFormError(undefined);
         setEditorOpen(true);
       }}
+      searchPlaceholder="Search Business Document"
       searchValue={searchValue}
       onSearchChange={setSearchValue}
       onSearchSubmit={setSearch}
@@ -1501,12 +1509,14 @@ function confirmLifecycle<T extends {code: string; status: DocumentCatalogStatus
 }
 
 function CatalogSection<T>({
+  embedded = false,
   title,
   description,
   actionLabel,
   showActionIcon = true,
   extraActions,
   onCreate,
+  searchPlaceholder,
   searchValue,
   onSearchChange,
   onSearchSubmit,
@@ -1532,12 +1542,14 @@ function CatalogSection<T>({
   confirm,
   children,
 }: {
+  embedded?: boolean;
   title: string;
   description: string;
   actionLabel: string;
   showActionIcon?: boolean;
   extraActions?: ReactNode;
   onCreate: () => void;
+  searchPlaceholder?: string;
   searchValue: string;
   onSearchChange: (value: string) => void;
   onSearchSubmit: (value: string) => void;
@@ -1571,11 +1583,11 @@ function CatalogSection<T>({
   children: ReactNode;
 }) {
   return (
-    <div className="grid min-w-0 gap-6">
+    <div className={embedded ? "grid min-w-0 gap-5" : "grid min-w-0 gap-6"}>
       <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <h2 className="text-2xl font-black tracking-tight">{title}</h2>
-          <p className="mt-2 max-w-3xl text-sm text-muted-foreground">{description}</p>
+          <h2 className={embedded ? "text-xl font-bold tracking-tight" : "text-2xl font-black tracking-tight"}>{title}</h2>
+          <p className={embedded ? "mt-1.5 max-w-3xl text-sm text-muted-foreground" : "mt-2 max-w-3xl text-sm text-muted-foreground"}>{description}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {extraActions}
@@ -1586,6 +1598,11 @@ function CatalogSection<T>({
         </div>
       </div>
       <FilterToolbar
+        className={
+          embedded
+            ? "rounded-xl border-border/80 bg-secondary/35 shadow-none"
+            : undefined
+        }
         searchValue={searchValue}
         onSearchChange={onSearchChange}
         onSearchSubmit={onSearchSubmit}
@@ -1595,6 +1612,7 @@ function CatalogSection<T>({
         }}
         onClearFilters={onClear}
         searchLabel={`Search ${caption.toLowerCase()}`}
+        searchPlaceholder={searchPlaceholder}
         filterControls={onStatus ? (
           <FormField label="Status">
             <Select value={status} onChange={(event) => onStatus(event.target.value as StatusFilter)}>

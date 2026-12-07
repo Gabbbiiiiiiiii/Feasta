@@ -378,6 +378,9 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
       expect(mocks.loadSubscriberDetails).toHaveBeenCalledWith("prov_emerald");
     });
 
+    expect(screen.getByText("Published packages")).toBeVisible();
+    expect(screen.queryByText(/Published add-ons/i)).not.toBeInTheDocument();
+
     // Open Grant complimentary Premium dialog
     await user.click(
       screen.getByRole("button", {name: /Grant \/ extend complimentary Premium/i}),
@@ -542,6 +545,9 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
 
     const billingInput = screen.getByLabelText("Billing period (days)");
     expect(billingInput).toHaveValue("30");
+    expect(
+      screen.queryByLabelText(/Basic published addon service limit/i),
+    ).not.toBeInTheDocument();
 
     await user.clear(billingInput);
     await user.type(billingInput, "45");
@@ -556,6 +562,7 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
     await waitFor(() => {
       expect(mocks.updateCatalog).toHaveBeenCalledWith(
         expect.objectContaining({
+          basicMaxPublishedAddonServices: 5,
           billingPeriodDays: 45,
           internalReason: "Extend promotional billing period to 45 days",
         }),

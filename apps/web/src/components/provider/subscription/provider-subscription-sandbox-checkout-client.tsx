@@ -516,7 +516,7 @@ export function ProviderSubscriptionSandboxCheckoutClient({
                     strokeWidth={1.75}
                     aria-hidden
                   />
-                  <span>Unlimited published packages and addon services</span>
+                  <span>Unlimited published packages</span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <ImageIcon

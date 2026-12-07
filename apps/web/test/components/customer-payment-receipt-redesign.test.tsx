@@ -30,6 +30,7 @@ const baseReceipt: CustomerPaymentReceipt = {
 
 it("shows a genuine single-payment transaction summary without inventing tax or receipt data", () => {
   render(<CustomerPaymentReceiptView receipt={baseReceipt} />);
+  expect(screen.getByRole("img", {name: "FEASTA"})).toBeVisible();
   expect(screen.getByRole("heading", {name: "Payment Receipt"})).toBeVisible();
   expect(screen.getByText("payment_receipt_12345678")).toBeVisible();
   expect(screen.getAllByText("BK-2026-1001").length).toBeGreaterThan(0);

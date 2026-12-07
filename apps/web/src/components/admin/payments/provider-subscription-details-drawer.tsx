@@ -266,14 +266,6 @@ export function ProviderSubscriptionDetailsDrawer({
         numeric: true,
       },
       {
-        label: "Published add-ons",
-        value: formatLimitUsage(
-          activeSubscriber.publishedAddonCount,
-          activeSubscriber.maxPublishedAddonServices,
-        ),
-        numeric: true,
-      },
-      {
         label: "Gallery image cap",
         value: `${activeSubscriber.maxPackageGalleryImages} images / package`,
         numeric: true,
@@ -643,15 +635,6 @@ export function ProviderSubscriptionDetailsDrawer({
                         value={formatLimitUsage(
                           activeSubscriber.publishedPackageCount,
                           activeSubscriber.maxPublishedPackages,
-                        )}
-                        numeric
-                      />
-                      <DetailFieldItem
-                        variant="row"
-                        label="Published add-ons"
-                        value={formatLimitUsage(
-                          activeSubscriber.publishedAddonCount,
-                          activeSubscriber.maxPublishedAddonServices,
                         )}
                         numeric
                       />

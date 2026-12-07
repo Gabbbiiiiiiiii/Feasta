@@ -144,17 +144,53 @@ const serviceCategories: AdminServiceCategory[] = [
 describe("File Maintenance document catalog", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("preserves the three existing sections and adds occasion maintenance", async () => {
+  it("renders all six sections in a consistent tab workspace with keyboard navigation", async () => {
     const user = userEvent.setup();
     render(<FileMaintenanceClient initialCategories={[]} initialAgreements={[]} initialBusinessDocuments={[]} />);
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Service categories", "Agreements", "Business documents", "Event Types / Occasions",
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Service categories",
+      "Agreements",
+      "Business documents",
+      "Event Types / Occasions",
+      "Cancellation Policy",
+      "Subscriptions",
     ]);
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(tabs[0]).toHaveAttribute("tabindex", "0");
+    expect(tabs[1]).toHaveAttribute("tabindex", "-1");
     expect(screen.queryByText(/document categories/i)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("tab", {name: "Agreements"}));
+
+    tabs[0].focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", {name: "Agreements"})).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", {name: "Agreements"})).toHaveFocus();
     expect(screen.getByRole("button", {name: "Update an agreement"})).toBeInTheDocument();
+
+    await user.keyboard("{End}");
+    expect(screen.getByRole("tab", {name: "Subscriptions"})).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", {name: "Subscriptions"})).toHaveFocus();
+    expect(screen.getByRole("heading", {name: "Provider subscriptions"})).toBeInTheDocument();
+
+    await user.keyboard("{Home}");
+    expect(screen.getByRole("tab", {name: "Service categories"})).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", {name: "Service categories"})).toHaveFocus();
+
     await user.click(screen.getByRole("tab", {name: "Business documents"}));
     expect(screen.getByRole("button", {name: "Add business document"})).toBeInTheDocument();
+  });
+
+  it("opens directly to an initial tab when specified", () => {
+    render(
+      <FileMaintenanceClient
+        initialCategories={[]}
+        initialAgreements={[]}
+        initialBusinessDocuments={[]}
+        initialTab="subscriptions"
+      />,
+    );
+    expect(screen.getByRole("tab", {name: "Subscriptions"})).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", {name: "Provider subscriptions"})).toBeInTheDocument();
   });
 
   it("creates agreements with an internal classification and no category selector", async () => {

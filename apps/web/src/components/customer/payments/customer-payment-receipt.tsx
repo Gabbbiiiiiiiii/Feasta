@@ -7,12 +7,12 @@ import {
   CreditCard,
   FileText,
   Printer,
-  ReceiptText,
   RotateCcw,
   Store,
   Wallet,
 } from "lucide-react";
 
+import {FeastaPrintLogo} from "@/components/shared/feasta-print-logo";
 import {StatusBadge, humanize} from "@/components/shared/status-badge";
 import {Button} from "@/components/ui/button";
 import type {CustomerPaymentReceipt} from "@/lib/customer/payments/customer-payment-types";
@@ -59,11 +59,10 @@ export function CustomerPaymentReceiptView({
           <div className="pointer-events-none absolute -right-10 -top-16 size-52 rounded-full bg-primary-tint/45 blur-2xl print:hidden" aria-hidden="true" />
           <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-primary-strong">
-                <ReceiptText aria-hidden="true" className="size-5" />
-                <span className="text-xs font-black uppercase tracking-[0.18em]">FEASTA</span>
+              <div className="flex items-center">
+                <FeastaPrintLogo className="h-8 w-auto print:h-7" />
               </div>
-              <h1 className="mt-2 text-2xl font-black tracking-tight text-foreground sm:text-3xl">
+              <h1 className="mt-2.5 text-2xl font-black tracking-tight text-foreground sm:text-3xl">
                 Payment Receipt
               </h1>
               <p className="mt-1.5 max-w-2xl text-sm leading-6 text-feasta-text-secondary">

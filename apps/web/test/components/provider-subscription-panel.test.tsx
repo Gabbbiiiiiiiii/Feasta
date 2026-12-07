@@ -145,6 +145,9 @@ describe("ProviderSubscriptionPanel", () => {
     expect(
       screen.getByText("4 of 5 package slots currently published."),
     ).toBeVisible();
+    expect(screen.getByText("Up to 5 published packages")).toBeVisible();
+    expect(screen.getByText("Unlimited published packages")).toBeVisible();
+    expect(screen.queryByText(/add-?on/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", {name: "Analytics"})).not.toBeInTheDocument();
     expect(screen.queryByText(/sandbox/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", {name: "Cancel plan"})).not.toBeInTheDocument();

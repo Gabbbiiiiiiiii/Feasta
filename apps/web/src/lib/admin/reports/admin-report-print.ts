@@ -1,3 +1,4 @@
+import {buildFeastaPrintLogoSvg} from "@/lib/print/feasta-print-logo";
 import type {
   StructuredReportColumn,
   StructuredReportSpec,
@@ -105,12 +106,14 @@ export function buildPrintableReportHtml(spec: StructuredReportSpec): string {
       gap: 16px;
       margin-bottom: 12px;
     }
-    .brand {
-      font-size: 9pt;
-      font-weight: 800;
-      letter-spacing: 0.12em;
-      color: #087159;
-      margin: 0 0 2px;
+    .brand-logo {
+      margin: 0 0 6px;
+      line-height: 0;
+    }
+    .brand-logo-svg {
+      display: block;
+      height: 28px;
+      width: auto;
     }
     h1 {
       font-size: 16pt;
@@ -209,7 +212,7 @@ export function buildPrintableReportHtml(spec: StructuredReportSpec): string {
   <div class="brand-bar"></div>
   <header class="header">
     <div>
-      <p class="brand">FEASTA</p>
+      <div class="brand-logo">${buildFeastaPrintLogoSvg({height: 28, className: "brand-logo-svg", idPrefix: "report-print-logo"})}</div>
       <h1>${escapeHtml(spec.title)}</h1>
       <p class="meta">Period: ${escapeHtml(spec.periodLabel)} &nbsp;|&nbsp; ${escapeHtml(spec.filterSummary)}</p>
     </div>

@@ -1,3 +1,5 @@
+import {buildFeastaPrintLogoSvg} from "@/lib/print/feasta-print-logo";
+
 export type PrintableKeyValue = {
   label: string;
   value: string;
@@ -329,20 +331,23 @@ export function buildPrintableBookingSheetHtml(
     }
 
     .brand-bar {
-      width: 6px;
-      height: 36px;
+      width: 5px;
+      align-self: stretch;
+      min-height: 40px;
       background: #093b26;
       border-radius: 2px;
       flex-shrink: 0;
-      margin-top: 2px;
     }
 
-    .brand-name {
-      font-size: 13pt;
-      font-weight: 800;
-      letter-spacing: 0.14em;
-      color: #093b26;
-      line-height: 1.1;
+    .brand-logo {
+      line-height: 0;
+      margin-bottom: 3px;
+    }
+
+    .brand-logo-svg {
+      display: block;
+      height: 28px;
+      width: auto;
     }
 
     .doc-subtitle {
@@ -619,7 +624,7 @@ export function buildPrintableBookingSheetHtml(
       <div class="brand-block">
         <div class="brand-bar" aria-hidden="true"></div>
         <div>
-          <div class="brand-name">FEASTA</div>
+          <div class="brand-logo">${buildFeastaPrintLogoSvg({height: 28, className: "brand-logo-svg", idPrefix: "booking-sheet-logo"})}</div>
           <div class="doc-subtitle">${escapeHtml(sheet.documentTitle)}</div>
         </div>
       </div>

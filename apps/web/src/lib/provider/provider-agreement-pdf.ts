@@ -9,6 +9,7 @@ import {
 } from "pdf-lib";
 
 import {formatPhilippineDate} from "@/lib/dates/philippine-date";
+import {drawFeastaLogoOnPdfPage} from "@/lib/print/feasta-print-logo";
 import {
   normalizePdfPunctuation,
   type ProviderAgreementPdfModel,
@@ -30,6 +31,7 @@ export async function renderProviderAgreementPdf(
   const bold = await document.embedFont(StandardFonts.HelveticaBold);
   const cursor = new PdfCursor(document);
 
+  cursor.drawLogo(26);
   cursor.draw("FEASTA PROVIDER AGREEMENT", bold, 16, 22);
   cursor.gap(8);
   cursor.draw(model.name, bold, 13, 18);
@@ -122,6 +124,16 @@ class PdfCursor {
   gap(amount: number): void {
     this.y -= amount;
     if (this.y < BOTTOM_MARGIN) this.nextPage();
+  }
+
+  drawLogo(height = 24): void {
+    if (this.y - height < BOTTOM_MARGIN) this.nextPage();
+    drawFeastaLogoOnPdfPage(this.page, {
+      x: MARGIN,
+      y: this.y,
+      height,
+    });
+    this.y -= height + 10;
   }
 
   draw(text: string, font: PDFFont, size: number, lineHeight: number): void {

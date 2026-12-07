@@ -64,6 +64,8 @@ describe("ProviderSubscriptionSandboxCheckoutClient", () => {
 
     expect(screen.queryByText(/apple pay/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/google pay/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Unlimited published packages")).toBeVisible();
+    expect(screen.queryByText(/add-?on/i)).not.toBeInTheDocument();
 
     expect(screen.getByText("Sabuya Catering Services")).toBeVisible();
     expect(screen.getByText("Due today")).toBeVisible();

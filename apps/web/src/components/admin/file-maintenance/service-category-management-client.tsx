@@ -437,14 +437,14 @@ function ServiceCategoryManagementClient({
   };
 
   return (
-    <div className="grid min-w-0 gap-6">
+    <div className={embedded ? "grid min-w-0 gap-5" : "grid min-w-0 gap-6"}>
       {embedded ? (
         <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <h2 className="text-2xl font-black tracking-tight">
+            <h2 className="text-xl font-bold tracking-tight">
               Service categories
             </h2>
-            <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
+            <p className="mt-1.5 max-w-3xl text-sm text-muted-foreground">
               Manage the service categories providers can select across FEASTA. Inactive categories remain available for existing records but cannot be newly selected.
             </p>
           </div>
@@ -474,6 +474,11 @@ function ServiceCategoryManagementClient({
       )}
 
       <FilterToolbar
+        className={
+          embedded
+            ? "rounded-xl border-border/80 bg-secondary/35 shadow-none"
+            : undefined
+        }
         searchValue={searchValue}
         onSearchChange={setSearchValue}
         onSearchSubmit={setSearch}
@@ -487,7 +492,7 @@ function ServiceCategoryManagementClient({
           setStatus("all");
         }}
         searchLabel="Search service categories"
-        searchPlaceholder="Search name or code"
+        searchPlaceholder="Search Category"
         searchHint={`${filtered.length} of ${categories.length} categories shown`}
         activeFilters={activeFilters}
         filterControls={

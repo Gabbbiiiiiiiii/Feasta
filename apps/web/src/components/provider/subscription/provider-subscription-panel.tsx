@@ -11,7 +11,6 @@ import {
   Crown,
   Image as ImageIcon,
   Infinity as InfinityIcon,
-  Layers,
   RefreshCw,
   ShieldCheck,
   TrendingUp,
@@ -109,7 +108,6 @@ export function ProviderSubscriptionPanel({
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   const basicLimit = workspace.catalog.basic.maxPublishedPackages ?? 5;
-  const basicAddons = workspace.catalog.basic.maxPublishedAddonServices ?? 5;
   const basicGallery = workspace.catalog.basic.maxPackageGalleryImages;
   const premiumGallery = workspace.catalog.premium.maxPackageGalleryImages;
   const billingDays = workspace.catalog.billingPeriodDays;
@@ -376,9 +374,6 @@ export function ProviderSubscriptionPanel({
             <FeatureRow icon={Box}>
               Up to {basicLimit} published packages
             </FeatureRow>
-            <FeatureRow icon={Layers}>
-              Up to {basicAddons} addon services
-            </FeatureRow>
             <FeatureRow icon={ImageIcon}>
               {basicGallery} gallery photos per package
             </FeatureRow>
@@ -504,7 +499,7 @@ export function ProviderSubscriptionPanel({
 
           <ul className="mt-6 grid flex-1 content-start gap-3.5">
             <FeatureRow icon={InfinityIcon} accent>
-              Unlimited published packages &amp; addons
+              Unlimited published packages
             </FeatureRow>
             <FeatureRow icon={ImageIcon} accent>
               Up to {premiumGallery} gallery images per package
@@ -576,9 +571,9 @@ export function ProviderSubscriptionPanel({
                 Cancel FEASTA Premium?
               </DialogTitle>
               <DialogDescription className="text-sm leading-relaxed text-muted-foreground">
-                Your existing published packages, addon services, and gallery
-                photos are never auto-unpublished. Basic limits will apply to
-                new publishes once Premium ends.
+                Your existing published packages and gallery photos are never
+                auto-unpublished. Basic limits will apply to new publishes once
+                Premium ends.
               </DialogDescription>
             </DialogHeader>
 

@@ -140,7 +140,7 @@ export function ProviderPremiumPromoDialog({
           <ul className="mt-5 grid gap-2.5 text-sm text-foreground/90">
             <li className="flex items-start gap-2.5">
               <InfinityIcon className="mt-0.5 size-4 shrink-0 text-link" strokeWidth={1.75} aria-hidden />
-              <span>Unlimited published packages and addon services</span>
+              <span>Unlimited published packages</span>
             </li>
             <li className="flex items-start gap-2.5">
               <ImageIcon className="mt-0.5 size-4 shrink-0 text-link" strokeWidth={1.75} aria-hidden />

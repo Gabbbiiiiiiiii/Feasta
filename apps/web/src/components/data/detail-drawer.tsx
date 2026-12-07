@@ -3,6 +3,7 @@
 import {ArrowLeft, Maximize2, Minimize2, Printer} from "lucide-react";
 import {useCallback, useEffect, useRef, useState, type ReactNode} from "react";
 
+import {FeastaPrintLogo} from "@/components/shared/feasta-print-logo";
 import {Button} from "@/components/ui/button";
 import {
   Dialog,
@@ -151,9 +152,12 @@ function DetailDrawer({
           >
             <div className={isFullView ? "flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5" : "grid min-w-0 gap-1.5"}>
               {printable ? (
-                <p className="hidden w-full text-[10px] font-bold uppercase tracking-widest text-primary print:block">
-                  {printEyebrow}
-                </p>
+                <div className="hidden w-full items-center gap-3 pb-1 print:flex">
+                  <FeastaPrintLogo className="h-6 w-auto shrink-0" />
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-primary">
+                    {printEyebrow}
+                  </p>
+                </div>
               ) : null}
               <DialogTitle className={isFullView ? "text-lg font-bold tracking-tight sm:text-xl" : undefined}>
                 {title}

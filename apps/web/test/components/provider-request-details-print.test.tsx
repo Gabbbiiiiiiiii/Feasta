@@ -167,6 +167,7 @@ describe("full-screen printable request and booking details", () => {
 
     expect(html).toContain("@page");
     expect(html).toContain("margin: 0;");
+    expect(html).toContain('data-feasta-logo="true"');
     expect(html).toContain("Booking Request Sheet");
     expect(html).toContain("BK-123");
     expect(html).toContain("Chicken Adobo, Pork Menudo");
@@ -198,6 +199,7 @@ describe("full-screen printable request and booking details", () => {
     const dialog = screen.getByRole("dialog", {name: "Printable Review"});
     expect(dialog).toHaveClass("inset-0", "w-screen", "max-w-none");
     expect(dialog).toHaveAttribute("data-printable-detail-drawer", "true");
+    expect(dialog.querySelector('svg[data-feasta-logo="true"]')).not.toBeNull();
 
     const details = dialog.querySelector("details")!;
     expect(details.open).toBe(false);

@@ -6,6 +6,7 @@ import {
   type PDFPage,
 } from "pdf-lib";
 
+import {drawFeastaLogoOnPdfPage} from "@/lib/print/feasta-print-logo";
 import type {
   StructuredReportColumn,
   StructuredReportSpec,
@@ -70,24 +71,22 @@ export async function createSubModuleReportPdf(
     height: 4,
     color: EMERALD,
   });
-  cursorY -= 20;
+  cursorY -= 12;
 
-  page.drawText("FEASTA", {
+  const logoMetrics = drawFeastaLogoOnPdfPage(page, {
     x: MARGIN_X,
     y: cursorY,
-    size: 10,
-    font: bold,
-    color: EMERALD,
+    height: 24,
   });
   const metaRight = sanitizePdfText(`Generated: ${generatedLabel} (Asia/Manila)`);
   page.drawText(metaRight, {
     x: PAGE_WIDTH - MARGIN_X - regular.widthOfTextAtSize(metaRight, 8.5),
-    y: cursorY,
+    y: cursorY - 14,
     size: 8.5,
     font: regular,
     color: INK_MUTED,
   });
-  cursorY -= 20;
+  cursorY -= logoMetrics.height + 18;
 
   page.drawText(sanitizePdfText(spec.title), {
     x: MARGIN_X,

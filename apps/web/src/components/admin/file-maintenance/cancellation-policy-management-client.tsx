@@ -24,6 +24,7 @@ import {
   updateAdminDefaultCancellationPolicy,
   type AdminDefaultCancellationPolicyPayload,
 } from "@/lib/admin/file-maintenance/admin-cancellation-policy-client";
+import {cn} from "@/lib/utils";
 
 type DurationFields = {
   days: string;
@@ -85,8 +86,10 @@ function formatManilaDateTime(date: Date): string {
 
 export function CancellationPolicyManagementClient({
   initialPolicy,
+  embedded = false,
 }: {
   initialPolicy: AdminDefaultCancellationPolicyDto;
+  embedded?: boolean;
 }) {
   const [policy, setPolicy] = useState(initialPolicy);
   const [defaultFields, setDefaultFields] = useState<DurationFields>(() =>
@@ -206,7 +209,12 @@ export function CancellationPolicyManagementClient({
   return (
     <section
       aria-labelledby="admin-cancellation-policy-heading"
-      className="grid gap-6 rounded-card border border-border bg-card p-5 shadow-card sm:p-6"
+      className={cn(
+        "min-w-0",
+        embedded
+          ? "grid gap-5"
+          : "grid gap-6 rounded-card border border-border bg-card p-5 shadow-card sm:p-6",
+      )}
     >
       <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>

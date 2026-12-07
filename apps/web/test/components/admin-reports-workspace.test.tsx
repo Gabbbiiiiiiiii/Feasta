@@ -816,6 +816,7 @@ describe("admin report PDF and clean print output", () => {
     const spec = buildPrintableReportSpec(xssPayload);
     const html = buildPrintableReportHtml(spec);
 
+    expect(html).toContain('data-feasta-logo="true"');
     expect(html).toContain("Users Directory Report");
     expect(html).toContain("<table>");
     expect(html).toContain("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; &amp; Co.");

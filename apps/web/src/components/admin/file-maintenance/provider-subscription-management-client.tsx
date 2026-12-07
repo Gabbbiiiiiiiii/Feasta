@@ -25,15 +25,14 @@ function centavosFromPesosInput(value: string): number | null {
 
 export function ProviderSubscriptionManagementClient({
   initialCatalog,
+  embedded = false,
 }: {
   initialCatalog: AdminProviderSubscriptionCatalog;
+  embedded?: boolean;
 }) {
   const [saved, setSaved] = useState(initialCatalog);
   const [basicPrice, setBasicPrice] = useState(pesosFromCentavos(initialCatalog.basic.priceInCentavos));
   const [basicLimit, setBasicLimit] = useState(String(initialCatalog.basic.maxPublishedPackages ?? 5));
-  const [basicAddonLimit, setBasicAddonLimit] = useState(
-    String(initialCatalog.basic.maxPublishedAddonServices ?? 5),
-  );
   const [basicGallery, setBasicGallery] = useState(
     String(initialCatalog.basic.maxPackageGalleryImages),
   );
@@ -65,7 +64,6 @@ export function ProviderSubscriptionManagementClient({
       premiumCentavos !== saved.premium.priceInCentavos ||
       introCentavos !== (saved.premium.introPriceInCentavos ?? 0) ||
       Number(basicLimit) !== saved.basic.maxPublishedPackages ||
-      Number(basicAddonLimit) !== saved.basic.maxPublishedAddonServices ||
       Number(basicGallery) !== saved.basic.maxPackageGalleryImages ||
       Number(premiumGallery) !== saved.premium.maxPackageGalleryImages ||
       Number(boostWeight) !== saved.premium.discoveryBoostWeight ||
@@ -73,7 +71,6 @@ export function ProviderSubscriptionManagementClient({
       Number(graceDays) !== saved.gracePeriodDays
     );
   }, [
-    basicAddonLimit,
     basicGallery,
     basicLimit,
     basicPrice,
@@ -90,7 +87,6 @@ export function ProviderSubscriptionManagementClient({
     setSaved(catalog);
     setBasicPrice(pesosFromCentavos(catalog.basic.priceInCentavos));
     setBasicLimit(String(catalog.basic.maxPublishedPackages ?? 5));
-    setBasicAddonLimit(String(catalog.basic.maxPublishedAddonServices ?? 5));
     setBasicGallery(String(catalog.basic.maxPackageGalleryImages));
     setPremiumPrice(pesosFromCentavos(catalog.premium.priceInCentavos));
     setIntroPrice(pesosFromCentavos(catalog.premium.introPriceInCentavos ?? 0));
@@ -109,7 +105,7 @@ export function ProviderSubscriptionManagementClient({
     const premiumPriceInCentavos = centavosFromPesosInput(premiumPrice);
     const premiumIntroPriceInCentavos = centavosFromPesosInput(introPrice);
     const basicMaxPublishedPackages = Number(basicLimit);
-    const basicMaxPublishedAddonServices = Number(basicAddonLimit);
+    const basicMaxPublishedAddonServices = saved.basic.maxPublishedAddonServices ?? 5;
     const basicMaxPackageGalleryImages = Number(basicGallery);
     const premiumMaxPackageGalleryImages = Number(premiumGallery);
     const premiumDiscoveryBoostWeight = Number(boostWeight);
@@ -161,14 +157,14 @@ export function ProviderSubscriptionManagementClient({
   }
 
   return (
-    <section className="grid gap-4" aria-labelledby="provider-subscription-title">
+    <section className={embedded ? "grid min-w-0 gap-5" : "grid gap-4"} aria-labelledby="provider-subscription-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary-strong">
             <Crown aria-hidden="true" className="size-5" />
           </span>
           <div>
-            <h2 id="provider-subscription-title" className="text-lg font-extrabold text-foreground">
+            <h2 id="provider-subscription-title" className="text-xl font-bold tracking-tight text-foreground">
               Provider subscriptions
             </h2>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
@@ -189,7 +185,14 @@ export function ProviderSubscriptionManagementClient({
         </Button>
       </div>
 
-      <form className="grid gap-4 rounded-card border border-border bg-card p-5" onSubmit={onSubmit}>
+      <form
+        className={
+          embedded
+            ? "grid gap-4 rounded-xl border border-border/80 bg-secondary/25 p-4 sm:p-5"
+            : "grid gap-4 rounded-card border border-border bg-card p-5"
+        }
+        onSubmit={onSubmit}
+      >
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="grid gap-1.5 text-sm font-semibold">
             Basic monthly price (₱)
@@ -198,10 +201,6 @@ export function ProviderSubscriptionManagementClient({
           <label className="grid gap-1.5 text-sm font-semibold">
             Basic published package limit
             <Input inputMode="numeric" value={basicLimit} onChange={(e) => setBasicLimit(e.target.value)} disabled={isPending} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold">
-            Basic published addon service limit
-            <Input inputMode="numeric" value={basicAddonLimit} onChange={(e) => setBasicAddonLimit(e.target.value)} disabled={isPending} />
           </label>
           <label className="grid gap-1.5 text-sm font-semibold">
             Basic package gallery images

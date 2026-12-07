@@ -1,3 +1,5 @@
+import {buildFeastaPrintLogoSvg} from "@/lib/print/feasta-print-logo";
+
 export type PrintableAdminKeyValue = {
   label: string;
   value: string;
@@ -371,20 +373,23 @@ export function buildPrintableAdminSheetHtml(
     }
 
     .brand-bar {
-      width: 6px;
-      height: 40px;
+      width: 5px;
+      align-self: stretch;
+      min-height: 44px;
       background: #093b26;
       border-radius: 2px;
       flex-shrink: 0;
-      margin-top: 2px;
     }
 
-    .brand-name {
-      font-size: 12.5pt;
-      font-weight: 800;
-      letter-spacing: 0.14em;
-      color: #093b26;
-      line-height: 1.1;
+    .brand-logo {
+      line-height: 0;
+      margin-bottom: 3px;
+    }
+
+    .brand-logo-svg {
+      display: block;
+      height: 28px;
+      width: auto;
     }
 
     .doc-subtitle {
@@ -768,7 +773,7 @@ export function buildPrintableAdminSheetHtml(
       <div class="brand-block">
         <div class="brand-bar" aria-hidden="true"></div>
         <div>
-          <div class="brand-name">FEASTA</div>
+          <div class="brand-logo">${buildFeastaPrintLogoSvg({height: 28, className: "brand-logo-svg", idPrefix: "admin-sheet-logo"})}</div>
           <div class="doc-subtitle">${escapeAdminPrintHtml(sheet.documentTitle)}</div>
           ${sheet.recordTitle ? `<div class="record-title">${escapeAdminPrintHtml(sheet.recordTitle)}</div>` : ""}
         </div>

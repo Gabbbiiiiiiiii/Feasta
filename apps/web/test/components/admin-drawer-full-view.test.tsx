@@ -218,6 +218,7 @@ describe("DetailDrawer allowFullView and Admin drawer consistency", () => {
     expect(escapedHtml).toContain("@page");
     expect(escapedHtml).toContain("size: A4 portrait;");
     expect(escapedHtml).toContain("margin: 0;");
+    expect(escapedHtml).toContain('data-feasta-logo="true"');
     expect(escapedHtml).toContain(
       "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;",
     );
@@ -309,6 +310,7 @@ describe("DetailDrawer allowFullView and Admin drawer consistency", () => {
       "iframe[data-feasta-print-frame='true']",
     )!;
     const bookingHtml = bookingFrame.contentDocument?.documentElement.outerHTML ?? "";
+    expect(bookingHtml).toContain('data-feasta-logo="true"');
     expect(bookingHtml).toContain("Admin Booking Record");
     expect(bookingHtml).toContain("BK-A17C5743C1");
     expect(bookingHtml).toContain("GABRIEL PLAYSYT");

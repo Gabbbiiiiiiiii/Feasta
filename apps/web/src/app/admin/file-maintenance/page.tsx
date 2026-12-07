@@ -1,4 +1,7 @@
-﻿import {FileMaintenanceClient} from "@/components/admin/file-maintenance/file-maintenance-client";
+﻿import {
+  FileMaintenanceClient,
+  type FileMaintenanceSectionId,
+} from "@/components/admin/file-maintenance/file-maintenance-client";
 import {
   ensureDocumentCatalog,
   getAdminAgreementTemplates,
@@ -10,9 +13,33 @@ import {getAdminProviderSubscriptionCatalog} from "@/lib/admin/file-maintenance/
 import {getAdminServiceCategories} from "@/lib/admin/file-maintenance/admin-service-category-service";
 import {requireAdmin} from "@/lib/auth/session";
 
-export default async function AdminFileMaintenancePage() {
+type AdminFileMaintenancePageProps = {
+  searchParams?: Promise<{tab?: string | string[]}>;
+};
+
+function parseFileMaintenanceTab(
+  raw: string | string[] | undefined,
+): FileMaintenanceSectionId {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  switch (value) {
+    case "agreements":
+    case "business-documents":
+    case "occasions":
+    case "cancellation-policy":
+    case "subscriptions":
+      return value;
+    default:
+      return "service-categories";
+  }
+}
+
+export default async function AdminFileMaintenancePage({
+  searchParams,
+}: AdminFileMaintenancePageProps = {}) {
   await requireAdmin();
   await ensureDocumentCatalog();
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  const initialTab = parseFileMaintenanceTab(resolvedParams?.tab);
   const [
     categories,
     agreements,
@@ -37,6 +64,7 @@ export default async function AdminFileMaintenancePage() {
       initialBusinessDocuments={businessDocuments}
       initialCancellationPolicy={cancellationPolicy}
       initialSubscriptionCatalog={subscriptionCatalog}
+      initialTab={initialTab}
     />
   );
 }

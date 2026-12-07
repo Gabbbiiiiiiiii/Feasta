@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import {CustomerDirectoryPrintButton} from "@/components/admin/reports/customer-directory-print-button";
 import {PageHeading} from "@/components/layout/page-heading";
+import {FeastaPrintLogo} from "@/components/shared/feasta-print-logo";
 import {Button, buttonVariants} from "@/components/ui/button";
 import {Select} from "@/components/ui/select";
 import {customerDirectoryStatuses, getCustomerDirectoryReport} from "@/lib/admin/reports/customer-directory-report";
@@ -18,6 +19,12 @@ export default async function CustomerDirectoryPage({searchParams}: {
 
   return (
     <div className="grid min-w-0 gap-6" data-admin-report>
+      <div className="hidden items-center justify-between border-b-2 border-primary pb-3 print:flex">
+        <FeastaPrintLogo className="h-7 w-auto" />
+        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Administration · Customer Directory
+        </span>
+      </div>
       <PageHeading title="Customer Directory" eyebrow="Administration"
         description="Booking totals include submitted events and later cancellations. Drafts are excluded."
         actions={

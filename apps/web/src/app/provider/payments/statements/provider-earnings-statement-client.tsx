@@ -4,13 +4,13 @@ import {
   ArrowLeft,
   CalendarDays,
   FileDown,
-  FileText,
   Printer,
 } from "lucide-react";
 import Link from "next/link";
 import {useMemo, useState} from "react";
 
 import {CursorPagination} from "@/components/data";
+import {FeastaPrintLogo} from "@/components/shared/feasta-print-logo";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {InfoTooltip} from "@/components/ui/info-tooltip";
@@ -143,14 +143,11 @@ export function ProviderEarningsStatementClient({
         <header className="border-b border-border px-5 py-6 sm:px-8">
           <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-primary-strong">
-                <FileText aria-hidden="true" className="size-4" />
-                <p className="text-xs font-black uppercase tracking-[0.16em]">
-                  FEASTA
-                </p>
+              <div className="flex items-center">
+                <FeastaPrintLogo className="h-7 w-auto" />
               </div>
 
-              <h1 className="mt-2 text-2xl font-black tracking-tight text-foreground sm:text-3xl">
+              <h1 className="mt-2.5 text-2xl font-black tracking-tight text-foreground sm:text-3xl">
                 Provider Earnings Statement
               </h1>
 
