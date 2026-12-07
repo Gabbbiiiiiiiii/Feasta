@@ -467,6 +467,90 @@ export async function requestMockCompanyCommissionWithdrawal(input: {
   }
 }
 
+export async function requestCompanySubscriptionWithdrawal(input: {
+  clientRequestId: string;
+  amountInCentavos: number;
+  destinationType: "gcash" | "bank";
+  accountName: string;
+  mobileNumber?: string;
+  bankName?: string;
+  accountNumber?: string;
+  password: string;
+}): Promise<{
+  withdrawalId: string;
+  amountInCentavos: number;
+  currency: "PHP";
+  status: "succeeded";
+  mode: "mock";
+  destination: {
+    type: "gcash" | "bank";
+    accountName: string;
+    mobileMasked: string | null;
+    bankName: string | null;
+    accountNumberMasked: string | null;
+  };
+  availableSubscriptionBalanceInCentavos: number;
+  completedAt: string | null;
+}> {
+  await reauthenticateAdminPassword(input.password);
+
+  if (
+    !Number.isSafeInteger(input.amountInCentavos) ||
+    input.amountInCentavos <= 0
+  ) {
+    throw new Error("Subscription withdrawal amount is invalid.");
+  }
+
+  initializeBrowserAppCheck();
+  const callable = httpsCallable<
+    {
+      clientRequestId: string;
+      amountInCentavos: number;
+      destinationType: "gcash" | "bank";
+      accountName: string;
+      mobileNumber?: string;
+      bankName?: string;
+      accountNumber?: string;
+    },
+    {
+      withdrawalId: string;
+      amountInCentavos: number;
+      currency: "PHP";
+      status: "succeeded";
+      mode: "mock";
+      destination: {
+        type: "gcash" | "bank";
+        accountName: string;
+        mobileMasked: string | null;
+        bankName: string | null;
+        accountNumberMasked: string | null;
+      };
+      availableSubscriptionBalanceInCentavos: number;
+      completedAt: string | null;
+    }
+  >(functions, "requestCompanySubscriptionWithdrawal", {timeout: 30_000});
+
+  try {
+    return (await callable({
+      clientRequestId: input.clientRequestId,
+      amountInCentavos: input.amountInCentavos,
+      destinationType: input.destinationType,
+      accountName: input.accountName,
+      ...(input.destinationType === "gcash"
+        ? {mobileNumber: input.mobileNumber}
+        : {
+            bankName: input.bankName,
+            accountNumber: input.accountNumber,
+          }),
+    })).data;
+  } catch (error: unknown) {
+    throw mapCallableError(
+      error,
+      "The subscription withdrawal could not be completed.",
+    );
+  }
+}
+
 export async function approveCompanyAdvanceRequest(input: {
   advanceRequestId: string;
   password: string;

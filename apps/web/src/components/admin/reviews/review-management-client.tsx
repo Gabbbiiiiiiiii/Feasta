@@ -38,6 +38,10 @@ import {PageHeading} from "@/components/layout/page-heading";
 import {Button} from "@/components/ui/button";
 import {Select} from "@/components/ui/select";
 import {
+  printAdminSheet,
+  type PrintableAdminSection,
+} from "@/lib/admin/print-admin-sheet";
+import {
   createReviewModerationIdempotencyKey,
   moderateAdminReview,
 } from "@/lib/admin/reviews/admin-review-client";
@@ -521,15 +525,114 @@ function ReviewDetailsDrawer({
 }) {
   const current = details?.review ?? review;
   const busy = moderationAction !== null;
+
+  const handlePrintReview = () => {
+    if (!current) return;
+
+    const statusLabel =
+      current.moderationStatus === "published" ? "Published" : "Hidden";
+    const sections: PrintableAdminSection[] = [
+      {
+        type: "two-col",
+        left: {
+          title: "Review Parties",
+          rows: [
+            {label: "Customer", value: current.customerName},
+            {
+              label: "Customer email",
+              value: current.customerEmail ?? "Not provided",
+            },
+            {label: "Provider", value: current.providerName},
+            {label: "Package", value: current.packageName ?? "Not specified"},
+          ],
+        },
+        right: {
+          title: "Booking & Submission",
+          rows: [
+            {
+              label: "Booking",
+              value: current.bookingCode ?? "Not recorded",
+              code: Boolean(current.bookingCode),
+            },
+            {
+              label: "Event type",
+              value: details?.booking.eventType
+                ? humanize(details.booking.eventType)
+                : "Not recorded",
+            },
+            {
+              label: "Booking status",
+              value: details?.booking.status
+                ? humanize(details.booking.status)
+                : "Not recorded",
+            },
+            {
+              label: "Submitted",
+              value: formatReviewDate(current.createdAt),
+              numeric: true,
+            },
+          ],
+        },
+      },
+      {
+        type: "note",
+        title: `Customer Comment (${current.rating} / 5 Stars)`,
+        body: current.comment || "No comment text submitted.",
+      },
+    ];
+
+    if (current.providerReply) {
+      sections.push({
+        type: "note",
+        title: "Provider Reply",
+        body: current.providerReply,
+      });
+    }
+
+    if (current.moderationReason) {
+      sections.push({
+        type: "note",
+        title: "Moderation Reason",
+        body: current.moderationReason,
+      });
+    }
+
+    printAdminSheet({
+      documentTitle: "Customer Review Record",
+      recordTitle: `${current.customerName}'s review for ${current.providerName}`,
+      fileTitle: `FEASTA - Review - ${current.bookingCode ?? current.id}`,
+      reference: current.bookingCode ?? current.id,
+      statuses: [
+        {label: `${current.rating} / 5 Stars`, tone: "default"},
+        {
+          label: statusLabel,
+          tone:
+            current.moderationStatus === "published" ? "success" : "warning",
+        },
+        ...(current.isReported
+          ? [{label: "Reported", tone: "danger" as const}]
+          : []),
+      ],
+      sections,
+      footerText: `FEASTA Administration Copy · Customer Review (${current.id})`,
+    });
+  };
+
   return (
     <DetailDrawer
       title={current ? `${current.customerName}'s review` : "Review details"}
       description="Review customer feedback and manage public visibility."
       open={open}
       onOpenChange={onOpenChange}
+      allowFullView
+      fullViewMaxWidth="narrow"
+      printable={Boolean(current)}
+      printEyebrow="FEASTA · Admin Review Record"
+      onPrint={current ? handlePrintReview : undefined}
+      backLabel="Back to Reviews"
       footer={
         current?.bookingCode ? (
-          <Button asChild variant="secondary" className="w-full">
+          <Button asChild variant="secondary" className="w-full sm:w-auto">
             <Link
               href={`/admin/bookings?search=${encodeURIComponent(current.bookingCode)}`}
             >
@@ -591,14 +694,14 @@ function ReviewDetailsDrawer({
           ) : null}
 
           <section className="grid gap-4 rounded-card border border-border p-4">
-            <div>
+            <div data-print-hidden="" className="print:hidden">
               <h3 className="font-bold">Administrative moderation</h3>
               <p className="mt-1 text-sm text-muted-foreground">
                 Hiding a review requires a reason and adjusts the provider rating aggregate.
               </p>
             </div>
             {current.moderationStatus === "published" ? (
-              <label className="grid gap-2">
+              <label data-print-hidden="" className="grid gap-2 print:hidden">
                 <span className="text-sm font-bold">Reason for hiding</span>
                 <textarea
                   className="min-h-28 w-full resize-y rounded-lg border border-input bg-card px-4 py-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -627,7 +730,7 @@ function ReviewDetailsDrawer({
                 {moderationError}
               </p>
             ) : null}
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div data-print-hidden="" className="grid gap-2 sm:grid-cols-2 print:hidden">
               {current.moderationStatus === "published" ? (
                 <Button
                   type="button"

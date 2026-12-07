@@ -13,7 +13,6 @@ import 'package:feasta/features/presentation/screens/customer_register_screen.da
 import 'package:feasta/features/presentation/screens/forgot_password_screen.dart';
 import 'package:feasta/features/presentation/screens/login_screen.dart';
 import 'package:feasta/features/presentation/screens/legal_document_screen.dart';
-import 'package:feasta/features/presentation/screens/role_selection_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -166,21 +165,19 @@ class NavigationHarness {
           managedByAuthenticationGate: true,
           loginGateway: gateway,
           passwordResetGateway: gateway,
-          roleSelectionBuilder: (_) => RoleSelectionScreen(
-            customerRegistrationBuilder: (_) => CustomerRegisterScreen(
-              legalDocumentLoader: (_) async => {
-                'name': 'Published policy',
-                'version': '1.1',
-                'sections': [
-                  {
-                    'title': 'Agreement',
-                    'paragraphs': ['Published content'],
-                  },
-                ],
-              },
-              registrationGateway: gateway,
-              googleLoginGateway: gateway,
-            ),
+          customerRegistrationBuilder: (_) => CustomerRegisterScreen(
+            legalDocumentLoader: (_) async => {
+              'name': 'Published policy',
+              'version': '1.1',
+              'sections': [
+                {
+                  'title': 'Agreement',
+                  'paragraphs': ['Published content'],
+                },
+              ],
+            },
+            registrationGateway: gateway,
+            googleLoginGateway: gateway,
           ),
         ),
       ),
@@ -327,17 +324,16 @@ void main() {
   }
 
   testWidgets(
-    'role selection -> registration -> Google exposes consent at the root',
+    'create account opens registration directly and Google exposes consent at the root',
     (tester) async {
       final harness = NavigationHarness()..repository.needsConsent = true;
       await harness.mount(tester);
       await tapVisible(tester, find.text('Create account'));
-      expect(find.byType(RoleSelectionScreen), findsOneWidget);
-      await tapVisible(tester, find.text('Customer'));
       expect(find.byType(CustomerRegisterScreen), findsOneWidget);
+      expect(find.text('Choose account type'), findsNothing);
+      expect(find.text('Provider'), findsNothing);
       await tapVisible(tester, find.byKey(const Key('google-register-button')));
       expect(harness.navigatorKey.currentState!.canPop(), false);
-      expect(find.byType(RoleSelectionScreen), findsNothing);
       expect(find.byType(CustomerRegisterScreen), findsNothing);
       expect(find.byType(CustomerConsentScreen), findsOneWidget);
       expect(find.text('Validated customer account'), findsNothing);

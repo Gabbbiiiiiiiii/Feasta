@@ -39,6 +39,10 @@ import type {
   AdminPayment,
   AdminPaymentDetails,
 } from "@/lib/admin/payments/admin-payment-types";
+import {
+  printAdminSheet,
+  type PrintableAdminSection,
+} from "@/lib/admin/print-admin-sheet";
 
 type PaymentDetailsDrawerProps = {
   payment: AdminPayment | null;
@@ -50,6 +54,7 @@ type PaymentDetailsDrawerProps = {
 
   onOpenChange: (open: boolean) => void;
   onRetry: () => void;
+  backLabel?: string;
 };
 
 function PaymentDetailsDrawer({
@@ -60,13 +65,293 @@ function PaymentDetailsDrawer({
   error,
   onOpenChange,
   onRetry,
+  backLabel = "Back to Payments",
 }: PaymentDetailsDrawerProps) {
   const visiblePayment = details?.payment ?? payment;
+
+  const handlePrintPayment = () => {
+    if (!visiblePayment) return;
+
+    const paymentMethodLabel = formatPaymentMethod(
+      visiblePayment.paymentMethodType,
+    );
+    const statusLabel = adminBookingPaymentLabel(visiblePayment.status);
+
+    const timelineRows = [
+      {label: "Created", value: visiblePayment.createdAt},
+      {label: "Paid", value: visiblePayment.paidAt},
+      {label: "Failed", value: visiblePayment.failedAt},
+      {label: "Expired", value: visiblePayment.expiredAt},
+      {label: "Refunded", value: visiblePayment.refundedAt},
+    ]
+      .filter((entry): entry is {label: string; value: string} =>
+        Boolean(entry.value),
+      )
+      .map((entry) => ({
+        milestone: entry.label,
+        timestamp: formatPaymentDate(entry.value),
+      }));
+
+    const sections: PrintableAdminSection[] = [
+      {
+        type: "two-col",
+        left: {
+          title: "Booking & Transaction",
+          rows: [
+            {label: "Booking", value: paymentBookingLabel(visiblePayment)},
+            {
+              label: "Purpose",
+              value: formatAdminPaymentPurpose(visiblePayment),
+            },
+            {
+              label: "Payment method",
+              value: paymentMethodLabel ?? "Not recorded",
+            },
+            {
+              label: "Booking status",
+              value: details?.booking.status
+                ? adminBookingStatusLabel(details.booking.status)
+                : "Not available",
+            },
+            {
+              label: "Event type",
+              value: details
+                ? formatEventTypeLabel(details.booking.eventType)
+                : "Not available",
+            },
+            {
+              label: "Event date",
+              value: details
+                ? formatPaymentDate(details.booking.eventDate)
+                : "Not available",
+              numeric: true,
+            },
+          ],
+        },
+        right: {
+          title: "Customer & Provider",
+          rows: [
+            {label: "Customer", value: visiblePayment.customerName},
+            {
+              label: "Customer email",
+              value: visiblePayment.customerEmail ?? "Not available",
+            },
+            {label: "Provider", value: visiblePayment.providerName},
+            {
+              label: "Refund status",
+              value: refundMonitoringLabel(visiblePayment),
+            },
+            {
+              label: "Last updated",
+              value: formatPaymentDate(visiblePayment.updatedAt),
+              numeric: true,
+            },
+          ],
+        },
+      },
+      {
+        type: "summary-lines",
+        title: "Amount & Settlement Summary",
+        lines: [
+          {
+            label: "Customer payment amount",
+            amount: visiblePayment.formattedAmount,
+            highlight: true,
+          },
+          ...(visiblePayment.formattedCommissionAmount
+            ? [
+                {
+                  label: "FEASTA service fee",
+                  amount: visiblePayment.formattedCommissionAmount,
+                },
+              ]
+            : []),
+          ...(details
+            ? [
+                {
+                  label: "Provider share",
+                  amount:
+                    details.providerFinance.earning.formattedEarningAmount ??
+                    "Not recorded",
+                },
+                {
+                  label: "Settled to provider",
+                  amount:
+                    details.providerFinance.settlement.formattedPaidOutAmount ??
+                    "Not recorded",
+                  dividerAbove: true,
+                },
+              ]
+            : []),
+        ],
+      },
+      {
+        type: "table",
+        title: "Payment Timeline",
+        columns: [
+          {key: "milestone", header: "Milestone"},
+          {key: "timestamp", header: "Timestamp", align: "right", nowrap: true},
+        ],
+        rows: timelineRows,
+        emptyMessage: "No transaction timestamps are available.",
+      },
+    ];
+
+    if (details?.financialSummary.recordState === "valid") {
+      const summary = details.financialSummary;
+      sections.push({
+        type: "key-value",
+        title: "Booking Financial Summary & Tax",
+        columns: 2,
+        rows: [
+          {
+            label: "Booking value",
+            value: summary.formattedBookingValue ?? "Not recorded",
+            numeric: true,
+          },
+          {
+            label: "Total customer payments",
+            value: summary.formattedCollectedAmount ?? "Not recorded",
+            numeric: true,
+          },
+          {
+            label: "Remaining customer balance",
+            value: summary.formattedRemainingCustomerBalance ?? "Not recorded",
+            numeric: true,
+          },
+          {
+            label: "Recorded FEASTA fees",
+            value: summary.formattedCommissionEarned ?? "Not recorded",
+            numeric: true,
+          },
+          {
+            label: "Provider tax classification",
+            value: financeStatusLabel(summary.providerTaxType),
+          },
+          {
+            label: "Provider VAT net",
+            value: summary.formattedProviderVatNet ?? "Not recorded",
+            numeric: true,
+          },
+        ],
+      });
+    }
+
+    sections.push({
+      type: "key-value",
+      title: "Support References",
+      columns: 2,
+      rows: [
+        {
+          label: "Payment reference",
+          value: visiblePayment.paymentId,
+          code: true,
+        },
+        {
+          label: "Gateway reference",
+          value: visiblePayment.gatewayResourceId ?? "Not available",
+          code: true,
+        },
+        {
+          label: "Checkout reference",
+          value: visiblePayment.gatewayCheckoutId ?? "Not available",
+          code: true,
+        },
+        {
+          label: "Event reference",
+          value: visiblePayment.mainEventId,
+          code: true,
+        },
+        {
+          label: "Provider request reference",
+          value: visiblePayment.providerRequestId ?? "Not available",
+          code: true,
+        },
+        {
+          label: "Last webhook event",
+          value: visiblePayment.lastWebhookEventId ?? "Not available",
+          code: true,
+        },
+      ],
+    });
+
+    if (details && details.auditHistory.length > 0) {
+      sections.push({
+        type: "table",
+        title: "Activity History",
+        columns: [
+          {key: "action", header: "Action"},
+          {key: "actor", header: "Actor"},
+          {key: "transition", header: "Status Change"},
+          {key: "timestamp", header: "Date", align: "right", nowrap: true},
+        ],
+        rows: details.auditHistory.map((entry) => ({
+          action: entry.action,
+          actor: `${entry.actorRole} - ${entry.actorId}`,
+          transition:
+            entry.beforeStatus || entry.afterStatus
+              ? `${entry.beforeStatus ?? "Unknown"} → ${entry.afterStatus ?? "Unknown"}`
+              : entry.reason || "—",
+          timestamp: formatPaymentDate(entry.createdAt),
+        })),
+      });
+    }
+
+    printAdminSheet({
+      documentTitle: "Admin Payment Record",
+      recordTitle: paymentBookingLabel(visiblePayment),
+      fileTitle: `FEASTA - Payment - ${visiblePayment.bookingCode ?? visiblePayment.paymentId}`,
+      reference: visiblePayment.paymentId,
+      statuses: [
+        {
+          label: statusLabel,
+          tone:
+            visiblePayment.status === "paid"
+              ? "success"
+              : visiblePayment.status === "failed"
+                ? "danger"
+                : visiblePayment.status === "partially_refunded" ||
+                    visiblePayment.status === "processing"
+                  ? "warning"
+                  : "neutral",
+        },
+      ],
+      metrics: [
+        {
+          label: "Amount",
+          value: visiblePayment.formattedAmount,
+          tone: "primary",
+        },
+        {
+          label: "FEASTA Fee",
+          value: visiblePayment.formattedCommissionAmount ?? "—",
+        },
+        {
+          label: "Provider Share",
+          value:
+            details?.providerFinance.earning.formattedEarningAmount ?? "—",
+        },
+        {
+          label: "Settled to Provider",
+          value:
+            details?.providerFinance.settlement.formattedPaidOutAmount ?? "—",
+          tone: "success",
+        },
+      ],
+      sections,
+      footerText: `FEASTA Administration Copy · Payment (${visiblePayment.paymentId})`,
+    });
+  };
 
   return (
     <DetailDrawer
       open={open}
       onOpenChange={onOpenChange}
+      allowFullView
+      printable={Boolean(visiblePayment)}
+      printEyebrow="FEASTA · Admin Payment Record"
+      onPrint={visiblePayment ? handlePrintPayment : undefined}
+      backLabel={backLabel}
       title="Payment details"
       description={
         visiblePayment?.bookingCode
@@ -153,20 +438,21 @@ function PaymentDetailsContent({
   return (
     <div className="grid min-w-0 gap-5">
       <section
-        className="overflow-hidden rounded-xl border border-border bg-card shadow-xs"
+        data-print-card=""
+        className="overflow-hidden rounded-2xl border border-border bg-card shadow-card"
         aria-labelledby="payment-summary-heading"
       >
-        <div className="border-b border-border/70 bg-primary-tint/35 px-4 py-3.5">
+        <div className="border-b border-border/70 bg-primary-tint/35 px-5 py-5 sm:px-6">
           <div className="flex min-w-0 items-start justify-between gap-3">
             <div className="min-w-0">
               <h2
                 id="payment-summary-heading"
-                className="break-words text-base font-black text-primary-strong"
+                className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
               >
                 Payment overview
               </h2>
 
-              <p className="mt-0.5 break-words text-xs font-semibold text-muted-foreground">
+              <p className="mt-1 break-words text-sm font-bold text-foreground">
                 {paymentBookingLabel(payment)}
               </p>
             </div>
@@ -174,7 +460,7 @@ function PaymentDetailsContent({
             <PaymentStatusBadge status={payment.status} />
           </div>
 
-          <p className="mt-3 break-words text-3xl font-black tracking-tight tabular-nums text-primary">
+          <p className="mt-3 break-words text-3xl font-black tracking-tight tabular-nums text-primary-strong">
             {payment.formattedAmount}
           </p>
 
@@ -184,7 +470,7 @@ function PaymentDetailsContent({
             </p>
           ) : null}
 
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
             <span className="rounded-md bg-card px-2 py-0.5 font-semibold text-foreground ring-1 ring-border">
               {formatAdminPaymentPurpose(payment)}
             </span>
@@ -200,104 +486,110 @@ function PaymentDetailsContent({
         </div>
 
         {payment.issues.length > 0 ? (
-          <div className="px-4 py-3">
+          <div className="px-5 py-3.5 sm:px-6">
             <PaymentIssueBadges issues={payment.issues} showDescriptions />
           </div>
         ) : null}
       </section>
 
-      <DetailsSection title="Booking">
-        <DetailsGrid>
-          <DetailField
-            label="Booking status"
-            value={
-              details.booking.status
-                ? adminBookingStatusLabel(details.booking.status)
-                : "Not available"
-            }
-          />
+      <div className="grid min-w-0 gap-5 @4xl:grid-cols-2 @4xl:items-start print:grid-cols-2 print:items-start">
+        <div className="grid min-w-0 gap-5">
+          <DetailsSection title="Booking">
+            <DetailsGrid>
+              <DetailField
+                label="Booking status"
+                value={
+                  details.booking.status
+                    ? adminBookingStatusLabel(details.booking.status)
+                    : "Not available"
+                }
+              />
 
-          <DetailField
-            label="Event type"
-            value={formatEventTypeLabel(details.booking.eventType)}
-          />
+              <DetailField
+                label="Event type"
+                value={formatEventTypeLabel(details.booking.eventType)}
+              />
 
-          <DetailField
-            label="Event date"
-            value={formatPaymentDate(details.booking.eventDate)}
-            wide
-          />
-        </DetailsGrid>
-      </DetailsSection>
+              <DetailField
+                label="Event date"
+                value={formatPaymentDate(details.booking.eventDate)}
+                wide
+              />
+            </DetailsGrid>
+          </DetailsSection>
 
-      <DetailsSection title="Customer and provider">
-        <DetailsGrid>
-          <DetailField label="Customer" value={payment.customerName} />
+          <DetailsSection title="Customer and provider">
+            <DetailsGrid>
+              <DetailField label="Customer" value={payment.customerName} />
 
-          <DetailField
-            label="Customer email"
-            value={payment.customerEmail ?? "Not available"}
-          />
+              <DetailField
+                label="Customer email"
+                value={payment.customerEmail ?? "Not available"}
+              />
 
-          <DetailField label="Provider" value={payment.providerName} wide />
-        </DetailsGrid>
-      </DetailsSection>
+              <DetailField label="Provider" value={payment.providerName} wide />
+            </DetailsGrid>
+          </DetailsSection>
 
-      <DetailsSection title="Payment timeline">
-        {timeline.length > 0 ? (
-          <ol className="divide-y divide-border/70 px-4">
-            {timeline.map((entry) => (
-              <li
-                key={entry.label}
-                className="flex items-baseline justify-between gap-3 py-2.5 text-sm"
-              >
-                <span className="flex items-center gap-2 font-semibold text-foreground">
-                  <span
-                    aria-hidden="true"
-                    className="size-2 shrink-0 rounded-full bg-primary"
-                  />
-                  {entry.label}
-                </span>
+          <DetailsSection title="Provider share">
+            <DetailsGrid>
+              <DetailField
+                label="Provider share"
+                value={
+                  details.providerFinance.earning.formattedEarningAmount ??
+                  "Not recorded"
+                }
+                numeric
+              />
+              <DetailField
+                label="Settled to provider"
+                value={
+                  details.providerFinance.settlement.formattedPaidOutAmount ??
+                  "Not recorded"
+                }
+                numeric
+              />
+            </DetailsGrid>
+          </DetailsSection>
+        </div>
 
-                <span className="text-right text-xs font-medium tabular-nums text-muted-foreground">
-                  {formatPaymentDate(entry.value)}
-                </span>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <EmptyDetailMessage>
-            No transaction timestamps are available.
-          </EmptyDetailMessage>
-        )}
-      </DetailsSection>
+        <div className="grid min-w-0 gap-5">
+          <DetailsSection title="Payment timeline">
+            {timeline.length > 0 ? (
+              <ol className="divide-y divide-border/70 px-4">
+                {timeline.map((entry) => (
+                  <li
+                    key={entry.label}
+                    className="flex items-baseline justify-between gap-3 py-2.5 text-sm"
+                  >
+                    <span className="flex items-center gap-2 font-semibold text-foreground">
+                      <span
+                        aria-hidden="true"
+                        className="size-2 shrink-0 rounded-full bg-primary"
+                      />
+                      {entry.label}
+                    </span>
 
-      <DetailsSection title="Refund information">
-        <p className="px-4 py-3 text-sm font-bold text-foreground">
-          {refundMonitoringLabel(payment)}
-        </p>
-      </DetailsSection>
+                    <span className="text-right text-xs font-medium tabular-nums text-muted-foreground">
+                      {formatPaymentDate(entry.value)}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <EmptyDetailMessage>
+                No transaction timestamps are available.
+              </EmptyDetailMessage>
+            )}
+          </DetailsSection>
 
-      <DetailsSection title="Provider share">
-        <DetailsGrid>
-          <DetailField
-            label="Provider share"
-            value={
-              details.providerFinance.earning.formattedEarningAmount ??
-              "Not recorded"
-            }
-            numeric
-          />
-          <DetailField
-            label="Settled to provider"
-            value={
-              details.providerFinance.settlement.formattedPaidOutAmount ??
-              "Not recorded"
-            }
-            numeric
-          />
-        </DetailsGrid>
-      </DetailsSection>
+          <DetailsSection title="Refund information">
+            <p className="px-4 py-3 text-sm font-bold text-foreground">
+              {refundMonitoringLabel(payment)}
+            </p>
+          </DetailsSection>
+        </div>
+      </div>
 
       <details className="group rounded-xl border border-border/80 bg-secondary/50 transition-colors duration-fast open:bg-secondary/35">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-3 text-sm font-bold text-foreground [&::-webkit-details-marker]:hidden">
@@ -1158,12 +1450,12 @@ function DetailsSection({
   children: ReactNode;
 }) {
   return (
-    <section className="min-w-0">
-      <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+    <section data-print-card="" className="min-w-0">
+      <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
         {title}
       </h2>
 
-      <div className="mt-2 overflow-hidden rounded-xl border border-border bg-card">
+      <div className="mt-2 overflow-hidden rounded-2xl border border-border bg-card shadow-card">
         {children}
       </div>
     </section>
@@ -1176,7 +1468,7 @@ function DetailsGrid({
   children: ReactNode;
 }) {
   return (
-    <DetailFieldList className="p-3.5">
+    <DetailFieldList layout="rows" className="px-4 py-1.5">
       {children}
     </DetailFieldList>
   );
@@ -1197,6 +1489,7 @@ function DetailField({
 }) {
   return (
     <DetailFieldItem
+      variant="row"
       label={label}
       value={value}
       code={code}

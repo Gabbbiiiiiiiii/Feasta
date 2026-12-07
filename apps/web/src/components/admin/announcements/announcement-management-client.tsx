@@ -42,6 +42,10 @@ import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {Badge, type BadgeProps} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {
+  printAdminSheet,
+  type PrintableAdminSection,
+} from "@/lib/admin/print-admin-sheet";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -379,10 +383,105 @@ function AnnouncementManagementClient({
       <DetailDrawer
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
+        allowFullView
+        fullViewMaxWidth="narrow"
+        printable={Boolean(selected)}
+        printEyebrow="FEASTA · Admin Announcement Record"
+        onPrint={
+          selected
+            ? () => {
+                const sections: PrintableAdminSection[] = [
+                  {
+                    type: "note",
+                    title: "Recipient-Facing Content",
+                    body: selected.content,
+                  },
+                  {
+                    type: "key-value",
+                    title: "Publication Details",
+                    columns: 2,
+                    rows: [
+                      {label: "Audience", value: audienceLabel(selected.audience)},
+                      {label: "Status", value: capitalize(selected.status)},
+                      {
+                        label: "Created",
+                        value: formatDate(selected.createdAt),
+                        numeric: true,
+                      },
+                      {
+                        label: "Created by",
+                        value: selected.createdBy ?? "Unavailable",
+                      },
+                      {
+                        label: "Last updated",
+                        value: formatDate(selected.updatedAt),
+                        numeric: true,
+                      },
+                      ...(selected.publishedAt
+                        ? [
+                            {
+                              label: "Published",
+                              value: `${formatDate(selected.publishedAt)} by ${selected.publishedBy ?? "Unavailable"}`,
+                            },
+                          ]
+                        : []),
+                      ...(selected.archivedAt
+                        ? [
+                            {
+                              label: "Archived",
+                              value: `${formatDate(selected.archivedAt)} by ${selected.archivedBy ?? "Unavailable"}`,
+                            },
+                          ]
+                        : []),
+                      ...(selected.archiveReason
+                        ? [
+                            {
+                              label: "Archive reason",
+                              value: selected.archiveReason,
+                            },
+                          ]
+                        : []),
+                    ],
+                  },
+                ];
+
+                if (selected.adminNotes) {
+                  sections.push({
+                    type: "note",
+                    title: "Private Administrative Notes",
+                    body: selected.adminNotes,
+                  });
+                }
+
+                printAdminSheet({
+                  documentTitle: "Platform Announcement Record",
+                  recordTitle: selected.title,
+                  fileTitle: `FEASTA - Announcement - ${selected.title}`,
+                  reference: selected.id,
+                  statuses: [
+                    {
+                      label: capitalize(selected.status),
+                      tone:
+                        selected.status === "published"
+                          ? "success"
+                          : selected.status === "archived" ||
+                              selected.status === "expired"
+                            ? "warning"
+                            : "neutral",
+                    },
+                    {label: audienceLabel(selected.audience), tone: "default"},
+                  ],
+                  sections,
+                  footerText: `FEASTA Administration Copy · Announcement (${selected.id})`,
+                });
+              }
+            : undefined
+        }
+        backLabel="Back to Announcements"
         title={selected?.title ?? "Announcement details"}
         description="Review the announcement, audience, status, and publication details."
         footer={selected ? (
-          <div className="grid w-full gap-2 sm:grid-cols-2">
+          <div className="flex w-full flex-wrap justify-end gap-2">
             {selected.status === "draft" ? (
               <Button variant="secondary" onClick={openEdit}>
                 <FilePenLine aria-hidden="true" />
@@ -399,7 +498,6 @@ function AnnouncementManagementClient({
               <Button
                 variant="destructive"
                 onClick={() => setArchiveOpen(true)}
-                className="sm:col-span-2"
               >
                 <Archive aria-hidden="true" />
                 Archive

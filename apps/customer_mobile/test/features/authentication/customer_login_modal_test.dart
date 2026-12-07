@@ -7,6 +7,7 @@ import 'package:feasta/app/router/customer_route_guard.dart';
 import 'package:feasta/features/authentication/application/customer_auth_controller.dart';
 import 'package:feasta/features/authentication/application/customer_auth_scope.dart';
 import 'package:feasta/features/authentication/data/repositories/customer_auth_state_repository.dart';
+import 'package:feasta/features/presentation/screens/customer_register_screen.dart';
 import 'package:feasta/features/presentation/widgets/customer_login_modal.dart';
 import 'package:feasta/features/authentication/presentation/authentication_gate.dart';
 import 'package:flutter/material.dart';
@@ -72,6 +73,68 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'tapping Create account in login modal opens customer registration directly',
+    (tester) async {
+      final repository = NavigationRepository();
+      final gateway = NavigationGateway(repository);
+      bool? modalResult;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  modalResult = await showCustomerLoginModal(
+                    context,
+                    loginGateway: gateway,
+                    customerRegistrationBuilder: (_) => CustomerRegisterScreen(
+                      legalDocumentLoader: (_) async => {
+                        'name': 'Published policy',
+                        'version': '1.1',
+                        'sections': [
+                          {
+                            'title': 'Agreement',
+                            'paragraphs': ['Published content'],
+                          },
+                        ],
+                      },
+                      registrationGateway: gateway,
+                      googleLoginGateway: gateway,
+                    ),
+                  );
+                },
+                child: const Text('Open login'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open login'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Create account'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create account'));
+      await tester.pumpAndSettle();
+
+      expect(modalResult, isFalse);
+      expect(find.byType(CustomerRegisterScreen), findsOneWidget);
+      expect(find.text('Choose account type'), findsNothing);
+      expect(find.text('Provider'), findsNothing);
+
+      await tester.tap(find.byTooltip('Close registration'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CustomerRegisterScreen), findsNothing);
+      expect(find.text('Open login'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await repository.close();
+    },
+  );
 
   for (final cancelled in [false, true]) {
     testWidgets(

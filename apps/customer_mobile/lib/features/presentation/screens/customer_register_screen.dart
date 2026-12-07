@@ -245,7 +245,7 @@ class _CustomerRegisterScreenState extends State<CustomerRegisterScreen> {
       if (!mounted) return;
 
       //
-      // Unwind registration and role selection to the gate-owning root.
+      // Unwind registration to the gate-owning root.
       //
       returnToCustomerAuthenticationGate(context);
       return;

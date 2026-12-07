@@ -4,6 +4,7 @@ import {HttpsError, onCall} from "firebase-functions/v2/https";
 
 import {
   PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS,
+  isPendingSubscriptionCheckoutExpired,
 } from "@feasta/shared-types/provider-subscription";
 
 import {requireAuth} from "../shared/auth.js";
@@ -12,17 +13,33 @@ import {USER_ROLES} from "../shared/constants.js";
 import {db} from "../shared/firestore.js";
 import {appCheckCallableOptions} from "../shared/function-options.js";
 import {enforceCallableRateLimit} from "../shared/rate-limit.js";
+import {requireRecentAuthentication} from "../shared/recent-auth.js";
+import {serverTimestamp} from "../shared/timestamps.js";
 import {requireObject, requireString} from "../shared/validation.js";
 import {
   isSandboxMockPaymentMode,
   SANDBOX_CHECKOUT_ID_PREFIX,
 } from "../payments/payment-gateway-mode.js";
 import {
-  activatePremiumEntitlementWrite,
+  maskMockWithdrawalDestination,
+  parseMockWithdrawalRequest,
+} from "../provider-finance/provider-mock-withdrawal-domain.js";
+import {
+  COMPANY_SUBSCRIPTION_LEDGER_COLLECTION,
+  COMPANY_SUBSCRIPTION_LEDGER_SCHEMA_VERSION,
+  COMPANY_SUBSCRIPTION_WITHDRAWALS_COLLECTION,
+  COMPANY_SUBSCRIPTIONS_DOC_PATH,
+  companySubscriptionWithdrawalId,
+  companySubscriptionWithdrawalLedgerId,
+  parseCompanySubscriptionWallet,
+  planCompanySubscriptionWithdrawal,
+} from "./company-subscription-finance-domain.js";
+import {
   mapCatalog,
   mapEntitlement,
   providerSubscriptionRef,
   resolveCheckoutQuote,
+  settleProviderSubscriptionPaymentInTransaction,
   subscriptionCatalogRef,
 } from "./provider-subscription-domain.js";
 
@@ -63,6 +80,52 @@ function buildProviderSandboxCheckoutUrl(paymentId: string): string {
   return url.toString();
 }
 
+function readTimestampDate(value: unknown): Date | string | null {
+  if (
+    value &&
+    typeof value === "object" &&
+    "toDate" in value &&
+    typeof (value as {toDate?: () => Date}).toDate === "function"
+  ) {
+    return (value as {toDate: () => Date}).toDate();
+  }
+  if (value instanceof Date) return value;
+  return typeof value === "string" ? value : null;
+}
+
+async function expireOtherPendingCheckouts(input: {
+  providerId: string;
+  excludePaymentId?: string;
+  reason: "superseded_by_new_checkout" | "superseded_by_paid_checkout";
+}): Promise<void> {
+  const existingSnap = await db
+    .collection("providerSubscriptionPayments")
+    .where("providerId", "==", input.providerId)
+    .limit(50)
+    .get();
+
+  const staleRefs = existingSnap.docs.filter((doc) => {
+    if (input.excludePaymentId && doc.id === input.excludePaymentId) {
+      return false;
+    }
+    return doc.data()?.status === "pending";
+  });
+
+  if (staleRefs.length === 0) return;
+
+  const batch = db.batch();
+  const timestamp = FieldValue.serverTimestamp();
+  for (const doc of staleRefs) {
+    batch.update(doc.ref, {
+      status: "expired",
+      expiredAt: timestamp,
+      expiredReason: input.reason,
+      updatedAt: timestamp,
+    });
+  }
+  await batch.commit();
+}
+
 export const createProviderSubscriptionCheckout = onCall(
   {
     ...appCheckCallableOptions,
@@ -89,13 +152,20 @@ export const createProviderSubscriptionCheckout = onCall(
     rejectUnknownFields(input, []);
 
     const {providerId} = await requireProviderContext(actor.uid);
-    const [catalogSnap, entitlementSnap] = await Promise.all([
+    const [catalogSnap, entitlementSnap, providerSnap] = await Promise.all([
       subscriptionCatalogRef(db).get(),
       providerSubscriptionRef(db, providerId).get(),
+      db.collection("providers").doc(providerId).get(),
     ]);
     const catalog = mapCatalog(catalogSnap.data());
     const entitlement = mapEntitlement(providerId, entitlementSnap.data());
     const quote = resolveCheckoutQuote({catalog, entitlement});
+    const providerData = providerSnap.data() ?? {};
+    const providerBusinessName =
+      typeof providerData.businessName === "string" &&
+      providerData.businessName.trim().length > 0
+        ? providerData.businessName.trim()
+        : null;
 
     if (quote.amountInCentavos <= 0) {
       throw new HttpsError(
@@ -111,12 +181,19 @@ export const createProviderSubscriptionCheckout = onCall(
     const checkoutId = `${SANDBOX_CHECKOUT_ID_PREFIX}${digest.slice(0, 24)}`;
     const checkoutUrl = buildProviderSandboxCheckoutUrl(paymentId);
 
+    await expireOtherPendingCheckouts({
+      providerId,
+      reason: "superseded_by_new_checkout",
+    });
+
     await db.collection("providerSubscriptionPayments").doc(paymentId).set({
       schemaVersion: 1,
       paymentId,
       providerId,
+      providerBusinessName,
       ownerUid: actor.uid,
       tier: "premium",
+      currency: "PHP",
       amountInCentavos: quote.amountInCentavos,
       usingIntro: quote.usingIntro,
       catalogVersion: catalog.catalogVersion,
@@ -162,7 +239,7 @@ export const completeProviderSubscriptionSandboxCheckout = onCall(
     });
 
     const input = requireObject(request.data);
-    rejectUnknownFields(input, ["paymentId", "outcome"]);
+    rejectUnknownFields(input, ["paymentId", "outcome", "paymentMethod"]);
     const paymentId = requireString(input.paymentId, "paymentId", {
       minLength: 8,
       maxLength: 160,
@@ -174,6 +251,12 @@ export const completeProviderSubscriptionSandboxCheckout = onCall(
     if (outcome !== "paid" && outcome !== "failed") {
       throw new HttpsError("invalid-argument", "outcome must be paid or failed.");
     }
+    const paymentMethod =
+      input.paymentMethod === "gcash" ||
+      input.paymentMethod === "card" ||
+      input.paymentMethod === "maya"
+        ? input.paymentMethod
+        : null;
 
     const {providerId} = await requireProviderContext(actor.uid);
     const paymentRef = db
@@ -205,9 +288,31 @@ export const completeProviderSubscriptionSandboxCheckout = onCall(
         );
       }
 
+      if (
+        outcome === "paid" &&
+        isPendingSubscriptionCheckoutExpired({
+          createdAt: readTimestampDate(payment.createdAt),
+        })
+      ) {
+        transaction.update(paymentRef, {
+          status: "expired",
+          expiredAt: FieldValue.serverTimestamp(),
+          expiredReason: "checkout_timeout",
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return {
+          paymentId,
+          outcome: "expired" as const,
+          applied: true,
+          duplicate: false,
+          tier: "basic" as const,
+        };
+      }
+
       if (outcome === "failed") {
         transaction.update(paymentRef, {
           status: "failed",
+          ...(paymentMethod ? {paymentMethod} : {}),
           updatedAt: FieldValue.serverTimestamp(),
           completedAt: FieldValue.serverTimestamp(),
         });
@@ -220,42 +325,267 @@ export const completeProviderSubscriptionSandboxCheckout = onCall(
         };
       }
 
-      const amountInCentavos = payment.amountInCentavos;
-      const catalogVersion = payment.catalogVersion;
-      if (
-        typeof amountInCentavos !== "number" ||
-        !Number.isSafeInteger(amountInCentavos) ||
-        amountInCentavos <= 0
-      ) {
-        throw new HttpsError("failed-precondition", "Subscription payment amount is invalid.");
-      }
-
-      const catalogSnap = await transaction.get(subscriptionCatalogRef(db));
-      const catalog = mapCatalog(catalogSnap.data());
-
-      activatePremiumEntitlementWrite({
+      const settled = await settleProviderSubscriptionPaymentInTransaction({
         transaction,
         db,
-        providerId,
-        priceInCentavos: amountInCentavos,
-        catalogVersion: typeof catalogVersion === "number" ? catalogVersion : 1,
-        introUsed: true,
-        discoveryBoostWeight: catalog.premium.discoveryBoostWeight,
-      });
-
-      transaction.update(paymentRef, {
-        status: "paid",
-        updatedAt: FieldValue.serverTimestamp(),
-        completedAt: FieldValue.serverTimestamp(),
+        paymentId,
+        paymentRef,
+        paymentData: payment,
+        paymentMethod,
       });
 
       return {
         paymentId,
         outcome: "paid" as const,
-        applied: true,
-        duplicate: false,
-        tier: "premium" as const,
+        applied: settled.applied,
+        duplicate: settled.duplicate,
+        tier: settled.tier,
+      };
+    }).then(async (result) => {
+      if (result.outcome === "expired") {
+        throw new HttpsError(
+          "failed-precondition",
+          "This subscription checkout has expired. Start a new upgrade checkout.",
+        );
+      }
+      if (result.outcome === "paid" && result.applied) {
+        await expireOtherPendingCheckouts({
+          providerId,
+          excludePaymentId: paymentId,
+          reason: "superseded_by_paid_checkout",
+        });
+      }
+      return result;
+    });
+  },
+);
+
+export type CompanySubscriptionWithdrawalResult = {
+  withdrawalId: string;
+  amountInCentavos: number;
+  currency: "PHP";
+  status: "succeeded";
+  mode: "mock";
+  destination: {
+    type: "gcash" | "bank";
+    accountName: string;
+    mobileMasked: string | null;
+    bankName: string | null;
+    accountNumberMasked: string | null;
+  };
+  availableSubscriptionBalanceInCentavos: number;
+  completedAt: string | null;
+};
+
+export const requestCompanySubscriptionWithdrawal = onCall(
+  appCheckCallableOptions,
+  async (request): Promise<CompanySubscriptionWithdrawalResult> => {
+    let parsed;
+    try {
+      parsed = parseMockWithdrawalRequest(request.data);
+    } catch (error) {
+      throw new HttpsError(
+        "invalid-argument",
+        error instanceof Error
+          ? error.message.replace(/^mock_withdrawal:\s*/u, "")
+          : "Subscription withdrawal request is invalid.",
+      );
+    }
+
+    const actor = requireAuth(request);
+    await requireRole(actor.uid, [USER_ROLES.admin]);
+    requireRecentAuthentication(request.auth?.token.auth_time);
+
+    await enforceCallableRateLimit(request, {
+      scope: "providerSubscription.requestCompanySubscriptionWithdrawal",
+      limit: 8,
+      windowSeconds: 10 * 60,
+    });
+
+    const withdrawalId = companySubscriptionWithdrawalId(parsed.clientRequestId);
+    const ledgerId = companySubscriptionWithdrawalLedgerId(withdrawalId);
+    const withdrawalRef = db
+      .collection(COMPANY_SUBSCRIPTION_WITHDRAWALS_COLLECTION)
+      .doc(withdrawalId);
+    const ledgerRef = db
+      .collection(COMPANY_SUBSCRIPTION_LEDGER_COLLECTION)
+      .doc(ledgerId);
+    const walletRef = db
+      .collection(COMPANY_SUBSCRIPTIONS_DOC_PATH.collection)
+      .doc(COMPANY_SUBSCRIPTIONS_DOC_PATH.document);
+
+    return db.runTransaction(async (transaction) => {
+      const [withdrawalSnap, walletSnap] = await Promise.all([
+        transaction.get(withdrawalRef),
+        transaction.get(walletRef),
+      ]);
+
+      const currentWallet = parseCompanySubscriptionWallet(
+        walletSnap.exists ? (walletSnap.data() ?? {}) : null,
+      );
+
+      if (withdrawalSnap.exists) {
+        return projectExistingSubscriptionWithdrawal(
+          withdrawalSnap.data() ?? {},
+          currentWallet.availableBalanceInCentavos,
+          parsed.amountInCentavos,
+        );
+      }
+
+      let planned;
+      try {
+        planned = planCompanySubscriptionWithdrawal({
+          wallet: currentWallet,
+          amountInCentavos: parsed.amountInCentavos,
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error &&
+          error.message.startsWith("company_subscription:")
+            ? error.message.replace(/^company_subscription:\s*/u, "")
+            : "Subscription withdrawal could not be completed.";
+        throw new HttpsError("failed-precondition", message);
+      }
+
+      const destination = maskMockWithdrawalDestination(parsed.destination);
+      const timestamp = serverTimestamp();
+
+      const walletPayload = {
+        ...planned.wallet,
+        updatedAt: timestamp,
+        lastWithdrawnAt: timestamp,
+        lastWithdrawnByAdminUid: actor.uid,
+        lastWithdrawnAmountInCentavos: planned.amountInCentavos,
+      };
+
+      if (walletSnap.exists) {
+        transaction.update(walletRef, walletPayload);
+      } else {
+        transaction.create(walletRef, {
+          ...walletPayload,
+          createdAt: timestamp,
+        });
+      }
+
+      transaction.create(withdrawalRef, {
+        schemaVersion: 1,
+        withdrawalId,
+        clientRequestId: parsed.clientRequestId,
+        mode: "mock",
+        currency: "PHP",
+        amountInCentavos: planned.amountInCentavos,
+        status: "succeeded",
+        destination,
+        withdrawnByAdminUid: actor.uid,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        completedAt: timestamp,
+      });
+
+      transaction.create(ledgerRef, {
+        schemaVersion: COMPANY_SUBSCRIPTION_LEDGER_SCHEMA_VERSION,
+        entryId: ledgerId,
+        entryType: "subscription_withdrawal_debited",
+        paymentId: null,
+        withdrawalId,
+        providerId: null,
+        amountInCentavos: planned.amountInCentavos,
+        currency: "PHP",
+        withdrawnByAdminUid: actor.uid,
+        createdAt: timestamp,
+      });
+
+      transaction.create(db.collection("adminLogs").doc(), {
+        actorId: actor.uid,
+        actorRole: "admin",
+        action: "company_subscription_withdrawn",
+        description: "Withdrew FEASTA provider subscription revenue.",
+        targetCollection: COMPANY_SUBSCRIPTION_WITHDRAWALS_COLLECTION,
+        targetId: withdrawalId,
+        source: "cloud_function",
+        amountInCentavos: planned.amountInCentavos,
+        destination,
+        createdAt: timestamp,
+      });
+
+      return {
+        withdrawalId,
+        amountInCentavos: planned.amountInCentavos,
+        currency: "PHP" as const,
+        status: "succeeded" as const,
+        mode: "mock" as const,
+        destination,
+        availableSubscriptionBalanceInCentavos:
+          planned.wallet.availableBalanceInCentavos,
+        completedAt: new Date().toISOString(),
       };
     });
   },
 );
+
+function projectExistingSubscriptionWithdrawal(
+  data: Record<string, unknown>,
+  availableSubscriptionBalanceInCentavos: number,
+  requestedAmountInCentavos: number,
+): CompanySubscriptionWithdrawalResult {
+  if (
+    data.schemaVersion !== 1 ||
+    data.mode !== "mock" ||
+    data.currency !== "PHP" ||
+    data.status !== "succeeded" ||
+    typeof data.withdrawalId !== "string" ||
+    !Number.isSafeInteger(data.amountInCentavos) ||
+    data.amountInCentavos !== requestedAmountInCentavos
+  ) {
+    throw new HttpsError(
+      "already-exists",
+      "A different subscription withdrawal already used this request identity.",
+    );
+  }
+
+  const destination =
+    data.destination &&
+    typeof data.destination === "object" &&
+    !Array.isArray(data.destination)
+      ? (data.destination as Record<string, unknown>)
+      : null;
+
+  if (
+    !destination ||
+    (destination.type !== "gcash" && destination.type !== "bank") ||
+    typeof destination.accountName !== "string"
+  ) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Existing subscription withdrawal record is invalid.",
+    );
+  }
+
+  return {
+    withdrawalId: data.withdrawalId,
+    amountInCentavos: data.amountInCentavos as number,
+    currency: "PHP",
+    status: "succeeded",
+    mode: "mock",
+    destination: {
+      type: destination.type,
+      accountName: destination.accountName,
+      mobileMasked:
+        typeof destination.mobileMasked === "string"
+          ? destination.mobileMasked
+          : null,
+      bankName:
+        typeof destination.bankName === "string" ? destination.bankName : null,
+      accountNumberMasked:
+        typeof destination.accountNumberMasked === "string"
+          ? destination.accountNumberMasked
+          : null,
+    },
+    availableSubscriptionBalanceInCentavos,
+    completedAt:
+      data.completedAt &&
+      typeof (data.completedAt as {toDate?: () => Date}).toDate === "function"
+        ? (data.completedAt as {toDate: () => Date}).toDate().toISOString()
+        : null,
+  };
+}

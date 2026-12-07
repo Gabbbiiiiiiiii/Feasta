@@ -10,7 +10,38 @@ export declare const PROVIDER_SUBSCRIPTION_STATUSES: readonly ["active", "grace"
 export type ProviderSubscriptionStatus = (typeof PROVIDER_SUBSCRIPTION_STATUSES)[number];
 export declare const PROVIDER_SUBSCRIPTION_ANALYTICS_LEVELS: readonly ["basic", "detailed"];
 export type ProviderSubscriptionAnalyticsLevel = (typeof PROVIDER_SUBSCRIPTION_ANALYTICS_LEVELS)[number];
+export declare const PROVIDER_SUBSCRIPTION_PAYMENT_STATUSES: readonly ["pending", "paid", "failed", "expired"];
+export type ProviderSubscriptionPaymentStatus = (typeof PROVIDER_SUBSCRIPTION_PAYMENT_STATUSES)[number];
+export declare const PROVIDER_SUBSCRIPTION_ADMIN_OVERRIDE_ACTIONS: readonly ["complimentary_grant", "admin_revoke"];
+export type ProviderSubscriptionAdminOverrideAction = (typeof PROVIDER_SUBSCRIPTION_ADMIN_OVERRIDE_ACTIONS)[number];
 export declare const PROVIDER_SUBSCRIPTION_CATALOG_DOC_ID: "providerSubscriptions";
+export declare const COMPANY_SUBSCRIPTIONS_DOC_ID: "subscriptions";
+export declare const COMPANY_SUBSCRIPTION_WALLET_SCHEMA_VERSION: 1;
+export declare const COMPANY_SUBSCRIPTION_LEDGER_SCHEMA_VERSION: 1;
+export declare const MIN_PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS = 1;
+export declare const MAX_PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS = 365;
+export declare const MIN_PROVIDER_SUBSCRIPTION_COMPLIMENTARY_DAYS = 1;
+export declare const MAX_PROVIDER_SUBSCRIPTION_COMPLIMENTARY_DAYS = 365;
+/** Abandoned pending subscription checkouts expire after 60 minutes. */
+export declare const PROVIDER_SUBSCRIPTION_PENDING_CHECKOUT_TTL_MS: number;
+export declare function isPendingSubscriptionCheckoutExpired(input: {
+    createdAt: Date | string | null | undefined;
+    nowMs?: number;
+    ttlMs?: number;
+}): boolean;
+export declare function resolveEffectiveSubscriptionPaymentStatus(input: {
+    status: ProviderSubscriptionPaymentStatus;
+    createdAt: Date | string | null | undefined;
+    nowMs?: number;
+    ttlMs?: number;
+}): ProviderSubscriptionPaymentStatus;
+export type CompanySubscriptionWalletSnapshot = {
+    schemaVersion: 1;
+    currency: "PHP";
+    availableBalanceInCentavos: number;
+    totalCollectedInCentavos: number;
+    withdrawnInCentavos: number;
+};
 export declare const DEFAULT_BASIC_MAX_PUBLISHED_PACKAGES = 5;
 export declare const DEFAULT_BASIC_MAX_PUBLISHED_ADDON_SERVICES = 5;
 export declare const DEFAULT_BASIC_MAX_PACKAGE_GALLERY_IMAGES = 8;
@@ -60,6 +91,13 @@ export type ProviderSubscriptionEntitlement = {
     cancelAtPeriodEnd?: boolean;
     canceledAt?: string | null;
     catalogVersionAtPurchase: number | null;
+    lastPaymentId?: string | null;
+    paymentCount?: number;
+    totalPaidInCentavos?: number;
+    lastAdminOverrideAction?: ProviderSubscriptionAdminOverrideAction | null;
+    lastAdminOverrideReason?: string | null;
+    lastAdminOverrideAt?: string | null;
+    lastAdminOverrideBy?: string | null;
     updatedAt: string | null;
 };
 export type ResolvedProviderSubscriptionFeatures = {
@@ -108,6 +146,17 @@ export declare function resolvePremiumCheckoutPriceInCentavos(input: {
     catalog: ProviderSubscriptionCatalog;
     introUsed: boolean;
 }): number;
+export declare function companySubscriptionCreditLedgerId(paymentId: string): string;
+export declare function companySubscriptionWithdrawalId(clientRequestId: string): string;
+export declare function companySubscriptionWithdrawalLedgerId(withdrawalId: string): string;
+export declare function computeNextSubscriptionPeriod(input: {
+    now: Date;
+    currentPeriodEndAt?: Date | string | null;
+    periodDays: number;
+}): {
+    periodStartAt: Date;
+    periodEndAt: Date;
+};
 export type ProviderSubscriptionCatalogUpdateInput = {
     basicPriceInCentavos: number;
     basicMaxPublishedPackages: number;
@@ -117,6 +166,7 @@ export type ProviderSubscriptionCatalogUpdateInput = {
     premiumIntroPriceInCentavos: number;
     premiumMaxPackageGalleryImages: number;
     premiumDiscoveryBoostWeight: number;
+    billingPeriodDays: number;
     gracePeriodDays: number;
 };
 export declare function validateProviderSubscriptionCatalogUpdate(input: ProviderSubscriptionCatalogUpdateInput): string | null;

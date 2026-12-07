@@ -10,8 +10,8 @@ import '../../authentication/data/repositories/auth_repository.dart';
 import '../../authentication/domain/customer_login.dart';
 import '../../authentication/domain/account_recovery.dart';
 import '../widgets/customer_login_panel.dart';
+import 'customer_register_screen.dart';
 import 'forgot_password_screen.dart';
-import 'role_selection_screen.dart';
 
 class LoginScreen extends StatelessWidget {
   const LoginScreen({
@@ -21,7 +21,7 @@ class LoginScreen extends StatelessWidget {
     this.loginGateway,
     this.onLoginComplete,
     this.passwordResetGateway,
-    this.roleSelectionBuilder,
+    this.customerRegistrationBuilder,
     super.key,
   });
 
@@ -30,7 +30,7 @@ class LoginScreen extends StatelessWidget {
   final bool managedByAuthenticationGate;
   final CustomerLoginGateway? loginGateway;
   final PasswordResetGateway? passwordResetGateway;
-  final WidgetBuilder? roleSelectionBuilder;
+  final WidgetBuilder? customerRegistrationBuilder;
 
   final FutureOr<void> Function(CustomerLoginResult result)? onLoginComplete;
 
@@ -96,8 +96,8 @@ class LoginScreen extends StatelessWidget {
                 context,
                 MaterialPageRoute(
                   builder:
-                      roleSelectionBuilder ??
-                      (_) => const RoleSelectionScreen(),
+                      customerRegistrationBuilder ??
+                      (_) => const CustomerRegisterScreen(),
                 ),
               );
             },

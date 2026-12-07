@@ -1,6 +1,7 @@
 "use client";
 
-import {CheckCircle2, Crown} from "lucide-react";
+import {ArrowUpRight, CheckCircle2, Crown} from "lucide-react";
+import Link from "next/link";
 import {type FormEvent, useMemo, useState, useTransition} from "react";
 
 import {updateAdminProviderSubscriptionCatalogAction} from "@/app/admin/file-maintenance/actions";
@@ -46,6 +47,9 @@ export function ProviderSubscriptionManagementClient({
   const [boostWeight, setBoostWeight] = useState(
     String(initialCatalog.premium.discoveryBoostWeight),
   );
+  const [billingDays, setBillingDays] = useState(
+    String(initialCatalog.billingPeriodDays),
+  );
   const [graceDays, setGraceDays] = useState(String(initialCatalog.gracePeriodDays));
   const [internalReason, setInternalReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +69,7 @@ export function ProviderSubscriptionManagementClient({
       Number(basicGallery) !== saved.basic.maxPackageGalleryImages ||
       Number(premiumGallery) !== saved.premium.maxPackageGalleryImages ||
       Number(boostWeight) !== saved.premium.discoveryBoostWeight ||
+      Number(billingDays) !== saved.billingPeriodDays ||
       Number(graceDays) !== saved.gracePeriodDays
     );
   }, [
@@ -72,6 +77,7 @@ export function ProviderSubscriptionManagementClient({
     basicGallery,
     basicLimit,
     basicPrice,
+    billingDays,
     boostWeight,
     graceDays,
     introPrice,
@@ -90,6 +96,7 @@ export function ProviderSubscriptionManagementClient({
     setIntroPrice(pesosFromCentavos(catalog.premium.introPriceInCentavos ?? 0));
     setPremiumGallery(String(catalog.premium.maxPackageGalleryImages));
     setBoostWeight(String(catalog.premium.discoveryBoostWeight));
+    setBillingDays(String(catalog.billingPeriodDays));
     setGraceDays(String(catalog.gracePeriodDays));
   }
 
@@ -106,6 +113,7 @@ export function ProviderSubscriptionManagementClient({
     const basicMaxPackageGalleryImages = Number(basicGallery);
     const premiumMaxPackageGalleryImages = Number(premiumGallery);
     const premiumDiscoveryBoostWeight = Number(boostWeight);
+    const billingPeriodDays = Number(billingDays);
     const gracePeriodDays = Number(graceDays);
 
     if (
@@ -117,6 +125,7 @@ export function ProviderSubscriptionManagementClient({
       !Number.isSafeInteger(basicMaxPackageGalleryImages) ||
       !Number.isSafeInteger(premiumMaxPackageGalleryImages) ||
       !Number.isSafeInteger(premiumDiscoveryBoostWeight) ||
+      !Number.isSafeInteger(billingPeriodDays) ||
       !Number.isSafeInteger(gracePeriodDays)
     ) {
       setError("Enter valid peso amounts and whole-number feature limits.");
@@ -134,6 +143,7 @@ export function ProviderSubscriptionManagementClient({
           premiumIntroPriceInCentavos,
           premiumMaxPackageGalleryImages,
           premiumDiscoveryBoostWeight,
+          billingPeriodDays,
           gracePeriodDays,
           internalReason,
         });
@@ -162,11 +172,21 @@ export function ProviderSubscriptionManagementClient({
               Provider subscriptions
             </h2>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              Maintain Basic and Premium plans, publish limits, gallery caps, discovery boost, and grace period.
-              Catalog version {saved.catalogVersion}.
+              Maintain Basic and Premium plans, billing period, publish limits, gallery caps, discovery boost, and grace period.
+              Catalog version {saved.catalogVersion}
+              {saved.updatedAt
+                ? ` · Last updated ${new Intl.DateTimeFormat("en-PH", {dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila"}).format(new Date(saved.updatedAt))}`
+                : " · Using initial defaults until saved by an admin"}
+              .
             </p>
           </div>
         </div>
+        <Button asChild variant="secondary" size="compact">
+          <Link href="/admin/payments?tab=subscriptions">
+            Subscription payments &amp; wallet
+            <ArrowUpRight aria-hidden="true" className="size-4" />
+          </Link>
+        </Button>
       </div>
 
       <form className="grid gap-4 rounded-card border border-border bg-card p-5" onSubmit={onSubmit}>
@@ -202,6 +222,10 @@ export function ProviderSubscriptionManagementClient({
           <label className="grid gap-1.5 text-sm font-semibold">
             Premium discovery boost weight
             <Input inputMode="numeric" value={boostWeight} onChange={(e) => setBoostWeight(e.target.value)} disabled={isPending} />
+          </label>
+          <label className="grid gap-1.5 text-sm font-semibold">
+            Billing period (days)
+            <Input inputMode="numeric" value={billingDays} onChange={(e) => setBillingDays(e.target.value)} disabled={isPending} />
           </label>
           <label className="grid gap-1.5 text-sm font-semibold">
             Grace period (days)

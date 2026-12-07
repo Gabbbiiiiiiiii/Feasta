@@ -28,6 +28,10 @@ import type {
   AdminCancellationQueue,
   AdminCancellationQueueItem,
 } from "@/lib/admin/cancellations/admin-cancellation-types";
+import {
+  printAdminSheet,
+  type PrintableAdminSection,
+} from "@/lib/admin/print-admin-sheet";
 
 type DecisionAction = "approve" | "reject" | "process" | "retry" | null;
 type CancellationQueueFilter = "pending" | "resolved" | "all";
@@ -477,10 +481,151 @@ function CancellationDrawer({
     </div>
   ) : undefined;
 
+  const handlePrintCancellation = () => {
+    if (!item) return;
+
+    const statusLabel = cancellationLabel(item.cancellationStatus);
+    const refundAmountLabel =
+      item.refundAmountInCentavos === null
+        ? "Available after approval"
+        : formatCentavos(item.refundAmountInCentavos);
+    const refundTitle = refundStatusTitle(item);
+    const paymentLabel = item.paymentStatus
+      ? adminBookingPaymentLabel(item.paymentStatus)
+      : "Payment status unavailable";
+
+    const sections: PrintableAdminSection[] = [
+      {
+        type: "two-col",
+        left: {
+          title: "Booking & Parties",
+          rows: [
+            {label: "Booking code", value: item.bookingCode, code: true},
+            {label: "Provider / service", value: item.providerName},
+            {label: "Customer", value: item.customerName},
+            ...(item.customerEmail
+              ? [{label: "Customer email", value: item.customerEmail}]
+              : []),
+            {
+              label: "Provider service status",
+              value: adminProviderRequestLabel(item.providerRequestStatus),
+            },
+          ],
+        },
+        right: {
+          title: "Cancellation Details",
+          rows: [
+            {label: "Cancellation status", value: statusLabel},
+            {
+              label: "Refund policy",
+              value:
+                item.policyEvidenceStatus === "legacy"
+                  ? "Manual review required"
+                  : "Policy recorded",
+            },
+            {
+              label: "Service status when cancelled",
+              value: serviceStageLabel(item.frozenStage),
+            },
+            {label: "Payment status", value: paymentLabel},
+          ],
+        },
+      },
+      {
+        type: "summary-lines",
+        title: "Refund Summary",
+        lines: [
+          {label: "Refund status", amount: refundTitle},
+          {
+            label: "Refund amount",
+            amount: refundAmountLabel,
+            highlight: true,
+            dividerAbove: true,
+          },
+        ],
+        notes: [
+          ...(refundStatusMessage(item, feedback)
+            ? [refundStatusMessage(item, feedback)!]
+            : []),
+          ...(item.policyEvidenceStatus === "legacy"
+            ? [
+                "Manual review required: refund policy is unavailable for this legacy request.",
+              ]
+            : []),
+        ],
+      },
+      {
+        type: "note",
+        title: "Customer Cancellation Reason",
+        body: item.customerReason,
+      },
+      ...(item.decisionReason
+        ? [
+            {
+              type: "note" as const,
+              title: "Admin Rejection Reason",
+              body: item.decisionReason,
+            },
+          ]
+        : []),
+      {
+        type: "key-value",
+        title: "Support References",
+        columns: 2,
+        rows: [
+          {
+            label: "Cancellation reference",
+            value: item.cancellationRequestId,
+            code: true,
+          },
+          {
+            label: "Provider service reference",
+            value: item.providerRequestId,
+            code: true,
+          },
+        ],
+      },
+    ];
+
+    printAdminSheet({
+      documentTitle: "Cancellation & Refund Record",
+      recordTitle: `${item.bookingCode} · ${item.providerName}`,
+      fileTitle: `FEASTA - Cancellation - ${item.bookingCode}`,
+      reference: item.cancellationRequestId,
+      statuses: [
+        {
+          label: statusLabel,
+          tone:
+            item.cancellationStatus === "refund_completed" ||
+            item.cancellationStatus === "approved"
+              ? "success"
+              : item.cancellationStatus === "rejected" ||
+                  item.cancellationStatus === "refund_failed"
+                ? "danger"
+                : "warning",
+        },
+      ],
+      metrics: [
+        {label: "Booking Code", value: item.bookingCode},
+        {label: "Refund Amount", value: refundAmountLabel, tone: "primary"},
+        {label: "Refund Status", value: refundTitle},
+        {label: "Payment Status", value: paymentLabel},
+      ],
+      sections,
+      footerText: `FEASTA Administration Copy · Cancellation (${item.bookingCode})`,
+    });
+  };
+
   return (
     <DetailDrawer
       open={open}
       onOpenChange={onOpenChange}
+      allowFullView
+      fullViewMaxWidth="narrow"
+      printable={Boolean(item)}
+      printEyebrow="FEASTA · Admin Cancellation Record"
+      onPrint={item ? handlePrintCancellation : undefined}
+      backLabel="Back to Cancellations"
       title="Cancellation details"
       description="View the cancellation details and recorded refund outcome."
       footer={footer}
@@ -517,9 +662,11 @@ function CancellationDrawer({
               <p className="text-sm text-muted-foreground" role="status">{refundStatusMessage(item, feedback)}</p>
             ) : null}
             {manualRefundStatusCheckAvailable(item) ? (
-              <Button variant="ghost" size="compact" disabled={busy} loading={checkingRefund} loadingLabel="Checking refund status" onClick={onCheckRefund}>
-                Try status check again
-              </Button>
+              <div data-print-hidden="" className="print:hidden">
+                <Button variant="ghost" size="compact" disabled={busy} loading={checkingRefund} loadingLabel="Checking refund status" onClick={onCheckRefund}>
+                  Try status check again
+                </Button>
+              </div>
             ) : null}
           </DrawerSection>
 

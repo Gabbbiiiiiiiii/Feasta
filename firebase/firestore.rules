@@ -1186,6 +1186,15 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Company provider-subscription revenue ledger and withdrawals are server-managed.
+    match /companySubscriptionLedgerEntries/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /companySubscriptionWithdrawals/{withdrawalId} {
+      allow read, write: if false;
+    }
+
     match /companyAdvanceRequests/{advanceRequestId} {
       allow read, write: if false;
     }

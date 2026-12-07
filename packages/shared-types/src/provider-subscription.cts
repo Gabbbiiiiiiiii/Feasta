@@ -30,8 +30,87 @@ export const PROVIDER_SUBSCRIPTION_ANALYTICS_LEVELS = [
 export type ProviderSubscriptionAnalyticsLevel =
   (typeof PROVIDER_SUBSCRIPTION_ANALYTICS_LEVELS)[number];
 
+export const PROVIDER_SUBSCRIPTION_PAYMENT_STATUSES = [
+  "pending",
+  "paid",
+  "failed",
+  "expired",
+] as const;
+
+export type ProviderSubscriptionPaymentStatus =
+  (typeof PROVIDER_SUBSCRIPTION_PAYMENT_STATUSES)[number];
+
+export const PROVIDER_SUBSCRIPTION_ADMIN_OVERRIDE_ACTIONS = [
+  "complimentary_grant",
+  "admin_revoke",
+] as const;
+
+export type ProviderSubscriptionAdminOverrideAction =
+  (typeof PROVIDER_SUBSCRIPTION_ADMIN_OVERRIDE_ACTIONS)[number];
+
 export const PROVIDER_SUBSCRIPTION_CATALOG_DOC_ID =
   "providerSubscriptions" as const;
+
+export const COMPANY_SUBSCRIPTIONS_DOC_ID = "subscriptions" as const;
+export const COMPANY_SUBSCRIPTION_WALLET_SCHEMA_VERSION = 1 as const;
+export const COMPANY_SUBSCRIPTION_LEDGER_SCHEMA_VERSION = 1 as const;
+
+export const MIN_PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS = 1;
+export const MAX_PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS = 365;
+export const MIN_PROVIDER_SUBSCRIPTION_COMPLIMENTARY_DAYS = 1;
+export const MAX_PROVIDER_SUBSCRIPTION_COMPLIMENTARY_DAYS = 365;
+
+/** Abandoned pending subscription checkouts expire after 60 minutes. */
+export const PROVIDER_SUBSCRIPTION_PENDING_CHECKOUT_TTL_MS = 60 * 60 * 1000;
+
+export function isPendingSubscriptionCheckoutExpired(input: {
+  createdAt: Date | string | null | undefined;
+  nowMs?: number;
+  ttlMs?: number;
+}): boolean {
+  const nowMs = input.nowMs ?? Date.now();
+  const ttlMs = input.ttlMs ?? PROVIDER_SUBSCRIPTION_PENDING_CHECKOUT_TTL_MS;
+  if (!Number.isFinite(nowMs) || !Number.isFinite(ttlMs) || ttlMs <= 0) {
+    return false;
+  }
+  let createdMs = Number.NaN;
+  if (input.createdAt instanceof Date) {
+    createdMs = input.createdAt.getTime();
+  } else if (typeof input.createdAt === "string") {
+    createdMs = Date.parse(input.createdAt);
+  }
+  if (!Number.isFinite(createdMs)) {
+    return false;
+  }
+  return nowMs - createdMs >= ttlMs;
+}
+
+export function resolveEffectiveSubscriptionPaymentStatus(input: {
+  status: ProviderSubscriptionPaymentStatus;
+  createdAt: Date | string | null | undefined;
+  nowMs?: number;
+  ttlMs?: number;
+}): ProviderSubscriptionPaymentStatus {
+  if (
+    input.status === "pending" &&
+    isPendingSubscriptionCheckoutExpired({
+      createdAt: input.createdAt,
+      nowMs: input.nowMs,
+      ttlMs: input.ttlMs,
+    })
+  ) {
+    return "expired";
+  }
+  return input.status;
+}
+
+export type CompanySubscriptionWalletSnapshot = {
+  schemaVersion: 1;
+  currency: "PHP";
+  availableBalanceInCentavos: number;
+  totalCollectedInCentavos: number;
+  withdrawnInCentavos: number;
+};
 
 export const DEFAULT_BASIC_MAX_PUBLISHED_PACKAGES = 5;
 export const DEFAULT_BASIC_MAX_PUBLISHED_ADDON_SERVICES = 5;
@@ -89,6 +168,13 @@ export type ProviderSubscriptionEntitlement = {
   cancelAtPeriodEnd?: boolean;
   canceledAt?: string | null;
   catalogVersionAtPurchase: number | null;
+  lastPaymentId?: string | null;
+  paymentCount?: number;
+  totalPaidInCentavos?: number;
+  lastAdminOverrideAction?: ProviderSubscriptionAdminOverrideAction | null;
+  lastAdminOverrideReason?: string | null;
+  lastAdminOverrideAt?: string | null;
+  lastAdminOverrideBy?: string | null;
   updatedAt: string | null;
 };
 
@@ -342,6 +428,70 @@ export function resolvePremiumCheckoutPriceInCentavos(input: {
   return input.catalog.premium.priceInCentavos;
 }
 
+export function companySubscriptionCreditLedgerId(paymentId: string): string {
+  const trimmed = paymentId.trim();
+  if (!/^[A-Za-z0-9_-]{1,180}$/u.test(trimmed)) {
+    throw new Error("Subscription payment identity is invalid.");
+  }
+  return `sub_credit_${trimmed}`;
+}
+
+export function companySubscriptionWithdrawalId(
+  clientRequestId: string,
+): string {
+  const trimmed = clientRequestId.trim();
+  if (!/^[A-Za-z0-9_-]{8,80}$/u.test(trimmed)) {
+    throw new Error("Subscription withdrawal request identity is invalid.");
+  }
+  return `sub_wd_${trimmed}`;
+}
+
+export function companySubscriptionWithdrawalLedgerId(
+  withdrawalId: string,
+): string {
+  const trimmed = withdrawalId.trim();
+  if (!/^[A-Za-z0-9_-]{1,180}$/u.test(trimmed)) {
+    throw new Error("Subscription withdrawal identity is invalid.");
+  }
+  return `sub_wd_ledger_${trimmed}`;
+}
+
+export function computeNextSubscriptionPeriod(input: {
+  now: Date;
+  currentPeriodEndAt?: Date | string | null;
+  periodDays: number;
+}): {
+  periodStartAt: Date;
+  periodEndAt: Date;
+} {
+  if (
+    !Number.isSafeInteger(input.periodDays) ||
+    input.periodDays < MIN_PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS ||
+    input.periodDays > MAX_PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS
+  ) {
+    throw new Error("Subscription period days must be between 1 and 365.");
+  }
+  const nowMs = input.now.getTime();
+  if (!Number.isFinite(nowMs)) {
+    throw new Error("Reference date is invalid.");
+  }
+  let existingEndMs = Number.NaN;
+  if (input.currentPeriodEndAt instanceof Date) {
+    existingEndMs = input.currentPeriodEndAt.getTime();
+  } else if (typeof input.currentPeriodEndAt === "string") {
+    existingEndMs = Date.parse(input.currentPeriodEndAt);
+  }
+  const baseMs =
+    Number.isFinite(existingEndMs) && existingEndMs > nowMs
+      ? existingEndMs
+      : nowMs;
+  const durationMs = input.periodDays * 24 * 60 * 60 * 1000;
+  return {
+    periodStartAt: new Date(baseMs),
+    periodEndAt: new Date(baseMs + durationMs),
+  };
+}
+
 export type ProviderSubscriptionCatalogUpdateInput = {
   basicPriceInCentavos: number;
   basicMaxPublishedPackages: number;
@@ -351,6 +501,7 @@ export type ProviderSubscriptionCatalogUpdateInput = {
   premiumIntroPriceInCentavos: number;
   premiumMaxPackageGalleryImages: number;
   premiumDiscoveryBoostWeight: number;
+  billingPeriodDays: number;
   gracePeriodDays: number;
 };
 
@@ -366,6 +517,7 @@ export function validateProviderSubscriptionCatalogUpdate(
     premiumIntroPriceInCentavos,
     premiumMaxPackageGalleryImages,
     premiumDiscoveryBoostWeight,
+    billingPeriodDays,
     gracePeriodDays,
   } = input;
 
@@ -427,6 +579,13 @@ export function validateProviderSubscriptionCatalogUpdate(
     premiumDiscoveryBoostWeight > 10_000
   ) {
     return "Premium discovery boost weight must be between 0 and 10,000.";
+  }
+  if (
+    !Number.isSafeInteger(billingPeriodDays) ||
+    billingPeriodDays < MIN_PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS ||
+    billingPeriodDays > MAX_PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS
+  ) {
+    return "Billing period must be between 1 and 365 days.";
   }
   if (
     !Number.isSafeInteger(gracePeriodDays) ||

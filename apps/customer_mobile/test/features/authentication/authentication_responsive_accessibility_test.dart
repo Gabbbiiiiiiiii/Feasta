@@ -1,4 +1,3 @@
-import 'package:feasta/core/domain/service_category.dart';
 import 'package:feasta/features/authentication/application/phone_verification_controller.dart';
 import 'package:feasta/features/authentication/domain/customer_login.dart';
 import 'package:feasta/features/authentication/domain/customer_registration.dart';
@@ -6,8 +5,6 @@ import 'package:feasta/features/authentication/domain/phone_verification.dart';
 import 'package:feasta/features/customer/phone_verification_screen.dart';
 import 'package:feasta/features/presentation/screens/customer_register_screen.dart';
 import 'package:feasta/features/presentation/screens/login_screen.dart';
-import 'package:feasta/features/presentation/screens/provider_register_screen.dart';
-import 'package:feasta/features/presentation/screens/role_selection_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -35,23 +32,6 @@ void main() {
 
       expect(find.byType(LoginScreen), findsOneWidget);
       expect(find.text('Log in or sign up'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      await tester.pumpWidget(_largeTextApp(const RoleSelectionScreen()));
-
-      expect(find.text('How would you like to use Feasta?'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      await tester.pumpWidget(
-        _largeTextApp(
-          ProviderRegisterScreen(
-            serviceCategoryLoader: _loadTestServiceCategories,
-          ),
-        ),
-      );
-
-      await tester.pump();
-      expect(find.text('Owner account'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(
@@ -116,34 +96,29 @@ void main() {
 
     expect(find.byTooltip('Show password'), findsOneWidget);
 
-    await tester.pumpWidget(_largeTextApp(const RoleSelectionScreen()));
-
-    expect(
-      find.bySemanticsLabel(
-        'Customer account. Browse, customize, and book catering services.',
-      ),
-      findsOneWidget,
-    );
-
     await tester.pumpWidget(
       _largeTextApp(
-        ProviderRegisterScreen(
-          serviceCategoryLoader: _loadTestServiceCategories,
+        CustomerRegisterScreen(
+          legalDocumentLoader: (_) async => {
+            'name': 'Published policy',
+            'version': '1.1',
+            'sections': [
+              {
+                'title': 'Agreement',
+                'paragraphs': ['Published content'],
+              },
+            ],
+          },
+          registrationGateway: _ResponsiveRegistrationGateway(),
+          googleLoginGateway: _ResponsiveLoginGateway(),
+          onRegistrationComplete: (_) {},
         ),
       ),
     );
 
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.byTooltip('Show password'), findsNWidgets(2));
-
-    await tester.ensureVisible(find.text('Create provider account'));
-
-    await tester.tap(find.text('Create provider account'));
-
-    await tester.pump();
-
-    expect(find.text('This field is required.'), findsWidgets);
-
+    expect(find.bySemanticsLabel('Continue with Google'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     final controller = PhoneVerificationController(
@@ -174,10 +149,6 @@ void main() {
     controller.dispose();
     semantics.dispose();
   });
-}
-
-Future<List<ServiceCategory>> _loadTestServiceCategories() async {
-  return const <ServiceCategory>[];
 }
 
 Widget _largeTextApp(Widget home) {

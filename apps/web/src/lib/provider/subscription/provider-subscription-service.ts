@@ -1,13 +1,20 @@
 import "server-only";
 
 import {
+  COMPANY_SUBSCRIPTION_LEDGER_SCHEMA_VERSION,
+  COMPANY_SUBSCRIPTION_WALLET_SCHEMA_VERSION,
+  COMPANY_SUBSCRIPTIONS_DOC_ID,
   FIRESTORE_COLLECTIONS,
   canPublishAnotherPackage,
+  companySubscriptionCreditLedgerId,
+  computeNextSubscriptionPeriod,
   defaultProviderSubscriptionCatalog,
   defaultProviderSubscriptionEntitlement,
+  isPendingSubscriptionCheckoutExpired,
   resolveEffectiveSubscriptionFeatures,
   resolvePremiumCheckoutPriceInCentavos,
   resolvePublishedPackageLimit,
+  type ProviderSubscriptionAdminOverrideAction,
   type ProviderSubscriptionCatalog,
   type ProviderSubscriptionEntitlement,
   type ResolvedProviderSubscriptionFeatures,
@@ -142,6 +149,34 @@ function mapEntitlement(
     catalogVersionAtPurchase:
       typeof data.catalogVersionAtPurchase === "number"
         ? data.catalogVersionAtPurchase
+        : null,
+    lastPaymentId:
+      typeof data.lastPaymentId === "string" ? data.lastPaymentId : null,
+    paymentCount:
+      typeof data.paymentCount === "number" &&
+      Number.isSafeInteger(data.paymentCount) &&
+      data.paymentCount >= 0
+        ? data.paymentCount
+        : 0,
+    totalPaidInCentavos:
+      typeof data.totalPaidInCentavos === "number" &&
+      Number.isSafeInteger(data.totalPaidInCentavos) &&
+      data.totalPaidInCentavos >= 0
+        ? data.totalPaidInCentavos
+        : 0,
+    lastAdminOverrideAction:
+      data.lastAdminOverrideAction === "complimentary_grant" ||
+      data.lastAdminOverrideAction === "admin_revoke"
+        ? (data.lastAdminOverrideAction as ProviderSubscriptionAdminOverrideAction)
+        : null,
+    lastAdminOverrideReason:
+      typeof data.lastAdminOverrideReason === "string"
+        ? data.lastAdminOverrideReason
+        : null,
+    lastAdminOverrideAt: toIso(data.lastAdminOverrideAt),
+    lastAdminOverrideBy:
+      typeof data.lastAdminOverrideBy === "string"
+        ? data.lastAdminOverrideBy
         : null,
     updatedAt: toIso(data.updatedAt),
   };
@@ -309,11 +344,27 @@ export async function completeProviderSubscriptionSandboxCheckoutServer(
   const providerRef = adminDb
     .collection(FIRESTORE_COLLECTIONS.providers)
     .doc(providerId);
+  const walletRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.companyFinance)
+    .doc(COMPANY_SUBSCRIPTIONS_DOC_ID);
+  const creditLedgerId = companySubscriptionCreditLedgerId(paymentId);
+  const creditLedgerRef = adminDb
+    .collection(FIRESTORE_COLLECTIONS.companySubscriptionLedgerEntries)
+    .doc(creditLedgerId);
 
-  return adminDb.runTransaction(async (transaction) => {
-    const [paymentSnap, catalogSnap] = await Promise.all([
+  const transactionResult = await adminDb.runTransaction(async (transaction) => {
+    const [
+      paymentSnap,
+      catalogSnap,
+      entitlementSnap,
+      walletSnap,
+      creditLedgerSnap,
+    ] = await Promise.all([
       transaction.get(paymentRef),
       transaction.get(catalogRef),
+      transaction.get(entitlementRef),
+      transaction.get(walletRef),
+      transaction.get(creditLedgerRef),
     ]);
 
     if (!paymentSnap.exists) {
@@ -331,13 +382,14 @@ export async function completeProviderSubscriptionSandboxCheckoutServer(
       throw new Error("This subscription checkout is not in sandbox mode.");
     }
 
-    if (payment.status === "paid") {
+    if (payment.status === "paid" || creditLedgerSnap.exists) {
       return {
         paymentId,
-        outcome: "paid",
+        outcome: "paid" as const,
         applied: false,
         duplicate: true,
-        tier: "premium",
+        tier: "premium" as const,
+        expired: false,
       };
     }
     if (payment.status !== "pending") {
@@ -345,6 +397,37 @@ export async function completeProviderSubscriptionSandboxCheckoutServer(
     }
 
     const timestamp = FieldValue.serverTimestamp();
+    const createdAtRaw = payment.createdAt;
+    const createdAtDate =
+      createdAtRaw &&
+      typeof createdAtRaw === "object" &&
+      "toDate" in createdAtRaw &&
+      typeof (createdAtRaw as {toDate?: () => Date}).toDate === "function"
+        ? (createdAtRaw as {toDate: () => Date}).toDate()
+        : createdAtRaw instanceof Date || typeof createdAtRaw === "string"
+          ? createdAtRaw
+          : null;
+
+    if (
+      input.outcome === "paid" &&
+      isPendingSubscriptionCheckoutExpired({createdAt: createdAtDate})
+    ) {
+      transaction.update(paymentRef, {
+        status: "expired",
+        expiredAt: timestamp,
+        expiredReason: "checkout_timeout",
+        updatedAt: timestamp,
+      });
+
+      return {
+        paymentId,
+        outcome: "failed" as const,
+        applied: true,
+        duplicate: false,
+        tier: "basic" as const,
+        expired: true,
+      };
+    }
 
     if (input.outcome === "failed") {
       transaction.update(paymentRef, {
@@ -356,10 +439,11 @@ export async function completeProviderSubscriptionSandboxCheckoutServer(
 
       return {
         paymentId,
-        outcome: "failed",
+        outcome: "failed" as const,
         applied: true,
         duplicate: false,
-        tier: "basic",
+        tier: "basic" as const,
+        expired: false,
       };
     }
 
@@ -375,6 +459,10 @@ export async function completeProviderSubscriptionSandboxCheckoutServer(
     const catalog = mapCatalog(
       catalogSnap.data() as Record<string, unknown> | undefined,
     );
+    const existingEntitlement = mapEntitlement(
+      providerId,
+      entitlementSnap.data() as Record<string, unknown> | undefined,
+    );
     const catalogVersion =
       typeof payment.catalogVersion === "number" &&
       Number.isSafeInteger(payment.catalogVersion) &&
@@ -383,10 +471,33 @@ export async function completeProviderSubscriptionSandboxCheckoutServer(
         : catalog.catalogVersion;
 
     const now = new Date();
-    const billingDays = catalog.billingPeriodDays || 30;
-    const periodEnd = new Date(
-      now.getTime() + billingDays * 24 * 60 * 60 * 1000,
-    );
+    const {periodStartAt, periodEndAt} = computeNextSubscriptionPeriod({
+      now,
+      currentPeriodEndAt: existingEntitlement.currentPeriodEndAt,
+      periodDays: catalog.billingPeriodDays,
+    });
+
+    const walletData = (walletSnap.exists ? walletSnap.data() : undefined) as
+      | Record<string, unknown>
+      | undefined;
+    const currentAvailable =
+      typeof walletData?.availableBalanceInCentavos === "number" &&
+      Number.isSafeInteger(walletData.availableBalanceInCentavos) &&
+      walletData.availableBalanceInCentavos >= 0
+        ? walletData.availableBalanceInCentavos
+        : 0;
+    const currentCollected =
+      typeof walletData?.totalCollectedInCentavos === "number" &&
+      Number.isSafeInteger(walletData.totalCollectedInCentavos) &&
+      walletData.totalCollectedInCentavos >= 0
+        ? walletData.totalCollectedInCentavos
+        : 0;
+    const currentWithdrawn =
+      typeof walletData?.withdrawnInCentavos === "number" &&
+      Number.isSafeInteger(walletData.withdrawnInCentavos) &&
+      walletData.withdrawnInCentavos >= 0
+        ? walletData.withdrawnInCentavos
+        : 0;
 
     transaction.set(
       entitlementRef,
@@ -395,14 +506,18 @@ export async function completeProviderSubscriptionSandboxCheckoutServer(
         providerId,
         tier: "premium",
         status: "active",
-        currentPeriodStartAt: now,
-        currentPeriodEndAt: periodEnd,
+        currentPeriodStartAt: periodStartAt,
+        currentPeriodEndAt: periodEndAt,
         priceInCentavos: amountInCentavos,
         introUsed: true,
         cancelAtPeriodEnd: false,
         canceledAt: null,
         cancelReason: null,
         catalogVersionAtPurchase: catalogVersion,
+        lastPaymentId: paymentId,
+        paymentCount: (existingEntitlement.paymentCount ?? 0) + 1,
+        totalPaidInCentavos:
+          (existingEntitlement.totalPaidInCentavos ?? 0) + amountInCentavos,
         updatedAt: timestamp,
       },
       {merge: true},
@@ -421,19 +536,96 @@ export async function completeProviderSubscriptionSandboxCheckoutServer(
 
     transaction.update(paymentRef, {
       status: "paid",
+      currency: "PHP",
       ...(paymentMethod ? {paymentMethod} : {}),
+      periodStartAt,
+      periodEndAt,
+      paidAt: timestamp,
       updatedAt: timestamp,
       completedAt: timestamp,
     });
 
+    const walletPayload = {
+      schemaVersion: COMPANY_SUBSCRIPTION_WALLET_SCHEMA_VERSION,
+      currency: "PHP",
+      availableBalanceInCentavos: currentAvailable + amountInCentavos,
+      totalCollectedInCentavos: currentCollected + amountInCentavos,
+      withdrawnInCentavos: currentWithdrawn,
+      updatedAt: timestamp,
+      lastCreditedAt: timestamp,
+      lastCreditedPaymentId: paymentId,
+      lastCreditedAmountInCentavos: amountInCentavos,
+    };
+
+    if (walletSnap.exists) {
+      transaction.update(walletRef, walletPayload);
+    } else {
+      transaction.create(walletRef, {
+        ...walletPayload,
+        createdAt: timestamp,
+      });
+    }
+
+    transaction.create(creditLedgerRef, {
+      schemaVersion: COMPANY_SUBSCRIPTION_LEDGER_SCHEMA_VERSION,
+      entryId: creditLedgerId,
+      entryType: "subscription_payment_credited",
+      paymentId,
+      withdrawalId: null,
+      providerId,
+      amountInCentavos,
+      currency: "PHP",
+      gatewayMode: "sandbox_mock",
+      createdAt: timestamp,
+    });
+
     return {
       paymentId,
-      outcome: "paid",
+      outcome: "paid" as const,
       applied: true,
       duplicate: false,
-      tier: "premium",
+      tier: "premium" as const,
+      expired: false,
     };
   });
+
+  if (transactionResult.expired) {
+    throw new Error(
+      "This subscription checkout has expired. Start a new upgrade checkout.",
+    );
+  }
+
+  if (transactionResult.outcome === "paid" && transactionResult.applied) {
+    const existingPendingSnap = await adminDb
+      .collection(FIRESTORE_COLLECTIONS.providerSubscriptionPayments)
+      .where("providerId", "==", providerId)
+      .limit(50)
+      .get();
+    const staleDocs = existingPendingSnap.docs.filter(
+      (doc) => doc.id !== paymentId && doc.data()?.status === "pending",
+    );
+    if (staleDocs.length > 0) {
+      const batch = adminDb.batch();
+      const timestamp = FieldValue.serverTimestamp();
+      for (const doc of staleDocs) {
+        batch.update(doc.ref, {
+          status: "expired",
+          expiredAt: timestamp,
+          expiredReason: "superseded_by_paid_checkout",
+          updatedAt: timestamp,
+        });
+      }
+      await batch.commit();
+    }
+  }
+
+  return {
+    paymentId: transactionResult.paymentId,
+    outcome: transactionResult.outcome,
+    applied: transactionResult.applied,
+    duplicate: transactionResult.duplicate,
+    tier: transactionResult.tier,
+  };
 }
 
 export type ProviderSubscriptionCancelMode = "end_of_period" | "immediate";

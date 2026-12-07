@@ -2598,6 +2598,22 @@
         {"fieldPath": "sortOrder", "order": "ASCENDING"},
         {"fieldPath": "__name__", "order": "ASCENDING"}
       ]
+    },
+    {
+      "collectionGroup": "providerSubscriptions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "tier", "order": "ASCENDING"},
+        {"fieldPath": "currentPeriodEndAt", "order": "ASCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "providerSubscriptionPayments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
     }
   ],
   "fieldOverrides": []

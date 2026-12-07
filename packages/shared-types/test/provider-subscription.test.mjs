@@ -8,9 +8,15 @@ import {
   canAddPackageGalleryImage,
   canPublishAnotherAddonService,
   canPublishAnotherPackage,
+  companySubscriptionCreditLedgerId,
+  companySubscriptionWithdrawalId,
+  companySubscriptionWithdrawalLedgerId,
+  computeNextSubscriptionPeriod,
   defaultProviderSubscriptionCatalog,
   defaultProviderSubscriptionEntitlement,
+  isPendingSubscriptionCheckoutExpired,
   resolveEffectiveSubscriptionFeatures,
+  resolveEffectiveSubscriptionPaymentStatus,
   resolveEffectiveSubscriptionStatus,
   resolvePremiumCheckoutPriceInCentavos,
   resolvePublishedPackageLimit,
@@ -180,7 +186,7 @@ test("addon publish and gallery growth respect resolved limits", () => {
   );
 });
 
-test("catalog update validation rejects invalid prices and limits", () => {
+test("catalog update validation rejects invalid prices, limits, and billing period", () => {
   assert.equal(
     validateProviderSubscriptionCatalogUpdate({
       basicPriceInCentavos: 0,
@@ -191,6 +197,7 @@ test("catalog update validation rejects invalid prices and limits", () => {
       premiumIntroPriceInCentavos: 49_900,
       premiumMaxPackageGalleryImages: 30,
       premiumDiscoveryBoostWeight: 100,
+      billingPeriodDays: 30,
       gracePeriodDays: 7,
     }),
     null,
@@ -205,6 +212,7 @@ test("catalog update validation rejects invalid prices and limits", () => {
       premiumIntroPriceInCentavos: 49_900,
       premiumMaxPackageGalleryImages: 30,
       premiumDiscoveryBoostWeight: 100,
+      billingPeriodDays: 30,
       gracePeriodDays: 7,
     }) ?? "",
     /Basic package limit/u,
@@ -219,8 +227,135 @@ test("catalog update validation rejects invalid prices and limits", () => {
       premiumIntroPriceInCentavos: 99_900,
       premiumMaxPackageGalleryImages: 30,
       premiumDiscoveryBoostWeight: 100,
+      billingPeriodDays: 30,
       gracePeriodDays: 7,
     }) ?? "",
     /cannot exceed/u,
+  );
+  assert.match(
+    validateProviderSubscriptionCatalogUpdate({
+      basicPriceInCentavos: 0,
+      basicMaxPublishedPackages: 5,
+      basicMaxPublishedAddonServices: 5,
+      basicMaxPackageGalleryImages: 8,
+      premiumPriceInCentavos: 99_900,
+      premiumIntroPriceInCentavos: 49_900,
+      premiumMaxPackageGalleryImages: 30,
+      premiumDiscoveryBoostWeight: 100,
+      billingPeriodDays: 0,
+      gracePeriodDays: 7,
+    }) ?? "",
+    /Billing period/u,
+  );
+  assert.match(
+    validateProviderSubscriptionCatalogUpdate({
+      basicPriceInCentavos: 0,
+      basicMaxPublishedPackages: 5,
+      basicMaxPublishedAddonServices: 5,
+      basicMaxPackageGalleryImages: 8,
+      premiumPriceInCentavos: 99_900,
+      premiumIntroPriceInCentavos: 49_900,
+      premiumMaxPackageGalleryImages: 30,
+      premiumDiscoveryBoostWeight: 100,
+      billingPeriodDays: 400,
+      gracePeriodDays: 7,
+    }) ?? "",
+    /Billing period/u,
+  );
+});
+
+test("computeNextSubscriptionPeriod extends active future periods and restarts expired periods", () => {
+  const now = new Date("2026-06-10T00:00:00.000Z");
+
+  // Fresh purchase starts from now
+  const fresh = computeNextSubscriptionPeriod({
+    now,
+    currentPeriodEndAt: null,
+    periodDays: 30,
+  });
+  assert.equal(fresh.periodStartAt.toISOString(), "2026-06-10T00:00:00.000Z");
+  assert.equal(fresh.periodEndAt.toISOString(), "2026-07-10T00:00:00.000Z");
+
+  // Early renewal extends from existing future period end
+  const renewed = computeNextSubscriptionPeriod({
+    now,
+    currentPeriodEndAt: "2026-06-25T00:00:00.000Z",
+    periodDays: 30,
+  });
+  assert.equal(renewed.periodStartAt.toISOString(), "2026-06-25T00:00:00.000Z");
+  assert.equal(renewed.periodEndAt.toISOString(), "2026-07-25T00:00:00.000Z");
+
+  // Expired period restarts from now
+  const restarted = computeNextSubscriptionPeriod({
+    now,
+    currentPeriodEndAt: "2026-05-20T00:00:00.000Z",
+    periodDays: 14,
+  });
+  assert.equal(restarted.periodStartAt.toISOString(), "2026-06-10T00:00:00.000Z");
+  assert.equal(restarted.periodEndAt.toISOString(), "2026-06-24T00:00:00.000Z");
+});
+
+test("deterministic subscription treasury IDs format and reject invalid inputs", () => {
+  assert.equal(
+    companySubscriptionCreditLedgerId("subpay_abc123"),
+    "sub_credit_subpay_abc123",
+  );
+  assert.equal(
+    companySubscriptionWithdrawalId("req_12345678"),
+    "sub_wd_req_12345678",
+  );
+  assert.equal(
+    companySubscriptionWithdrawalLedgerId("sub_wd_req_12345678"),
+    "sub_wd_ledger_sub_wd_req_12345678",
+  );
+  assert.throws(() => companySubscriptionCreditLedgerId("bad/id"));
+  assert.throws(() => companySubscriptionWithdrawalId("short"));
+});
+
+test("pending subscription checkouts expire after TTL while paid/failed/recent pending stay unchanged", () => {
+  const nowMs = Date.parse("2026-12-07T12:00:00.000Z");
+
+  // 30 minutes old -> still pending
+  assert.equal(
+    isPendingSubscriptionCheckoutExpired({
+      createdAt: "2026-12-07T11:30:00.000Z",
+      nowMs,
+    }),
+    false,
+  );
+  assert.equal(
+    resolveEffectiveSubscriptionPaymentStatus({
+      status: "pending",
+      createdAt: "2026-12-07T11:30:00.000Z",
+      nowMs,
+    }),
+    "pending",
+  );
+
+  // 61 minutes old -> expired
+  assert.equal(
+    isPendingSubscriptionCheckoutExpired({
+      createdAt: "2026-12-07T10:59:00.000Z",
+      nowMs,
+    }),
+    true,
+  );
+  assert.equal(
+    resolveEffectiveSubscriptionPaymentStatus({
+      status: "pending",
+      createdAt: "2026-12-07T10:59:00.000Z",
+      nowMs,
+    }),
+    "expired",
+  );
+
+  // Paid records never become expired regardless of age
+  assert.equal(
+    resolveEffectiveSubscriptionPaymentStatus({
+      status: "paid",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      nowMs,
+    }),
+    "paid",
   );
 });

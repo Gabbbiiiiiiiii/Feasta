@@ -28,6 +28,9 @@ export declare const FIRESTORE_COLLECTIONS: {
     readonly appSettings: "appSettings";
     readonly providerSubscriptions: "providerSubscriptions";
     readonly providerSubscriptionPayments: "providerSubscriptionPayments";
+    readonly companyFinance: "companyFinance";
+    readonly companySubscriptionLedgerEntries: "companySubscriptionLedgerEntries";
+    readonly companySubscriptionWithdrawals: "companySubscriptionWithdrawals";
 };
 export declare const FIRESTORE_SUBCOLLECTIONS: {
     readonly timeline: "timeline";

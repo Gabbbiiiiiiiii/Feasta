@@ -3,12 +3,14 @@
 import {formatEventTime} from "@/lib/presentation/event-time";
 
 import {
+  ArrowUpRight,
   CalendarCheck,
   CalendarClock,
   Eye,
   PhilippinePeso,
   RotateCcw,
 } from "lucide-react";
+import Link from "next/link";
 import {
   useCallback,
   useMemo,
@@ -803,6 +805,14 @@ function BookingMonitoringClient({
         eyebrow="Administration"
         title="Bookings"
         description="Monitor customer events, provider responses, and payment progress across FEASTA."
+        actions={
+          <Button asChild variant="secondary" size="compact">
+            <Link href="/admin/reports?tab=bookings">
+              <span>View booking reports</span>
+              <ArrowUpRight aria-hidden="true" className="size-4" />
+            </Link>
+          </Button>
+        }
       />
 
       {supplementalContent}

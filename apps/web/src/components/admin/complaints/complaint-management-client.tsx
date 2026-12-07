@@ -44,6 +44,10 @@ import {
   DetailFieldList,
 } from "@/components/data/detail-field-list";
 import {
+  printAdminSheet,
+  type PrintableAdminSection,
+} from "@/lib/admin/print-admin-sheet";
+import {
   FilterToolbar,
 } from "@/components/data/filter-toolbar";
 import {
@@ -817,13 +821,158 @@ function ComplaintManagementClient({
         onOpenChange={
           setDrawerOpen
         }
+        allowFullView
+        fullViewMaxWidth="narrow"
+        printable={Boolean(selected)}
+        printEyebrow="FEASTA · Admin Complaint Record"
+        onPrint={
+          selected
+            ? () => {
+                const statusLabel = selected.status.replaceAll("_", " ");
+                const priorityLabel =
+                  selected.priority.charAt(0).toUpperCase() +
+                  selected.priority.slice(1);
+                const sections: PrintableAdminSection[] = [
+                  {
+                    type: "two-col",
+                    left: {
+                      title: "Complainant & Related Parties",
+                      rows: [
+                        {label: "Complainant", value: selected.complainantName},
+                        {
+                          label: "Email",
+                          value: selected.complainantEmail || "Unavailable",
+                        },
+                        {
+                          label: "Role",
+                          value: selected.complainantRole || "Unavailable",
+                        },
+                        ...(selected.providerId
+                          ? [
+                              {
+                                label: "Related provider",
+                                value:
+                                  selected.providerName || "Unnamed provider",
+                              },
+                            ]
+                          : []),
+                      ],
+                    },
+                    right: {
+                      title: "Case & Booking Information",
+                      rows: [
+                        {
+                          label: "Category",
+                          value: categoryLabel(selected.category),
+                        },
+                        ...(selected.bookingCode
+                          ? [
+                              {
+                                label: "Booking code",
+                                value: selected.bookingCode,
+                                code: true,
+                              },
+                            ]
+                          : []),
+                        ...(selected.bookingId ||
+                        selected.bookingCode ||
+                        selected.providerRequestId
+                          ? [
+                              {
+                                label: "Report scope",
+                                value: selected.providerRequestId
+                                  ? "Provider request"
+                                  : "Event-level report",
+                              },
+                            ]
+                          : []),
+                        {
+                          label: "Submitted",
+                          value: formatDate(selected.createdAt),
+                          numeric: true,
+                        },
+                        {
+                          label: "Last updated",
+                          value: formatDate(selected.updatedAt),
+                          numeric: true,
+                        },
+                        {
+                          label: "Resolved",
+                          value: formatDate(selected.resolvedAt),
+                          numeric: true,
+                        },
+                      ],
+                    },
+                  },
+                  {
+                    type: "note",
+                    title: "Complaint Description",
+                    body: selected.description,
+                  },
+                ];
+
+                if (selected.resolution) {
+                  sections.push({
+                    type: "note",
+                    title: "Resolution",
+                    body: selected.resolution,
+                  });
+                }
+
+                if (selected.evidenceUrls.length > 0) {
+                  sections.push({
+                    type: "key-value",
+                    title: "Attached Evidence",
+                    rows: selected.evidenceUrls.map((_, index) => ({
+                      label: `Evidence item ${index + 1}`,
+                      value: "Attached in FEASTA Admin Portal",
+                    })),
+                  });
+                }
+
+                printAdminSheet({
+                  documentTitle: "Admin Complaint Record",
+                  recordTitle: categoryLabel(selected.category),
+                  fileTitle: `FEASTA - Complaint - ${selected.bookingCode ?? selected.id}`,
+                  reference: selected.bookingCode ?? selected.id,
+                  statuses: [
+                    {
+                      label:
+                        statusLabel.charAt(0).toUpperCase() +
+                        statusLabel.slice(1),
+                      tone:
+                        selected.status === "resolved"
+                          ? "success"
+                          : selected.status === "dismissed"
+                            ? "danger"
+                            : selected.status === "escalated"
+                              ? "warning"
+                              : "neutral",
+                    },
+                    {
+                      label: `${priorityLabel} priority`,
+                      tone:
+                        selected.priority === "urgent"
+                          ? "danger"
+                          : selected.priority === "high"
+                            ? "warning"
+                            : "neutral",
+                    },
+                  ],
+                  sections,
+                  footerText: `FEASTA Administration Copy · Complaint (${selected.id})`,
+                });
+              }
+            : undefined
+        }
+        backLabel="Back to Complaints"
         title="Complaint details"
         description="Review the complaint, people involved, and steps taken to resolve it."
         footer={
           selected ? (
-            <div className="grid w-full gap-2">
+            <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
               {selected.bookingCode ? (
-                <Button asChild variant="secondary" className="w-full">
+                <Button asChild variant="secondary" className="w-full sm:w-auto">
                   <Link
                     href={`/admin/bookings?search=${encodeURIComponent(selected.bookingCode)}`}
                   >
@@ -834,7 +983,7 @@ function ComplaintManagementClient({
               ) : null}
               <Button
                 type="button"
-                className="w-full"
+                className="w-full sm:w-auto"
                 onClick={
                   openDecision
                 }

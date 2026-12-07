@@ -4,13 +4,18 @@ import {
   canAddPackageGalleryImage,
   canPublishAnotherAddonService,
   canPublishAnotherPackage,
+  computeNextSubscriptionPeriod,
   defaultProviderSubscriptionCatalog,
   defaultProviderSubscriptionEntitlement,
   resolveEffectiveSubscriptionFeatures,
+  resolveEffectiveSubscriptionStatus,
   resolvePremiumCheckoutPriceInCentavos,
+  type ProviderSubscriptionAdminOverrideAction,
   type ProviderSubscriptionCatalog,
   type ProviderSubscriptionEntitlement,
   type ProviderSubscriptionPlanDefinition,
+  type ProviderSubscriptionStatus,
+  type ProviderSubscriptionTier,
   type ResolvedProviderSubscriptionFeatures,
 } from "@feasta/shared-types/provider-subscription";
 import {HttpsError} from "firebase-functions/v2/https";
@@ -22,6 +27,14 @@ import type {
 } from "firebase-admin/firestore";
 
 import {serverTimestamp} from "../shared/timestamps.js";
+import {
+  COMPANY_SUBSCRIPTION_LEDGER_COLLECTION,
+  COMPANY_SUBSCRIPTION_LEDGER_SCHEMA_VERSION,
+  COMPANY_SUBSCRIPTIONS_DOC_PATH,
+  companySubscriptionCreditLedgerId,
+  parseCompanySubscriptionWallet,
+  planCompanySubscriptionCredit,
+} from "./company-subscription-finance-domain.js";
 
 const COLLECTIONS = {
   appSettings: "appSettings",
@@ -158,6 +171,34 @@ function mapEntitlement(
     catalogVersionAtPurchase:
       typeof data.catalogVersionAtPurchase === "number"
         ? data.catalogVersionAtPurchase
+        : null,
+    lastPaymentId:
+      typeof data.lastPaymentId === "string" ? data.lastPaymentId : null,
+    paymentCount:
+      typeof data.paymentCount === "number" &&
+      Number.isSafeInteger(data.paymentCount) &&
+      data.paymentCount >= 0
+        ? data.paymentCount
+        : 0,
+    totalPaidInCentavos:
+      typeof data.totalPaidInCentavos === "number" &&
+      Number.isSafeInteger(data.totalPaidInCentavos) &&
+      data.totalPaidInCentavos >= 0
+        ? data.totalPaidInCentavos
+        : 0,
+    lastAdminOverrideAction:
+      data.lastAdminOverrideAction === "complimentary_grant" ||
+      data.lastAdminOverrideAction === "admin_revoke"
+        ? (data.lastAdminOverrideAction as ProviderSubscriptionAdminOverrideAction)
+        : null,
+    lastAdminOverrideReason:
+      typeof data.lastAdminOverrideReason === "string"
+        ? data.lastAdminOverrideReason
+        : null,
+    lastAdminOverrideAt: toIso(data.lastAdminOverrideAt),
+    lastAdminOverrideBy:
+      typeof data.lastAdminOverrideBy === "string"
+        ? data.lastAdminOverrideBy
         : null,
     updatedAt: toIso(data.updatedAt),
   };
@@ -380,22 +421,35 @@ export function activatePremiumEntitlementWrite(input: {
   transaction: Transaction;
   db: Firestore;
   providerId: string;
+  catalog: ProviderSubscriptionCatalog;
+  existingEntitlement?: ProviderSubscriptionEntitlement | null;
   priceInCentavos: number;
   catalogVersion: number;
   introUsed: boolean;
-  discoveryBoostWeight?: number;
+  paymentId?: string | null;
   periodDays?: number;
   now?: Date;
-}): void {
+}): {
+  periodStartAt: Date;
+  periodEndAt: Date;
+} {
   const now = input.now ?? new Date();
-  const days = input.periodDays ?? PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS;
-  const periodEnd = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-  const boost =
-    typeof input.discoveryBoostWeight === "number" &&
-    Number.isSafeInteger(input.discoveryBoostWeight) &&
-    input.discoveryBoostWeight >= 0
-      ? input.discoveryBoostWeight
-      : 100;
+  const billingDays =
+    typeof input.periodDays === "number" &&
+    Number.isSafeInteger(input.periodDays) &&
+    input.periodDays > 0
+      ? input.periodDays
+      : input.catalog.billingPeriodDays || PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS;
+  const {periodStartAt, periodEndAt} = computeNextSubscriptionPeriod({
+    now,
+    currentPeriodEndAt: input.existingEntitlement?.currentPeriodEndAt ?? null,
+    periodDays: billingDays,
+  });
+
+  const existingPaymentCount = input.existingEntitlement?.paymentCount ?? 0;
+  const existingTotalPaid = input.existingEntitlement?.totalPaidInCentavos ?? 0;
+  const recordPaymentTotals =
+    typeof input.paymentId === "string" && input.paymentId.trim().length > 0;
 
   input.transaction.set(
     providerSubscriptionRef(input.db, input.providerId),
@@ -404,14 +458,21 @@ export function activatePremiumEntitlementWrite(input: {
       providerId: input.providerId,
       tier: "premium",
       status: "active",
-      currentPeriodStartAt: now,
-      currentPeriodEndAt: periodEnd,
+      currentPeriodStartAt: periodStartAt,
+      currentPeriodEndAt: periodEndAt,
       priceInCentavos: input.priceInCentavos,
       introUsed: input.introUsed,
       cancelAtPeriodEnd: false,
       canceledAt: null,
       cancelReason: null,
       catalogVersionAtPurchase: input.catalogVersion,
+      ...(recordPaymentTotals
+        ? {
+          lastPaymentId: input.paymentId,
+          paymentCount: existingPaymentCount + 1,
+          totalPaidInCentavos: existingTotalPaid + input.priceInCentavos,
+        }
+        : {}),
       updatedAt: serverTimestamp(),
     },
     {merge: true},
@@ -426,13 +487,192 @@ export function activatePremiumEntitlementWrite(input: {
       effectiveStatus: "active",
       premiumFeaturesActive: true,
       showPremiumBadge: true,
-      maxPublishedPackages: null,
-      maxPublishedAddonServices: null,
-      maxPackageGalleryImages: 30,
-      discoveryBoostWeight: boost,
-      analyticsLevel: "detailed",
+      maxPublishedPackages: input.catalog.premium.maxPublishedPackages,
+      maxPublishedAddonServices: input.catalog.premium.maxPublishedAddonServices,
+      maxPackageGalleryImages: input.catalog.premium.maxPackageGalleryImages,
+      discoveryBoostWeight: input.catalog.premium.discoveryBoostWeight,
+      analyticsLevel: input.catalog.premium.analyticsLevel,
     },
   );
+
+  return {periodStartAt, periodEndAt};
+}
+
+export async function settleProviderSubscriptionPaymentInTransaction(input: {
+  transaction: Transaction;
+  db: Firestore;
+  paymentId: string;
+  paymentRef: DocumentReference;
+  paymentData: Record<string, unknown>;
+  paymentMethod?: "gcash" | "card" | "maya" | null;
+  gatewayPaymentId?: string | null;
+  now?: Date;
+}): Promise<{
+  paymentId: string;
+  applied: boolean;
+  duplicate: boolean;
+  tier: "premium";
+  periodStartAt: string | null;
+  periodEndAt: string | null;
+}> {
+  const {transaction, db, paymentId, paymentRef, paymentData} = input;
+
+  if (paymentData.status === "paid") {
+    return {
+      paymentId,
+      applied: false,
+      duplicate: true,
+      tier: "premium",
+      periodStartAt: null,
+      periodEndAt: null,
+    };
+  }
+  if (paymentData.status !== "pending") {
+    throw new HttpsError(
+      "failed-precondition",
+      "This subscription checkout can no longer be completed.",
+    );
+  }
+
+  const providerId =
+    typeof paymentData.providerId === "string" &&
+    paymentData.providerId.trim().length > 0
+      ? paymentData.providerId.trim()
+      : null;
+  if (!providerId) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Subscription payment is missing provider identity.",
+    );
+  }
+
+  const amountInCentavos = paymentData.amountInCentavos;
+  if (
+    typeof amountInCentavos !== "number" ||
+    !Number.isSafeInteger(amountInCentavos) ||
+    amountInCentavos <= 0
+  ) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Subscription payment amount is invalid.",
+    );
+  }
+
+  const creditLedgerId = companySubscriptionCreditLedgerId(paymentId);
+  const creditLedgerRef = db
+    .collection(COMPANY_SUBSCRIPTION_LEDGER_COLLECTION)
+    .doc(creditLedgerId);
+  const walletRef = db
+    .collection(COMPANY_SUBSCRIPTIONS_DOC_PATH.collection)
+    .doc(COMPANY_SUBSCRIPTIONS_DOC_PATH.document);
+
+  const [catalogSnap, entitlementSnap, walletSnap, creditLedgerSnap] =
+    await Promise.all([
+      transaction.get(subscriptionCatalogRef(db)),
+      transaction.get(providerSubscriptionRef(db, providerId)),
+      transaction.get(walletRef),
+      transaction.get(creditLedgerRef),
+    ]);
+
+  if (creditLedgerSnap.exists) {
+    return {
+      paymentId,
+      applied: false,
+      duplicate: true,
+      tier: "premium",
+      periodStartAt: null,
+      periodEndAt: null,
+    };
+  }
+
+  const catalog = mapCatalog(catalogSnap.data());
+  const existingEntitlement = mapEntitlement(providerId, entitlementSnap.data());
+  const catalogVersion =
+    typeof paymentData.catalogVersion === "number" &&
+    Number.isSafeInteger(paymentData.catalogVersion) &&
+    paymentData.catalogVersion > 0
+      ? paymentData.catalogVersion
+      : catalog.catalogVersion;
+
+  const {periodStartAt, periodEndAt} = activatePremiumEntitlementWrite({
+    transaction,
+    db,
+    providerId,
+    catalog,
+    existingEntitlement,
+    priceInCentavos: amountInCentavos,
+    catalogVersion,
+    introUsed: true,
+    paymentId,
+    now: input.now,
+  });
+
+  const wallet = parseCompanySubscriptionWallet(
+    walletSnap.exists ? (walletSnap.data() ?? {}) : null,
+  );
+  const plannedCredit = planCompanySubscriptionCredit({
+    wallet,
+    amountInCentavos,
+    alreadyCredited: false,
+  });
+
+  const timestamp = serverTimestamp();
+
+  transaction.update(paymentRef, {
+    status: "paid",
+    currency: "PHP",
+    ...(input.paymentMethod ? {paymentMethod: input.paymentMethod} : {}),
+    ...(input.gatewayPaymentId
+      ? {gatewayPaymentId: input.gatewayPaymentId}
+      : {}),
+    periodStartAt,
+    periodEndAt,
+    paidAt: timestamp,
+    completedAt: timestamp,
+    updatedAt: timestamp,
+  });
+
+  const walletPayload = {
+    ...plannedCredit.wallet,
+    updatedAt: timestamp,
+    lastCreditedAt: timestamp,
+    lastCreditedPaymentId: paymentId,
+    lastCreditedAmountInCentavos: plannedCredit.amountInCentavos,
+  };
+
+  if (walletSnap.exists) {
+    transaction.update(walletRef, walletPayload);
+  } else {
+    transaction.create(walletRef, {
+      ...walletPayload,
+      createdAt: timestamp,
+    });
+  }
+
+  transaction.create(creditLedgerRef, {
+    schemaVersion: COMPANY_SUBSCRIPTION_LEDGER_SCHEMA_VERSION,
+    entryId: creditLedgerId,
+    entryType: "subscription_payment_credited",
+    paymentId,
+    withdrawalId: null,
+    providerId,
+    amountInCentavos: plannedCredit.amountInCentavos,
+    currency: "PHP",
+    gatewayMode:
+      typeof paymentData.gatewayMode === "string"
+        ? paymentData.gatewayMode
+        : "sandbox_mock",
+    createdAt: timestamp,
+  });
+
+  return {
+    paymentId,
+    applied: true,
+    duplicate: false,
+    tier: "premium",
+    periodStartAt: periodStartAt.toISOString(),
+    periodEndAt: periodEndAt.toISOString(),
+  };
 }
 
 export function resolveCheckoutQuote(input: {
@@ -455,6 +695,59 @@ export function resolveCheckoutQuote(input: {
     }),
     usingIntro,
     alreadyPremium: features.premiumFeaturesActive,
+  };
+}
+
+export type SubscriptionReconciliationPlan = {
+  nextTier: ProviderSubscriptionTier;
+  nextStatus: ProviderSubscriptionStatus;
+  features: ResolvedProviderSubscriptionFeatures;
+  transitionKind: "entered_grace" | "lapsed";
+};
+
+export function planSubscriptionReconciliationTransition(input: {
+  catalog: ProviderSubscriptionCatalog;
+  entitlement: ProviderSubscriptionEntitlement;
+  nowMs: number;
+}): SubscriptionReconciliationPlan | null {
+  const {catalog, entitlement, nowMs} = input;
+
+  if (entitlement.tier !== "premium") {
+    return null;
+  }
+
+  const effectiveStatus = resolveEffectiveSubscriptionStatus(
+    catalog,
+    entitlement,
+    nowMs,
+  );
+  const features = resolveEffectiveSubscriptionFeatures(
+    catalog,
+    entitlement,
+    nowMs,
+  );
+
+  if (effectiveStatus === "active") {
+    return null;
+  }
+
+  if (effectiveStatus === "grace") {
+    if (entitlement.status === "grace") {
+      return null;
+    }
+    return {
+      nextTier: "premium",
+      nextStatus: "grace",
+      features,
+      transitionKind: "entered_grace",
+    };
+  }
+
+  return {
+    nextTier: "basic",
+    nextStatus: "lapsed",
+    features,
+    transitionKind: "lapsed",
   };
 }
 

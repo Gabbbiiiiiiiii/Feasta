@@ -456,3 +456,13 @@ it("separates Bookings and Cancellations & refunds into tabs with a pending revi
   expect(screen.getByRole("heading", {name: "Cancellations & refunds"})).toBeVisible();
   expect(screen.getAllByText("BK-PEND-01").length).toBeGreaterThan(0);
 });
+
+it("provides direct wayfinding to /admin/reports?tab=bookings in the page header", () => {
+  show();
+
+  const reportsLink = screen.getByRole("link", {
+    name: /View booking reports/i,
+  });
+  expect(reportsLink).toBeVisible();
+  expect(reportsLink).toHaveAttribute("href", "/admin/reports?tab=bookings");
+});

@@ -28,6 +28,9 @@ export const FIRESTORE_COLLECTIONS = {
     appSettings: "appSettings",
     providerSubscriptions: "providerSubscriptions",
     providerSubscriptionPayments: "providerSubscriptionPayments",
+    companyFinance: "companyFinance",
+    companySubscriptionLedgerEntries: "companySubscriptionLedgerEntries",
+    companySubscriptionWithdrawals: "companySubscriptionWithdrawals",
 };
 export const FIRESTORE_SUBCOLLECTIONS = {
     timeline: "timeline",

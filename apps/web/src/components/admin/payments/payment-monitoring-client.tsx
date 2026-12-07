@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Clock3,
   CreditCard,
+  Crown,
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
@@ -23,6 +24,7 @@ import {
   loadAdminPaymentDetailsAction,
   loadAdminPaymentsAction,
   loadAdminProviderPayoutBoardAction,
+  loadAdminSubscriptionsBoardAction,
 } from "@/app/admin/payments/actions";
 import {
   PaymentDetailsDrawer,
@@ -30,6 +32,9 @@ import {
 import {
   ProviderPayoutBoard,
 } from "@/components/admin/payments/provider-payout-board";
+import {
+  ProviderSubscriptionsBoard,
+} from "@/components/admin/payments/provider-subscriptions-board";
 import {
   formatPaymentTableDateParts,
   formatAdminPaymentPurpose,
@@ -79,7 +84,12 @@ import type {
   AdminPaymentTypeFilter,
   AdminProviderPayoutBoard,
 } from "@/lib/admin/payments/admin-payment-types";
+import type {
+  AdminSubscriptionsBoard,
+} from "@/lib/admin/subscriptions/admin-subscription-types";
 import {cn} from "@/lib/utils";
+
+type AdminPaymentsWorkspaceTabId = "payments" | "payouts" | "subscriptions";
 
 type PaymentMonitoringClientProps = {
   initialPage: AdminPaymentPage;
@@ -87,13 +97,16 @@ type PaymentMonitoringClientProps = {
   initialAttention?: AdminFinanceAttentionQueue;
 
   initialPayoutBoard: AdminProviderPayoutBoard;
+
+  initialSubscriptionsBoard?: AdminSubscriptionsBoard;
+
+  initialTab?: AdminPaymentsWorkspaceTabId;
 };
 
-type WorkspaceTabId = "payments" | "payouts";
-
-const WORKSPACE_TABS: readonly {id: WorkspaceTabId; label: string}[] = [
+const WORKSPACE_TABS: readonly {id: AdminPaymentsWorkspaceTabId; label: string}[] = [
   {id: "payments", label: "Customer payments"},
   {id: "payouts", label: "FEASTA service fees"},
+  {id: "subscriptions", label: "Provider subscriptions"},
 ];
 
 const PAYMENT_STATUS_ORDER: readonly AdminPaymentStatus[] = [
@@ -136,9 +149,11 @@ const FIRST_PAGE_CURSOR = "__first_page__";
 function PaymentMonitoringClient({
   initialPage,
   initialPayoutBoard,
+  initialSubscriptionsBoard,
+  initialTab = "payments",
 }: PaymentMonitoringClientProps) {
   const [activeTab, setActiveTab] =
-    useState<WorkspaceTabId>("payments");
+    useState<AdminPaymentsWorkspaceTabId>(initialTab);
 
   const [page, setPage] =
     useState<AdminPaymentPage>(initialPage);
@@ -149,6 +164,15 @@ function PaymentMonitoringClient({
   const [payoutBoardLoading, setPayoutBoardLoading] = useState(false);
 
   const [payoutBoardError, setPayoutBoardError] = useState<string>();
+
+  const [subscriptionsBoard, setSubscriptionsBoard] =
+    useState<AdminSubscriptionsBoard | null>(initialSubscriptionsBoard ?? null);
+
+  const [subscriptionsBoardLoading, setSubscriptionsBoardLoading] =
+    useState(false);
+
+  const [subscriptionsBoardError, setSubscriptionsBoardError] =
+    useState<string>();
 
   const [filters, setFilters] =
     useState<AdminPaymentFilters>(DEFAULT_FILTERS);
@@ -177,9 +201,13 @@ function PaymentMonitoringClient({
   const pageRequestId = useRef(0);
   const detailsRequestId = useRef(0);
   const payoutBoardRequestId = useRef(0);
-  const tabRefs = useRef<Record<WorkspaceTabId, HTMLButtonElement | null>>({
+  const subscriptionsBoardRequestId = useRef(0);
+  const tabRefs = useRef<
+    Record<AdminPaymentsWorkspaceTabId, HTMLButtonElement | null>
+  >({
     payments: null,
     payouts: null,
+    subscriptions: null,
   });
 
   const loadPage = useCallback(
@@ -247,6 +275,44 @@ function PaymentMonitoringClient({
         }
       });
   }, []);
+
+  const refreshSubscriptionsBoard = useCallback(() => {
+    const requestId = ++subscriptionsBoardRequestId.current;
+
+    setSubscriptionsBoardLoading(true);
+    setSubscriptionsBoardError(undefined);
+
+    void loadAdminSubscriptionsBoardAction()
+      .then((result) => {
+        if (subscriptionsBoardRequestId.current !== requestId) {
+          return;
+        }
+
+        setSubscriptionsBoard(result);
+      })
+      .catch((error: unknown) => {
+        if (subscriptionsBoardRequestId.current !== requestId) {
+          return;
+        }
+
+        setSubscriptionsBoardError(errorMessage(error));
+      })
+      .finally(() => {
+        if (subscriptionsBoardRequestId.current === requestId) {
+          setSubscriptionsBoardLoading(false);
+        }
+      });
+  }, []);
+
+  const selectWorkspaceTab = useCallback(
+    (nextTab: AdminPaymentsWorkspaceTabId) => {
+      setActiveTab(nextTab);
+      if (nextTab === "subscriptions" && !subscriptionsBoard) {
+        refreshSubscriptionsBoard();
+      }
+    },
+    [refreshSubscriptionsBoard, subscriptionsBoard],
+  );
 
   const applyFilters = useCallback(
     (changes: Partial<AdminPaymentFilters>) => {
@@ -333,7 +399,7 @@ function PaymentMonitoringClient({
 
     event.preventDefault();
     const nextTab = WORKSPACE_TABS[nextIndex];
-    setActiveTab(nextTab.id);
+    selectWorkspaceTab(nextTab.id);
     tabRefs.current[nextTab.id]?.focus();
   };
 
@@ -485,7 +551,7 @@ function PaymentMonitoringClient({
       <PageHeading
         eyebrow="Administration"
         title="Payments"
-        description="Monitor customer payments and manage FEASTA service fees."
+        description="Monitor customer payments, FEASTA service fees, and provider subscriptions."
         actions={
           <Button asChild variant="secondary" size="compact">
             <Link href="/admin/reports">
@@ -497,7 +563,10 @@ function PaymentMonitoringClient({
       />
 
       <section
-        className="grid gap-4 sm:grid-cols-3"
+        className={cn(
+          "grid gap-4",
+          subscriptionsBoard ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3",
+        )}
         aria-label="Payment statistics"
       >
         <SummaryCard
@@ -523,6 +592,29 @@ function PaymentMonitoringClient({
           }
           icon={<ArrowDownToLine className="size-5" />}
         />
+
+        {subscriptionsBoard ? (
+          <SummaryCard
+            label="Subscription funds available"
+            tooltip="Withdrawable FEASTA provider subscription revenue, kept separate from booking service fees."
+            value={
+              <SensitiveAmount
+                label="Subscription funds available"
+                value={subscriptionsBoard.wallet.formattedAvailableBalance}
+              />
+            }
+            supportingMetric={
+              <button
+                type="button"
+                onClick={() => selectWorkspaceTab("subscriptions")}
+                className="font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {subscriptionsBoard.stats.activePremiumCount} active Premium
+              </button>
+            }
+            icon={<Crown className="size-5" />}
+          />
+        ) : null}
 
         <SummaryCard
           label="Pending payments"
@@ -561,7 +653,12 @@ function PaymentMonitoringClient({
         >
           {WORKSPACE_TABS.map((tab, index) => {
             const selected = activeTab === tab.id;
-            const TabIcon = tab.id === "payments" ? CreditCard : Wallet;
+            const TabIcon =
+              tab.id === "payments"
+                ? CreditCard
+                : tab.id === "payouts"
+                  ? Wallet
+                  : Crown;
 
             return (
               <button
@@ -575,7 +672,7 @@ function PaymentMonitoringClient({
                 aria-selected={selected}
                 aria-controls={`admin-payments-panel-${tab.id}`}
                 tabIndex={selected ? 0 : -1}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => selectWorkspaceTab(tab.id)}
                 onKeyDown={(event) => handleTabKeyDown(event, index)}
                 className={cn(
                   "relative inline-flex min-h-12 shrink-0 items-center gap-2 whitespace-nowrap px-1 py-3 text-sm font-bold transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
@@ -796,6 +893,34 @@ function PaymentMonitoringClient({
             onReleased={refreshProviderPayoutBoard}
           />
         </div>
+
+        <div
+          role="tabpanel"
+          id="admin-payments-panel-subscriptions"
+          aria-labelledby="admin-payments-tab-subscriptions"
+          hidden={activeTab !== "subscriptions"}
+          className={cn(
+            "min-w-0",
+            activeTab === "subscriptions" ? "grid gap-6 p-4 sm:p-5" : "hidden",
+          )}
+        >
+          {subscriptionsBoard ? (
+            <ProviderSubscriptionsBoard
+              board={subscriptionsBoard}
+              loading={subscriptionsBoardLoading}
+              error={subscriptionsBoardError}
+              embedded
+              onRefresh={refreshSubscriptionsBoard}
+            />
+          ) : (
+            <div className="rounded-xl border border-dashed border-border bg-secondary/40 px-4 py-6 text-sm text-muted-foreground">
+              {subscriptionsBoardLoading
+                ? "Loading provider subscriptions..."
+                : subscriptionsBoardError ??
+                  "Provider subscriptions are unavailable right now."}
+            </div>
+          )}
+        </div>
       </section>
 
       <PaymentDetailsDrawer
@@ -891,5 +1016,6 @@ function errorMessage(error: unknown): string {
 
 export {
   PaymentMonitoringClient,
+  type AdminPaymentsWorkspaceTabId,
   type PaymentMonitoringClientProps,
 };

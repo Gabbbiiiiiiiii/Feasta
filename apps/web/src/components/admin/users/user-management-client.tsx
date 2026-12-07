@@ -35,6 +35,10 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   ConfirmationDialog,
 } from "@/components/shared/confirmation-dialog";
+import {
+  printAdminSheet,
+  type PrintableAdminSection,
+} from "@/lib/admin/print-admin-sheet";
 import type {
   AdminAccountAccessDecision,
   AdminAccountStatus,
@@ -856,6 +860,182 @@ const confirmAccountAction =
             closeUserDetails();
           }
         }}
+        allowFullView
+        fullViewMaxWidth="narrow"
+        printable={Boolean(selectedUser)}
+        printEyebrow="FEASTA · Admin User Record"
+        onPrint={
+          selectedUser
+            ? () => {
+                const roleLabel =
+                  selectedUser.role === "provider" ? "Provider" : "Customer";
+                const statusLabel =
+                  selectedUser.accountStatus === "active"
+                    ? "Active"
+                    : selectedUser.accountStatus === "blocked"
+                      ? "Blocked"
+                      : "Disabled";
+                const fmtDate = (iso: string | null) => {
+                  if (!iso) return "—";
+                  const date = new Date(iso);
+                  return Number.isNaN(date.getTime())
+                    ? iso
+                    : new Intl.DateTimeFormat("en-PH", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                        timeZone: "Asia/Manila",
+                      }).format(date);
+                };
+
+                const sections: PrintableAdminSection[] = [
+                  {
+                    type: "two-col",
+                    left: {
+                      title: "Account Profile",
+                      rows: [
+                        {label: "Full name", value: selectedUser.fullName},
+                        {label: "Role", value: roleLabel},
+                        {
+                          label: "Email",
+                          value: selectedUser.email || "Not provided",
+                        },
+                        {
+                          label: "Phone",
+                          value: selectedUser.phoneNumber || "Not provided",
+                          numeric: true,
+                        },
+                        {
+                          label: "User reference",
+                          value: selectedUser.id,
+                          code: true,
+                        },
+                      ],
+                    },
+                    right: {
+                      title: "Access & Verification",
+                      rows: [
+                        {label: "Account status", value: statusLabel},
+                        {
+                          label: "Email verified",
+                          value: selectedUser.isEmailVerified ? "Yes" : "No",
+                        },
+                        {
+                          label: "Phone verified",
+                          value: selectedUser.isPhoneVerified ? "Yes" : "No",
+                        },
+                        {
+                          label: "Created",
+                          value: fmtDate(selectedUser.createdAt),
+                          numeric: true,
+                        },
+                        {
+                          label: "Last login",
+                          value: fmtDate(selectedUser.lastLoginAt),
+                          numeric: true,
+                        },
+                      ],
+                    },
+                  },
+                ];
+
+                if (selectedUser.role === "provider") {
+                  sections.push({
+                    type: "key-value",
+                    title: "Provider Business Information",
+                    columns: 2,
+                    rows: [
+                      {
+                        label: "Business name",
+                        value: selectedUser.businessName ?? "Not set",
+                      },
+                      {
+                        label: "Verification status",
+                        value: selectedUser.verificationStatus
+                          ? selectedUser.verificationStatus.replaceAll("_", " ")
+                          : "Not submitted",
+                      },
+                      {
+                        label: "Service category",
+                        value: selectedUser.providerCategory ?? "Not set",
+                      },
+                      {
+                        label: "Provider reference",
+                        value: selectedUser.providerId ?? "Not linked",
+                        code: Boolean(selectedUser.providerId),
+                      },
+                    ],
+                  });
+                }
+
+                if (selectedUserDetails) {
+                  sections.push({
+                    type: "table",
+                    title: `Linked Bookings (${selectedUserDetails.bookings.length.toLocaleString("en-PH")})`,
+                    columns: [
+                      {key: "reference", header: "Booking", code: true},
+                      {key: "eventType", header: "Event"},
+                      {key: "eventDate", header: "Date", nowrap: true},
+                      {key: "city", header: "City"},
+                      {key: "status", header: "Status"},
+                      {key: "payment", header: "Payment"},
+                    ],
+                    rows: selectedUserDetails.bookings.map((entry) => ({
+                      reference: entry.reference,
+                      eventType: entry.eventType,
+                      eventDate: fmtDate(entry.eventDate),
+                      city: entry.city || "—",
+                      status: entry.bookingStatus.replaceAll("_", " "),
+                      payment: entry.paymentStatus
+                        ? entry.paymentStatus.replaceAll("_", " ")
+                        : "—",
+                    })),
+                    emptyMessage: "No linked booking records found.",
+                  });
+
+                  if (selectedUserDetails.activity.length > 0) {
+                    sections.push({
+                      type: "table",
+                      title: `Recent Account Activity (${selectedUserDetails.activity.length.toLocaleString("en-PH")})`,
+                      columns: [
+                        {key: "action", header: "Action"},
+                        {key: "actor", header: "Actor"},
+                        {key: "reason", header: "Reason"},
+                        {key: "date", header: "Date", align: "right", nowrap: true},
+                      ],
+                      rows: selectedUserDetails.activity.map((entry) => ({
+                        action: entry.action,
+                        actor: `${entry.actorRole} · ${entry.actorId}`,
+                        reason: entry.reason ?? "—",
+                        date: fmtDate(entry.createdAt),
+                      })),
+                    });
+                  }
+                }
+
+                printAdminSheet({
+                  documentTitle: "Admin User Account Record",
+                  recordTitle: selectedUser.fullName,
+                  fileTitle: `FEASTA - User - ${selectedUser.fullName}`,
+                  reference: selectedUser.id,
+                  statuses: [
+                    {label: roleLabel, tone: "neutral"},
+                    {
+                      label: statusLabel,
+                      tone:
+                        selectedUser.accountStatus === "active"
+                          ? "success"
+                          : selectedUser.accountStatus === "blocked"
+                            ? "danger"
+                            : "warning",
+                    },
+                  ],
+                  sections,
+                  footerText: `FEASTA Administration Copy · User Account (${selectedUser.fullName})`,
+                });
+              }
+            : undefined
+        }
+        backLabel="Back to Users"
         title="User Details"
         description={
           selectedUser

@@ -24,6 +24,10 @@ import {formatPageLabel} from "@/lib/pagination";
 import {loadProviderVerificationQueueAction} from "@/app/admin/providers/actions";
 import {useAdminAutoRefresh} from "@/lib/admin/use-admin-auto-refresh";
 import {providerVerificationLabel} from "@/lib/admin/provider-verification/provider-verification-labels";
+import {
+  printAdminSheet,
+  type PrintableAdminSection,
+} from "@/lib/admin/print-admin-sheet";
 import {PageHeading} from "@/components/layout/page-heading";
 import {ProviderVerificationReviewPanel} from "@/components/admin/provider-verification/provider-verification-review-panel";
 import {StatusBadge} from "@/components/shared/status-badge";
@@ -518,6 +522,170 @@ function ProviderVerificationQueue({
           }
         }}
         fullScreen
+        printable={Boolean(selected)}
+        printEyebrow="FEASTA · Admin Verification Review"
+        onPrint={
+          selected
+            ? () => {
+                const statusLabel = providerVerificationLabel(selected.status);
+                const categoriesLabel = formatServiceCategories(
+                  selected.operations.serviceCategories,
+                  serviceCategoryOptions,
+                );
+                const sections: PrintableAdminSection[] = [
+                  {
+                    type: "two-col",
+                    left: {
+                      title: "Business Profile",
+                      rows: [
+                        {label: "Business name", value: selected.business.name},
+                        {
+                          label: "Business email",
+                          value: selected.business.email || "Not provided",
+                        },
+                        {
+                          label: "Business phone",
+                          value: selected.business.phone || "Not provided",
+                          numeric: true,
+                        },
+                        {
+                          label: "Address",
+                          value: [
+                            selected.business.address,
+                            selected.business.city,
+                            selected.business.province,
+                          ]
+                            .filter(Boolean)
+                            .join(", "),
+                        },
+                        {label: "Service categories", value: categoriesLabel},
+                      ],
+                    },
+                    right: {
+                      title: "Owner & Operations",
+                      rows: [
+                        {label: "Owner name", value: selected.owner.name},
+                        {
+                          label: "Owner email",
+                          value: selected.owner.email || "Not provided",
+                        },
+                        {
+                          label: "Owner phone",
+                          value: selected.owner.phone || "Not provided",
+                          numeric: true,
+                        },
+                        {
+                          label: "Guest capacity",
+                          value: selected.operations.guestCapacity || "—",
+                        },
+                        {
+                          label: "Events per day",
+                          value: selected.operations.eventsPerDay || "—",
+                        },
+                        {
+                          label: "Booking lead time",
+                          value: selected.operations.bookingLeadTime || "—",
+                        },
+                      ],
+                    },
+                  },
+                ];
+
+                if (selected.taxProfile) {
+                  sections.push({
+                    type: "key-value",
+                    title: "Tax Profile",
+                    columns: 2,
+                    rows: [
+                      {
+                        label: "BIR registered name",
+                        value: selected.taxProfile.birRegisteredName,
+                      },
+                      {
+                        label: "TIN",
+                        value: selected.taxProfile.tin,
+                        code: true,
+                      },
+                      {
+                        label: "Tax classification",
+                        value:
+                          selected.taxProfile.taxType === "vat_registered"
+                            ? "VAT registered"
+                            : "Non-VAT",
+                      },
+                      {
+                        label: "Tax verification status",
+                        value: selected.taxProfile.verificationStatus,
+                      },
+                      ...(selected.taxProfile.rejectionReason
+                        ? [
+                            {
+                              label: "Tax rejection reason",
+                              value: selected.taxProfile.rejectionReason,
+                            },
+                          ]
+                        : []),
+                    ],
+                  });
+                }
+
+                sections.push({
+                  type: "table",
+                  title: `Submitted Documents (${selected.documents.length.toLocaleString("en-PH")})`,
+                  columns: [
+                    {key: "title", header: "Document"},
+                    {key: "fileName", header: "File Name"},
+                    {key: "status", header: "Status"},
+                    {key: "uploadedAt", header: "Uploaded", nowrap: true},
+                    {key: "note", header: "Review Note"},
+                  ],
+                  rows: selected.documents.map((doc) => ({
+                    title: doc.title,
+                    fileName: doc.fileName || "—",
+                    status: doc.status.replaceAll("_", " "),
+                    uploadedAt: doc.uploadedAt || "—",
+                    note: doc.reviewNote || "—",
+                  })),
+                  emptyMessage: "No documents submitted.",
+                });
+
+                const decisionNote =
+                  selected.remarks ||
+                  selected.rejectionReason ||
+                  selected.resubmissionReason ||
+                  selected.suspensionReason;
+                if (decisionNote) {
+                  sections.push({
+                    type: "note",
+                    title: "Administrative Review Notes",
+                    body: decisionNote,
+                  });
+                }
+
+                printAdminSheet({
+                  documentTitle: "Provider Verification Review",
+                  recordTitle: selected.business.name,
+                  fileTitle: `FEASTA - Verification - ${selected.business.name}`,
+                  reference: selected.providerId,
+                  metaLines: [`Submitted: ${selected.submittedAt}`],
+                  statuses: [
+                    {
+                      label: statusLabel,
+                      tone:
+                        selected.status === "approved"
+                          ? "success"
+                          : selected.status === "rejected" ||
+                              selected.status === "suspended"
+                            ? "danger"
+                            : "warning",
+                    },
+                  ],
+                  sections,
+                  footerText: `FEASTA Administration Copy · Provider Verification (${selected.business.name})`,
+                });
+              }
+            : undefined
+        }
         backLabel="Back to Provider Verification"
         title={
           selected?.business.name ??

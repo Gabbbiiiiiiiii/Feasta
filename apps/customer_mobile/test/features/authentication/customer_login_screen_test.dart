@@ -1,4 +1,6 @@
 import 'package:feasta/features/authentication/domain/customer_login.dart';
+import 'package:feasta/features/authentication/domain/customer_registration.dart';
+import 'package:feasta/features/presentation/screens/customer_register_screen.dart';
 import 'package:feasta/features/presentation/screens/login_screen.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -116,6 +118,59 @@ void main() {
 
     expect(find.byKey(const Key('login-error-summary')), findsNothing);
   });
+
+  testWidgets('tapping Create account opens customer registration directly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LoginScreen(
+          canSkip: false,
+          loginGateway: ScreenLoginGateway(),
+          onLoginComplete: (_) {},
+          customerRegistrationBuilder: (_) => CustomerRegisterScreen(
+            legalDocumentLoader: (_) async => {
+              'name': 'Published policy',
+              'version': '1.1',
+              'sections': [
+                {
+                  'title': 'Agreement',
+                  'paragraphs': ['Published content'],
+                },
+              ],
+            },
+            registrationGateway: ScreenRegistrationGateway(),
+            googleLoginGateway: ScreenLoginGateway(),
+            onRegistrationComplete: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    final createAccountButton = find.text('Create account');
+    await tester.ensureVisible(createAccountButton);
+    await tester.pumpAndSettle();
+    await tester.tap(createAccountButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CustomerRegisterScreen), findsOneWidget);
+    expect(find.text('Choose account type'), findsNothing);
+    expect(find.text('Provider'), findsNothing);
+  });
+}
+
+class ScreenRegistrationGateway implements CustomerRegistrationGateway {
+  @override
+  Future<CustomerRegistrationResult> registerCustomer(
+    CustomerRegistrationInput input,
+  ) async {
+    return CustomerRegistrationResult(
+      email: input.email,
+      verificationEmailSent: true,
+    );
+  }
 }
 
 class ScreenLoginGateway implements CustomerLoginGateway {

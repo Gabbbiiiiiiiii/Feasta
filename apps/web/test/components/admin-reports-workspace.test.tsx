@@ -3,16 +3,24 @@ import userEvent from "@testing-library/user-event";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
 import {AdminReportsWorkspaceClient} from "@/components/admin/reports/admin-reports-workspace-client";
+import type {AdminBooking} from "@/lib/admin/bookings/admin-booking-types";
+import type {
+  AdminPayment,
+  AdminPaymentDetails,
+} from "@/lib/admin/payments/admin-payment-types";
 import {
   buildPrintableReportSpec,
   DEFAULT_BOOKINGS_REPORT_FILTERS,
   DEFAULT_FEE_WITHDRAWALS_FILTERS,
   DEFAULT_PROVIDER_PERFORMANCE_FILTERS,
+  DEFAULT_PROVIDER_SUBSCRIPTIONS_FILTERS,
   DEFAULT_SERVICE_FEES_FILTERS,
   DEFAULT_USERS_DIRECTORY_FILTERS,
+  parseAdminReportModuleTab,
   type BookingsReportPayload,
   type FeeWithdrawalsReportPayload,
   type ProviderPerformanceReportPayload,
+  type ProviderSubscriptionsReportPayload,
   type ServiceFeesReportPayload,
   type UsersDirectoryReportPayload,
 } from "@/lib/admin/reports/admin-report-modules-types";
@@ -24,6 +32,8 @@ import {buildPrintableReportHtml} from "@/lib/admin/reports/admin-report-print";
 
 const mocks = vi.hoisted(() => ({
   loadModule: vi.fn(),
+  loadPaymentDetails: vi.fn(),
+  loadBookingDetails: vi.fn(),
   downloadPdf: vi.fn(),
   printReport: vi.fn(),
 }));
@@ -31,6 +41,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/app/admin/reports/actions", () => ({
   loadAdminReportModuleAction: mocks.loadModule,
   loadAdminReportAction: vi.fn(),
+  loadAdminReportPaymentDetailsAction: mocks.loadPaymentDetails,
+  loadAdminReportBookingDetailsAction: mocks.loadBookingDetails,
 }));
 
 vi.mock("@/lib/admin/reports/admin-report-pdf", async (importOriginal) => {
@@ -123,6 +135,37 @@ const feeWithdrawalsFixture: FeeWithdrawalsReportPayload = {
   ],
 };
 
+const subscriptionsFixture: ProviderSubscriptionsReportPayload = {
+  module: "subscriptions",
+  generatedAt: "2026-11-27T07:00:00.000Z",
+  periodLabel: "All time",
+  filters: DEFAULT_PROVIDER_SUBSCRIPTIONS_FILTERS,
+  availableStatuses: ["paid"],
+  summary: {
+    paymentCount: 1,
+    activePremiumCount: 1,
+    subscriptionRevenueInCentavos: 99_900,
+    subscriptionRevenueFormatted: "₱999.00",
+    availableToWithdrawInCentavos: 99_900,
+    availableToWithdrawFormatted: "₱999.00",
+  },
+  rows: [
+    {
+      id: "psub_001",
+      dateLabel: "Nov 26, 2026, 10:00 AM",
+      reference: "psub_001",
+      providerId: "prov_1",
+      providerName: "Emerald Catering",
+      rateLabel: "Regular rate",
+      methodLabel: "GCASH",
+      periodLabel: "Nov 26, 2026 – Dec 26, 2026",
+      amountFormatted: "₱999.00",
+      statusLabel: "Paid",
+      walletSyncLabel: "Credited to wallet",
+    },
+  ],
+};
+
 const bookingsFixture: BookingsReportPayload = {
   module: "bookings",
   generatedAt: "2026-11-27T07:00:00.000Z",
@@ -130,10 +173,11 @@ const bookingsFixture: BookingsReportPayload = {
   filters: DEFAULT_BOOKINGS_REPORT_FILTERS,
   availableStatuses: ["completed", "cancelled"],
   summary: {
-    totalBookings: 2,
+    totalBookings: 4,
+    activeBookings: 1,
     completedBookings: 1,
     cancelledBookings: 1,
-    cancellationRateFormatted: "50.0%",
+    expiredBookings: 1,
   },
   rows: [
     {
@@ -240,16 +284,129 @@ const usersFixture: UsersDirectoryReportPayload = {
   ],
 };
 
+const samplePaymentRecord: AdminPayment = {
+  id: "pay_1",
+  paymentId: "pay_1",
+  bookingId: "bk_1",
+  mainEventId: "bk_1",
+  bookingCode: "BK-1001",
+  providerRequestId: "pr_1",
+  customerId: "usr_1",
+  customerName: "Sophia Ranalan",
+  customerEmail: "sophia@example.test",
+  providerId: "prov_1",
+  providerName: "Emerald Catering",
+  amountInCentavos: 110000,
+  formattedAmount: "₱1,100.00",
+  commissionAmountInCentavos: 10000,
+  formattedCommissionAmount: "₱100.00",
+  currency: "PHP",
+  paymentType: "provider_down_payment",
+  paymentChoice: "full",
+  gateway: "paymongo",
+  status: "paid",
+  gatewayResourceId: "paymongo_1",
+  gatewayCheckoutId: "cs_1",
+  createdAt: "2026-11-25T04:00:00Z",
+  updatedAt: "2026-11-25T04:05:00Z",
+  paidAt: "2026-11-25T04:05:00Z",
+  failedAt: null,
+  expiredAt: null,
+  refundedAt: null,
+  lastWebhookEventId: "evt_1",
+  issues: [],
+  refundEligibility: {eligible: true, reason: "eligible"},
+};
+
+const samplePaymentDetails: AdminPaymentDetails = {
+  payment: samplePaymentRecord,
+  booking: {
+    exists: true,
+    id: "bk_1",
+    bookingCode: "BK-1001",
+    eventType: "wedding",
+    eventDate: "2026-12-12T00:00:00Z",
+    status: "completed",
+    paymentStatus: "paid",
+  },
+  providerRequest: {
+    exists: true,
+    id: "pr_1",
+    status: "completed",
+    requestType: "catering",
+  },
+  financialSummary: {recordState: "not_available"},
+  payoutAccount: {recordState: "not_available"},
+  providerFinance: {
+    earning: {recordState: "not_found"},
+    settlement: {recordState: "not_found"},
+    payoutAttempts: {
+      active: {recordState: "not_referenced", payoutAttemptId: null},
+      last: {recordState: "not_referenced", payoutAttemptId: null},
+    },
+  },
+  webhooks: [],
+  auditHistory: [],
+} as unknown as AdminPaymentDetails;
+
+const sampleBookingDetails: AdminBooking = {
+  id: "bk_1",
+  reference: "BK-1001",
+  status: "completed",
+  paymentStatus: "paid",
+  customerId: "usr_1",
+  customer: {
+    id: "usr_1",
+    fullName: "Sophia Ranalan",
+    email: "sophia@example.test",
+    phoneNumber: "09171234567",
+  },
+  eventType: "Wedding",
+  eventDate: "2026-12-12T00:00:00Z",
+  eventTime: "14:00",
+  guestCount: 120,
+  venueName: "Ormoc Pavilion",
+  venueAddress: "Real Street",
+  city: "Ormoc City",
+  notes: "Garden setup requested.",
+  providerRequestCount: 1,
+  pendingProviderRequestCount: 0,
+  acceptedProviderRequestCount: 0,
+  waitingPaymentProviderRequestCount: 0,
+  paymentProcessingProviderRequestCount: 0,
+  confirmedProviderRequestCount: 0,
+  inProgressProviderRequestCount: 0,
+  completedProviderRequestCount: 1,
+  rejectedProviderRequestCount: 0,
+  cancelledProviderRequestCount: 0,
+  expiredProviderRequestCount: 0,
+  totalAmount: 1100,
+  totalPaidAmount: 1100,
+  totalRefundedAmount: 0,
+  outstandingAmount: 0,
+  providerRequests: [],
+  payments: [],
+  createdAt: "2026-11-20T00:00:00Z",
+  updatedAt: "2026-11-25T00:00:00Z",
+  confirmedAt: "2026-11-25T00:00:00Z",
+  completedAt: "2026-12-12T10:00:00Z",
+  cancelledAt: null,
+};
+
 describe("admin reports sub-module workspace", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.downloadPdf.mockResolvedValue("feasta-service-fees-report-2026-11-27.pdf");
+    mocks.loadPaymentDetails.mockResolvedValue({details: samplePaymentDetails});
+    mocks.loadBookingDetails.mockResolvedValue({booking: sampleBookingDetails});
     mocks.loadModule.mockImplementation(async (request) => {
       switch (request.module) {
         case "service_fees":
           return serviceFeesFixture;
         case "fee_withdrawals":
           return feeWithdrawalsFixture;
+        case "subscriptions":
+          return subscriptionsFixture;
         case "bookings":
           return bookingsFixture;
         case "providers":
@@ -260,7 +417,7 @@ describe("admin reports sub-module workspace", () => {
     });
   });
 
-  it("renders the 5 core sub-module tabs with Export PDF and Print, without Export Excel or standalone Customer Directory", () => {
+  it("renders the 6 core sub-module tabs with Export PDF and Print, without Export Excel or standalone Customer Directory", () => {
     render(
       <AdminReportsWorkspaceClient initialServiceFees={serviceFeesFixture} />,
     );
@@ -273,6 +430,7 @@ describe("admin reports sub-module workspace", () => {
     ).toEqual([
       "FEASTA Service Fees",
       "Fee Withdrawals",
+      "Provider Subscriptions",
       "Bookings & Cancellations",
       "Provider Performance",
       "Users Directory",
@@ -395,6 +553,226 @@ describe("admin reports sub-module workspace", () => {
     );
     expect(windowPrintSpy).not.toHaveBeenCalled();
     windowPrintSpy.mockRestore();
+  });
+
+  it("opens directly on the requested initialTab payload without an extra fetch", () => {
+    expect(parseAdminReportModuleTab("bookings")).toBe("bookings");
+    expect(parseAdminReportModuleTab(["providers", "users"])).toBe("providers");
+    expect(parseAdminReportModuleTab("invalid")).toBe("service_fees");
+    expect(parseAdminReportModuleTab(undefined)).toBe("service_fees");
+
+    render(
+      <AdminReportsWorkspaceClient
+        initialTab="bookings"
+        initialPayload={bookingsFixture}
+      />,
+    );
+
+    expect(
+      screen.getByRole("tab", {name: /Bookings & Cancellations/i}),
+    ).toHaveAttribute("aria-selected", "true");
+    const summary = screen.getByLabelText("Bookings & Cancellations summary");
+    expect(within(summary).getByText("Total bookings")).toBeVisible();
+    expect(within(summary).getByText("4")).toBeVisible();
+    expect(within(summary).getByText("Active")).toBeVisible();
+    expect(within(summary).getByText("Completed")).toBeVisible();
+    expect(within(summary).getByText("Cancelled")).toBeVisible();
+    expect(within(summary).getByText("Expired")).toBeVisible();
+    expect(
+      within(summary).queryByText("Cancellation rate"),
+    ).not.toBeInTheDocument();
+    expect(
+      buildPrintableReportSpec(bookingsFixture).summary.map((item) => [
+        item.label,
+        item.value,
+      ]),
+    ).toEqual([
+      ["Total bookings", "4"],
+      ["Active", "1"],
+      ["Completed", "1"],
+      ["Cancelled", "1"],
+      ["Expired", "1"],
+    ]);
+    expect(
+      screen.getByRole("table", {
+        name: "Bookings and cancellations report records",
+      }),
+    ).toBeVisible();
+    expect(mocks.loadModule).not.toHaveBeenCalled();
+  });
+
+  it("provides consistent View details drawers across all 5 report sub-modules and supports retry on load failure", async () => {
+    const user = userEvent.setup();
+    render(
+      <AdminReportsWorkspaceClient initialServiceFees={serviceFeesFixture} />,
+    );
+
+    // 1. FEASTA Service Fees -> PaymentDetailsDrawer (error + retry + loaded)
+    mocks.loadPaymentDetails.mockRejectedValueOnce(new Error("Temporary outage"));
+    const feesTable = screen.getByRole("table", {
+      name: "FEASTA service fees report records",
+    });
+    await user.click(
+      within(feesTable).getByRole("button", {name: "View details for BK-1001"}),
+    );
+    const paymentDialog = await screen.findByRole("dialog", {
+      name: "Payment details",
+    });
+    expect(
+      await within(paymentDialog).findByText("Temporary outage"),
+    ).toBeVisible();
+    await user.click(
+      within(paymentDialog).getByRole("button", {name: "Try again"}),
+    );
+    await waitFor(() => {
+      expect(mocks.loadPaymentDetails).toHaveBeenCalledTimes(2);
+      expect(
+        within(paymentDialog).getByRole("link", {name: /Open booking/i}),
+      ).toHaveAttribute("href", "/admin/bookings?search=BK-1001");
+    });
+    await user.click(
+      within(paymentDialog).getByRole("button", {name: /^Close$/}),
+    );
+
+    // 2. Fee Withdrawals -> ReportRecordDetailsDrawer
+    await user.click(screen.getByRole("tab", {name: /Fee Withdrawals/i}));
+    const withdrawalsTable = await screen.findByRole("table", {
+      name: "FEASTA fee withdrawals report records",
+    });
+    await user.click(
+      within(withdrawalsTable).getByRole("button", {
+        name: "View details for company_commission_wd_1",
+      }),
+    );
+    const withdrawalDialog = await screen.findByRole("dialog", {
+      name: "Fee withdrawal details",
+    });
+    expect(within(withdrawalDialog).getByText("₱432.20")).toBeVisible();
+    expect(
+      within(withdrawalDialog).getByRole("link", {name: /Open in Payments/i}),
+    ).toHaveAttribute("href", "/admin/payments");
+    await user.click(
+      within(withdrawalDialog).getByRole("button", {name: /^Close$/}),
+    );
+
+    // 3. Bookings & Cancellations -> BookingDetailsDrawer (error + retry + loaded)
+    await user.click(
+      screen.getByRole("tab", {name: /Bookings & Cancellations/i}),
+    );
+    const bookingsTable = await screen.findByRole("table", {
+      name: "Bookings and cancellations report records",
+    });
+    mocks.loadBookingDetails.mockRejectedValueOnce(new Error("Booking timeout"));
+    await user.click(
+      within(bookingsTable).getByRole("button", {
+        name: "View details for BK-1001",
+      }),
+    );
+    const bookingDialog = await screen.findByRole("dialog", {
+      name: "Booking BK-1001",
+    });
+    expect(
+      await within(bookingDialog).findByText("Booking timeout"),
+    ).toBeVisible();
+    await user.click(
+      within(bookingDialog).getByRole("button", {name: "Try again"}),
+    );
+    await waitFor(() => {
+      expect(mocks.loadBookingDetails).toHaveBeenCalledTimes(2);
+      expect(within(bookingDialog).getByText("Ormoc Pavilion")).toBeVisible();
+    });
+    expect(
+      within(bookingDialog).getByRole("link", {name: /Open in Bookings/i}),
+    ).toHaveAttribute("href", "/admin/bookings?search=BK-1001");
+    await user.click(
+      within(bookingDialog).getByRole("button", {name: /^Close$/}),
+    );
+
+    // 4. Provider Performance -> ReportRecordDetailsDrawer
+    await user.click(screen.getByRole("tab", {name: /Provider Performance/i}));
+    const providersTable = await screen.findByRole("table", {
+      name: "Provider performance and ratings report records",
+    });
+    await user.click(
+      within(providersTable).getByRole("button", {
+        name: "View details for Emerald Catering",
+      }),
+    );
+    const providerDialog = await screen.findByRole("dialog", {
+      name: "Provider performance details",
+    });
+    expect(within(providerDialog).getByText("91.7%")).toBeVisible();
+    expect(
+      within(providerDialog).getByRole("link", {name: /Open in Providers/i}),
+    ).toHaveAttribute("href", "/admin/providers?q=Emerald%20Catering");
+    await user.click(
+      within(providerDialog).getByRole("button", {name: /^Close$/}),
+    );
+
+    // 5. Users Directory -> ReportRecordDetailsDrawer
+    await user.click(screen.getByRole("tab", {name: /Users Directory/i}));
+    const usersTable = await screen.findByRole("table", {
+      name: "Users directory report records",
+    });
+    await user.click(
+      within(usersTable).getByRole("button", {
+        name: "View details for Sophia Ranalan",
+      }),
+    );
+    const userDialog = await screen.findByRole("dialog", {
+      name: "User details",
+    });
+    expect(within(userDialog).getByText("sophia@example.test")).toBeVisible();
+    expect(within(userDialog).getByText("09171234567")).toBeVisible();
+    expect(
+      within(userDialog).getByRole("link", {name: /Open in Users/i}),
+    ).toHaveAttribute("href", "/admin/users");
+    await user.click(
+      within(userDialog).getByRole("button", {name: /^Close$/}),
+    );
+  });
+
+  it("loads Provider Subscriptions report tab with dynamic status filter, View details drawer, and deep-link tab parsing", async () => {
+    const user = userEvent.setup();
+    expect(parseAdminReportModuleTab("subscriptions")).toBe("subscriptions");
+
+    render(
+      <AdminReportsWorkspaceClient
+        initialTab="subscriptions"
+        initialPayload={subscriptionsFixture}
+      />,
+    );
+
+    const summary = screen.getByLabelText("Provider Subscriptions summary");
+    expect(within(summary).getByText("Subscription payments")).toBeVisible();
+    expect(within(summary).getByText("Active Premium")).toBeVisible();
+    expect(within(summary).getByText("Subscription revenue")).toBeVisible();
+    expect(within(summary).getByText("Available to withdraw")).toBeVisible();
+
+    const statusSelect = screen.getByRole("combobox", {
+      name: "Subscription payment status",
+    });
+    expect(
+      within(statusSelect)
+        .getAllByRole("option")
+        .map((opt) => opt.textContent?.trim()),
+    ).toEqual(["All statuses", "Paid"]);
+
+    const table = screen.getByRole("table", {
+      name: "Provider subscriptions report records",
+    });
+    expect(within(table).getByText("Emerald Catering")).toBeVisible();
+
+    await user.click(
+      within(table).getByRole("button", {name: "View details for psub_001"}),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Subscription payment details",
+    });
+    expect(within(dialog).getByText("Credited to wallet")).toBeVisible();
+    expect(
+      within(dialog).getByRole("link", {name: /Open in Subscriptions/i}),
+    ).toHaveAttribute("href", "/admin/payments?tab=subscriptions");
   });
 });
 

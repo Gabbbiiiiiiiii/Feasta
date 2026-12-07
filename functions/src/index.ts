@@ -222,7 +222,11 @@ export {
 export {
   createProviderSubscriptionCheckout,
   completeProviderSubscriptionSandboxCheckout,
+  requestCompanySubscriptionWithdrawal,
 } from "./provider-subscription/provider-subscription-billing.js";
+export {
+  reconcileProviderSubscriptions,
+} from "./provider-subscription/provider-subscription-reconciler.js";
 export {
   refreshProviderPayoutAccount,
   saveProviderPayoutActivationProfile,

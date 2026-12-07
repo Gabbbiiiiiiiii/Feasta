@@ -160,6 +160,7 @@ export async function updateAdminProviderSubscriptionCatalog(
       current.premium.introPriceInCentavos === input.premiumIntroPriceInCentavos &&
       current.premium.maxPackageGalleryImages === input.premiumMaxPackageGalleryImages &&
       current.premium.discoveryBoostWeight === input.premiumDiscoveryBoostWeight &&
+      current.billingPeriodDays === input.billingPeriodDays &&
       current.gracePeriodDays === input.gracePeriodDays;
 
     if (unchanged) {
@@ -172,7 +173,7 @@ export async function updateAdminProviderSubscriptionCatalog(
       schemaVersion: 1 as const,
       isPublic: true as const,
       currencyCode: "PHP" as const,
-      billingPeriodDays: current.billingPeriodDays,
+      billingPeriodDays: input.billingPeriodDays,
       gracePeriodDays: input.gracePeriodDays,
       catalogVersion: nextVersion,
       catalogEffectiveAt: timestamp,
@@ -223,6 +224,7 @@ export async function updateAdminProviderSubscriptionCatalog(
       after: {
         ...current,
         catalogVersion: nextVersion,
+        billingPeriodDays: next.billingPeriodDays,
         gracePeriodDays: next.gracePeriodDays,
         basic: next.basic,
         premium: next.premium,

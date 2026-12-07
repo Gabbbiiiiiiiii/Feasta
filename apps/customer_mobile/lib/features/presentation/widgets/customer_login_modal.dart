@@ -7,8 +7,8 @@ import '../../authentication/application/customer_auth_scope.dart';
 import '../../authentication/application/customer_auth_controller.dart';
 import '../../authentication/domain/customer_login.dart';
 import '../../authentication/domain/auth_account_state.dart';
+import '../screens/customer_register_screen.dart';
 import '../screens/forgot_password_screen.dart';
-import '../screens/role_selection_screen.dart';
 import 'customer_login_panel.dart';
 import '../../authentication/presentation/authentication_loading.dart';
 
@@ -17,6 +17,7 @@ Future<bool> showCustomerLoginModal(
   String intendedLocation = CustomerAppLocations.login,
   String? contextMessage,
   CustomerLoginGateway? loginGateway,
+  WidgetBuilder? customerRegistrationBuilder,
 }) async {
   final authenticationController = CustomerAuthenticationScope.maybeOf(context);
 
@@ -121,7 +122,9 @@ Future<bool> showCustomerLoginModal(
 
                     rootNavigator.push(
                       MaterialPageRoute(
-                        builder: (_) => const RoleSelectionScreen(),
+                        builder:
+                            customerRegistrationBuilder ??
+                            (_) => const CustomerRegisterScreen(),
                       ),
                     );
                   },
