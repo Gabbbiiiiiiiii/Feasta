@@ -26,25 +26,47 @@ test('Manila 72/48/24/0 boundaries and strict immutable v3 parser', () => {
   }
   assert.throws(() => frozenBookingPolicyTimingV3({...request(), remainingBalanceTimingSchemaVersion: 2}));
 });
-for (const [offset, eligible] of [[-1000, true], [0, true], [1000, false]]) {
-  test(`submission cutoff offset ${offset} freezes eligibility`, () => {
+for (const offset of [-1000, 0, 1000, 24 * 3600000]) {
+  test(`submission v3 offset ${offset} keeps deposit eligible regardless of 72h boundary`, () => {
     const submitted = new Date(timing.depositEligibilityCutoffAt.getTime() + offset);
     const evaluated = evaluateSubmissionPaymentEligibility({eventDate: event, eventTime: '18:00',
       submissionTime: submitted, packagePaymentTerms: terms, bookingPaymentPolicySnapshot: policy});
-    assert.equal(evaluated.depositEligible, eligible);
-    const evidence = {initialPaymentEligibilitySchemaVersion: 2, bookingPaymentPolicySnapshot: policy,
+    assert.equal(evaluated.depositEligible, true);
+    assert.equal(evaluated.depositMinimumNoticeHours, null);
+    assert.equal(evaluated.reason, 'deposit_eligible');
+    const evidence = {initialPaymentEligibilitySchemaVersion: 3, bookingPaymentPolicySnapshot: policy,
       initialPaymentEligibility: {...evaluated, evaluatedAt: Timestamp.fromDate(submitted),
         submittedAt: Timestamp.fromDate(submitted), eventStartAt: Timestamp.fromDate(event)}};
     for (const delay of [300000, 8 * 3600000]) {
       const accepted = {...evidence, acceptedAt: Timestamp.fromMillis(submitted.getTime() + delay)};
       assert.doesNotThrow(() => enforceInitialPaymentEligibility(accepted, 'full'));
-      if (eligible) assert.doesNotThrow(() => enforceInitialPaymentEligibility(accepted, 'minimum'));
-      else assert.throws(() => enforceInitialPaymentEligibility(accepted, 'minimum'));
+      assert.doesNotThrow(() => enforceInitialPaymentEligibility(accepted, 'minimum'));
     }
     assert.throws(() => enforceInitialPaymentEligibility({...evidence, initialPaymentEligibility: {
       ...evidence.initialPaymentEligibility, submittedAt: Timestamp.fromMillis(submitted.getTime() + 1)}}, 'full'));
   });
 }
+
+test('historical v2 short-notice eligibility evidence remains valid and enforced', () => {
+  const submitted = new Date(timing.depositEligibilityCutoffAt.getTime() + 1000);
+  const legacyV2 = {
+    initialPaymentEligibilitySchemaVersion: 2,
+    bookingPaymentPolicySnapshot: policy,
+    initialPaymentEligibility: {
+      authorityTimeSource: 'booking_submission',
+      submittedAt: Timestamp.fromDate(submitted),
+      evaluatedAt: Timestamp.fromDate(submitted),
+      eventStartAt: Timestamp.fromDate(event),
+      depositAllowed: true,
+      depositMinimumNoticeHours: 72,
+      depositEligible: false,
+      mode: 'full_only',
+      reason: 'short_notice',
+    },
+  };
+  assert.doesNotThrow(() => enforceInitialPaymentEligibility(legacyV2, 'full'));
+  assert.throws(() => enforceInitialPaymentEligibility(legacyV2, 'minimum'));
+});
 test('new booking submission closes exactly at T-24', () => {
   const deadline = timing.hardPaymentDeadlineAt.getTime();
 

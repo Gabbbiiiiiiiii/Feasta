@@ -12,7 +12,7 @@ export const SEARCH_STATUS_GROUPS = {
   confirmed: ["confirmed"],
   in_progress: ["in_progress"],
   completed: ["completed"],
-  cancelled_or_expired: ["cancelled", "expired"],
+  cancelled_or_expired: ["cancelled", "rejected", "expired"],
 } as const;
 export type SearchStatus = keyof typeof SEARCH_STATUS_GROUPS;
 export type SearchInput = {

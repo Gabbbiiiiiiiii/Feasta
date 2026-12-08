@@ -40,6 +40,7 @@ import {resolveVerificationDocumentPolicy} from "@/lib/documents/verification-do
 import {adminAuth, adminDb} from "@/lib/firebase/admin";
 import {logWebSecurityEvent} from "@/lib/security/logging";
 import {
+  isRecentAuthTime,
   isRoleAllowed,
   isSafeRelativeReturnTo,
   sessionCookiePolicy,
@@ -112,7 +113,7 @@ export async function createSession(idToken: string): Promise<{
 }> {
   const decoded = await adminAuth.verifyIdToken(idToken, true);
   const nowSeconds = Math.floor(Date.now() / 1000);
-  if (nowSeconds - decoded.auth_time > 5 * 60 || decoded.auth_time > nowSeconds) {
+  if (!isRecentAuthTime(decoded.auth_time, nowSeconds)) {
     throw new Error("Recent sign-in is required.");
   }
 

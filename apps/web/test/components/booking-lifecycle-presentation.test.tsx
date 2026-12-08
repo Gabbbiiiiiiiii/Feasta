@@ -46,6 +46,10 @@ it('inspects all active linked requests and preserves parent and terminal preced
 it('uses Manila overnight end and rejects disagreeing start evidence', () => {
  expect(lifecycleEvidence({...raw,eventTime:'22:00',eventEndTime:'01:00'}).end).toBe(Date.parse('2026-10-17T17:00:00Z'));
  expect(lifecycleEvidence({...raw,eventStartAt:'2026-10-17T03:00:00Z'}).end).toBeNull();
+ expect(lifecycleEvidence({...raw,serviceTier:'drop_off',eventEndTime:null}).end).toBe(Date.parse('2026-10-17T00:14:00Z'));
+ expect(lifecycleEvidence({...raw,serviceTier:'drop_off',eventEndTime:''}).end).toBe(Date.parse('2026-10-17T00:14:00Z'));
+ expect(lifecycleEvidence({...raw,serviceTier:'drop_off',eventEndTime:'25:00'}).end).toBeNull();
+ expect(lifecycleEvidence({...raw,serviceTier:'buffet_setup',eventEndTime:null}).end).toBeNull();
 });
 it('hydrates deterministically then updates customer/provider and desktop/mobile at the boundary', () => {
  vi.useFakeTimers();vi.setSystemTime(end-1);

@@ -96,6 +96,38 @@ test("browser cannot supply payment policy or eligibility evidence", () => {
     assert.throws(() => rejectClientBookingFinancialAuthority({[field]: true}), {code: "invalid-argument"});
   }
 });
+test("submission v3 allows deposit under 72 hours for deposit_then_balance packages while keeping v1/v2 valid", () => {
+  const {evaluateSubmissionPaymentEligibility} = require("../lib/payments/initial-payment-eligibility.js");
+  const submitted = new Date("2026-10-23T18:00:00+08:00"); // 40 hours before Oct 25 10:00
+  const evaluated = evaluateSubmissionPaymentEligibility({
+    eventDate: new Date("2026-10-25T00:00:00+08:00"),
+    eventTime: "10:00",
+    submissionTime: submitted,
+    packagePaymentTerms: terms,
+    bookingPaymentPolicySnapshot: policy(),
+  });
+  assert.equal(evaluated.depositEligible, true);
+  assert.equal(evaluated.depositMinimumNoticeHours, null);
+  assert.equal(evaluated.mode, "minimum_or_full");
+  assert.equal(evaluated.reason, "deposit_eligible");
+  const v3Request = {
+    bookingPaymentPolicySnapshot: policy(),
+    initialPaymentEligibilitySchemaVersion: 3,
+    initialPaymentEligibility: {
+      ...evaluated,
+      submittedAt: Timestamp.fromDate(submitted),
+      evaluatedAt: Timestamp.fromDate(submitted),
+      eventStartAt: Timestamp.fromDate(evaluated.eventStartAt),
+    },
+  };
+  assert.doesNotThrow(() => enforceInitialPaymentEligibility(v3Request, "minimum"));
+  assert.doesNotThrow(() => enforceInitialPaymentEligibility(v3Request, "full"));
+  assert.throws(() => enforceInitialPaymentEligibility({
+    ...v3Request,
+    initialPaymentEligibility: {...v3Request.initialPaymentEligibility, depositMinimumNoticeHours: 72},
+  }, "minimum"), {code: "failed-precondition"});
+});
+
 test("submission freezes policy and acceptance uses it before checkout enforcement", () => {
   const submission = fs.readFileSync(path.join(__dirname, "../src/bookings/submit-booking-request.ts"), "utf8");
   assert.match(submission, /loadBookingPaymentPolicySnapshot\(\{\s*transaction, packageId, packageData/);

@@ -94,7 +94,7 @@ function buildPendingCateringRequest({paymentPolicy = "deposit_then_balance", su
     eventEndTime: "22:00",
     packagePaymentTerms: terms,
     bookingPaymentPolicySnapshot: POLICY_ALLOWED,
-    initialPaymentEligibilitySchemaVersion: 2,
+    initialPaymentEligibilitySchemaVersion: 3,
     initialPaymentEligibility: {
       ...evaluated,
       evaluatedAt: Timestamp.fromDate(submittedAt),
@@ -215,14 +215,20 @@ test("makeArrangedPaymentOffer validates amounts, Manila deadlines, and 48h cuto
   assert.throws(() => parseArrangedPaymentOffer(acceptedLate), {code: "failed-precondition"});
 });
 
-test("requireArrangedPaymentEligibility allows both Full Payment and Down Payment catering packages >= 72h ahead", () => {
+test("requireArrangedPaymentEligibility allows both Full Payment and Down Payment catering packages without a 72h cutoff", () => {
   assert.doesNotThrow(() => requireArrangedPaymentEligibility(buildPendingCateringRequest({paymentPolicy: "deposit_then_balance"}), true));
   assert.doesNotThrow(() => requireArrangedPaymentEligibility(buildPendingCateringRequest({paymentPolicy: "full_payment"}), true));
 
-  // Disallowed by policy or short notice (< 72h)
-  assert.throws(() => requireArrangedPaymentEligibility(buildPendingCateringRequest(), false), {code: "failed-precondition"});
+  // Short-notice submissions (< 72h) are now eligible when down payments are allowed
   const shortNotice = buildPendingCateringRequest({submittedAt: new Date(STANDARD_TIMING.depositEligibilityCutoffAt.getTime() + 1000)});
-  assert.throws(() => requireArrangedPaymentEligibility(shortNotice, true), {code: "failed-precondition"});
+  assert.doesNotThrow(() => requireArrangedPaymentEligibility(shortNotice, true));
+
+  // Historical schema v2 requests remain eligible too
+  const legacyV2 = {...buildPendingCateringRequest(), initialPaymentEligibilitySchemaVersion: 2};
+  assert.doesNotThrow(() => requireArrangedPaymentEligibility(legacyV2, true));
+
+  // Disallowed by policy or non-catering addon still fails closed
+  assert.throws(() => requireArrangedPaymentEligibility(buildPendingCateringRequest(), false), {code: "failed-precondition"});
   assert.throws(() => requireArrangedPaymentEligibility({...buildPendingCateringRequest(), type: "addon"}, true), {code: "failed-precondition"});
 });
 

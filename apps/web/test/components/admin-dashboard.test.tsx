@@ -93,7 +93,11 @@ beforeEach(() => {
       { role: "provider", isActive: true }, { role: "provider", isActive: false },
       { role: "admin", isActive: true },
     ],
-    mainEvents: [{ status: "confirmed" }, { status: "completed" }, { status: "cancelled" }],
+    mainEvents: [
+      { status: "confirmed", eventDate: Timestamp.fromDate(new Date("2026-10-01T00:00:00.000Z")) },
+      { status: "completed" },
+      { status: "cancelled" },
+    ],
     providerRequests: [{ mainEventId: "event-one" }, { mainEventId: "event-one" }],
     providerVerifications: [{ status: "submitted" }, { status: "under_review" }, { status: "approved" }],
     payments: [
@@ -191,7 +195,13 @@ describe("Admin dashboard financial and population metrics", () => {
     expect(within(summary).getByText("2 customers · 2 providers")).toBeInTheDocument();
     const bookings = within(summary).getByRole("link", { name: /Total bookings/ });
     expect(within(bookings).getByText("3")).toBeInTheDocument();
-    expect(bookings).toHaveTextContent("1 active · 1 completed");
+    expect(bookings).toHaveTextContent("All time");
+    expect(bookings).not.toHaveTextContent(/this month/i);
+    expect(bookings).toHaveTextContent("1 active");
+    expect(bookings).not.toHaveTextContent(/pending/i);
+    expect(bookings).toHaveTextContent("1 completed · 1 cancelled");
+    expect(bookings).not.toHaveTextContent(/expired/i);
+    expect(within(summary).queryByRole("button", { name: /How it works/i })).not.toBeInTheDocument();
     expect(within(summary).getByText("1 submitted · 1 under review")).toBeInTheDocument();
     expect(within(summary).queryByRole("link", { name: /FEASTA Revenue/i })).not.toBeInTheDocument();
     expect(within(summary).getByRole("link", { name: /Total users/ })).toHaveAttribute("href", "/admin/users");
@@ -290,6 +300,123 @@ describe("Admin dashboard financial and population metrics", () => {
 
     for (let i = 0; i < 4; i++) await user.tab();
     expect(complaintLink).toHaveFocus();
+  });
+
+  it("computes exact per-status booking breakdown and Manila calendar-month counts while excluding drafts, rejected from pending, and past-dated active events", async () => {
+    database.rows.mainEvents = [
+      { status: "pending_provider_approval", createdAt: Timestamp.fromDate(new Date("2026-08-31T15:59:59.999Z")) },
+      { status: "needs_provider_replacement", createdAt: Timestamp.fromDate(new Date("2026-08-31T16:00:00.000Z")) },
+      { status: "rejected", createdAt: Timestamp.fromDate(new Date("2026-09-05T02:00:00.000Z")) },
+      { status: "waiting_for_down_payment", createdAt: Timestamp.fromDate(new Date("2026-09-10T02:00:00.000Z")) },
+      // Confirmed for today in Asia/Manila (Sep 28 00:00 Manila = Sep 27 16:00Z) -> active
+      { status: "confirmed", eventDate: Timestamp.fromDate(new Date("2026-09-27T16:00:00.000Z")), createdAt: Timestamp.fromDate(new Date("2026-09-15T06:00:00.000Z")) },
+      // Confirmed for yesterday in Asia/Manila (Sep 27 23:59:59.999 Manila = Sep 27 15:59:59.999Z) -> pastDateBookings
+      { status: "confirmed", eventDate: Timestamp.fromDate(new Date("2026-09-27T15:59:59.999Z")), createdAt: Timestamp.fromDate(new Date("2026-08-10T00:00:00.000Z")) },
+      // In progress for upcoming date -> active
+      { status: "in_progress", eventDate: Timestamp.fromDate(new Date("2026-09-29T00:00:00.000Z")), createdAt: Timestamp.fromDate(new Date("2026-07-01T00:00:00.000Z")) },
+      { status: "completed", createdAt: Timestamp.fromDate(new Date("2026-06-01T00:00:00.000Z")) },
+      { status: "cancelled", createdAt: Timestamp.fromDate(new Date("2026-09-20T00:00:00.000Z")) },
+      { status: "expired", createdAt: Timestamp.fromDate(new Date("2026-05-01T00:00:00.000Z")) },
+      { status: "draft", createdAt: Timestamp.fromDate(new Date("2026-09-25T00:00:00.000Z")) },
+    ];
+
+    const dashboard = await getAdminDashboardData();
+    expect(dashboard.bookingSummary).toEqual({
+      totalBookings: 10,
+      activeBookings: 2,
+      pendingBookings: 2,
+      pastDateBookings: 1,
+      confirmedBookings: 2,
+      inProgressBookings: 1,
+      completedBookings: 1,
+      rejectedBookings: 2,
+      closedBookings: 2,
+      draftBookings: 1,
+      bookingsThisMonth: 5,
+      currentMonthLabel: "Sep 2026",
+      byStatus: {
+        pending_provider_approval: 1,
+        needs_provider_replacement: 1,
+        waiting_for_down_payment: 1,
+        confirmed: 2,
+        in_progress: 1,
+        completed: 1,
+        rejected: 1,
+        cancelled: 1,
+        expired: 1,
+      },
+    });
+    expect(
+      dashboard.bookingSummary.activeBookings +
+      dashboard.bookingSummary.pastDateBookings +
+      dashboard.bookingSummary.pendingBookings +
+      dashboard.bookingSummary.completedBookings +
+      dashboard.bookingSummary.rejectedBookings +
+      dashboard.bookingSummary.closedBookings,
+    ).toBe(dashboard.bookingSummary.totalBookings);
+    expect(dashboard.statistics.totalBookings).toBe(10);
+    expect(dashboard.statistics.activeBookings).toBe(2);
+    expect(dashboard.statistics.completedBookings).toBe(1);
+  });
+
+  it("counts only today/upcoming confirmed and in_progress as active bookings and shows rejected and past-date counts separately", async () => {
+    database.rows.mainEvents = [
+      { status: "pending_provider_approval", createdAt: Timestamp.fromDate(new Date("2026-09-02T00:00:00.000Z")) },
+      { status: "waiting_for_down_payment", createdAt: Timestamp.fromDate(new Date("2026-09-05T00:00:00.000Z")) },
+      { status: "rejected", createdAt: Timestamp.fromDate(new Date("2026-08-05T00:00:00.000Z")) },
+      { status: "needs_provider_replacement", createdAt: Timestamp.fromDate(new Date("2026-08-06T00:00:00.000Z")) },
+      { status: "confirmed", eventDate: Timestamp.fromDate(new Date("2026-10-05T00:00:00.000Z")), createdAt: Timestamp.fromDate(new Date("2026-09-12T00:00:00.000Z")) },
+      { status: "confirmed", eventDate: Timestamp.fromDate(new Date("2026-09-01T00:00:00.000Z")), createdAt: Timestamp.fromDate(new Date("2026-08-15T00:00:00.000Z")) },
+      { status: "in_progress", eventDate: Timestamp.fromDate(new Date("2026-09-28T02:00:00.000Z")), createdAt: Timestamp.fromDate(new Date("2026-08-20T00:00:00.000Z")) },
+      { status: "completed", createdAt: Timestamp.fromDate(new Date("2026-08-01T00:00:00.000Z")) },
+      { status: "cancelled", createdAt: Timestamp.fromDate(new Date("2026-08-09T00:00:00.000Z")) },
+      { status: "expired", createdAt: Timestamp.fromDate(new Date("2026-08-10T00:00:00.000Z")) },
+      { status: "draft", createdAt: Timestamp.fromDate(new Date("2026-09-20T00:00:00.000Z")) },
+    ];
+
+    render(await AdminPage());
+
+    const summary = screen.getByRole("region", { name: "Platform summary" });
+    const bookingsLink = within(summary).getByRole("link", { name: /Total bookings/ });
+    expect(within(bookingsLink).getByText("10")).toBeInTheDocument();
+    expect(bookingsLink).toHaveTextContent("All time · +3 this month");
+    expect(bookingsLink).toHaveTextContent("2 active · 2 pending · 1 past date");
+    expect(bookingsLink).toHaveTextContent("1 completed · 2 rejected");
+    expect(bookingsLink).toHaveTextContent("1 cancelled · 1 expired");
+    expect(within(summary).queryByRole("button", { name: /How it works/i })).not.toBeInTheDocument();
+  });
+
+  it("omits zero-count status segments dynamically when they have no bookings", async () => {
+    database.rows.mainEvents = [
+      { status: "confirmed", eventDate: Timestamp.fromDate(new Date("2026-10-05T00:00:00.000Z")), createdAt: Timestamp.fromDate(new Date("2026-09-12T00:00:00.000Z")) },
+      { status: "completed", createdAt: Timestamp.fromDate(new Date("2026-08-01T00:00:00.000Z")) },
+      { status: "rejected", createdAt: Timestamp.fromDate(new Date("2026-08-05T00:00:00.000Z")) },
+    ];
+
+    render(await AdminPage());
+
+    const summary = screen.getByRole("region", { name: "Platform summary" });
+    const bookingsLink = within(summary).getByRole("link", { name: /Total bookings/ });
+    expect(within(bookingsLink).getByText("3")).toBeInTheDocument();
+    expect(bookingsLink).toHaveTextContent("1 active");
+    expect(bookingsLink).toHaveTextContent("1 completed · 1 rejected");
+    expect(bookingsLink).not.toHaveTextContent(/pending/i);
+    expect(bookingsLink).not.toHaveTextContent(/past date/i);
+    expect(bookingsLink).not.toHaveTextContent(/cancelled/i);
+    expect(bookingsLink).not.toHaveTextContent(/expired/i);
+  });
+
+  it("renders clean zero-booking copy when no bookings exist", async () => {
+    database.rows.mainEvents = [];
+    render(await AdminPage());
+
+    const summary = screen.getByRole("region", { name: "Platform summary" });
+    const bookingsLink = within(summary).getByRole("link", { name: /Total bookings/ });
+    expect(within(bookingsLink).getByText("0")).toBeInTheDocument();
+    expect(bookingsLink).toHaveTextContent("All time");
+    expect(bookingsLink).not.toHaveTextContent(/this month/i);
+    expect(bookingsLink).toHaveTextContent("No bookings yet");
+    expect(bookingsLink).not.toHaveTextContent(/pending|active|completed|rejected|cancelled/i);
   });
 
 });

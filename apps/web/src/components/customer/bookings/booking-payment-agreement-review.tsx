@@ -215,9 +215,10 @@ export function BookingPaymentAgreementReview({
               </dd>
             </dl>
 
-            {(agreement.depositEligible ||
-              agreement.eligibilityReason ===
-                "short_notice") && (
+            {agreement.depositEligibilityCutoffAt &&
+              (agreement.depositEligible ||
+                agreement.eligibilityReason ===
+                  "short_notice") && (
               <div className="rounded-xl bg-white px-4 py-3">
                 <p className="text-xs font-bold uppercase tracking-wide text-feasta-text-secondary">Deposit eligibility cutoff</p>
                 <p className="mt-1 font-bold text-foreground">
@@ -229,21 +230,31 @@ export function BookingPaymentAgreementReview({
             )}
 
             {agreement.depositEligible ? (
-              <p>
-                The deposit option is
-                currently available.
-                Submit this booking on
-                or before{" "}
-                {agreementTime(
-                  agreement.depositEligibilityCutoffAt,
-                )}{" "}
-                to keep the deposit
-                option. Deposit
-                eligibility is
-                finalized when the
-                booking request is
-                submitted.
-              </p>
+              agreement.depositEligibilityCutoffAt ? (
+                <p>
+                  The deposit option is
+                  currently available.
+                  Submit this booking on
+                  or before{" "}
+                  {agreementTime(
+                    agreement.depositEligibilityCutoffAt,
+                  )}{" "}
+                  to keep the deposit
+                  option. Deposit
+                  eligibility is
+                  finalized when the
+                  booking request is
+                  submitted.
+                </p>
+              ) : (
+                <p>
+                  The down payment option is
+                  available for this booking.
+                  Payment terms are finalized
+                  when the booking request is
+                  submitted.
+                </p>
+              )
             ) : agreement.eligibilityReason ===
               "short_notice" ? (
               <p>
@@ -263,93 +274,110 @@ export function BookingPaymentAgreementReview({
             )}
 
             {agreement.depositEligible && (
-              <>
-                <p>
-                  Remaining balance
-                  becomes due:{" "}
-                  {agreementTime(
-                    agreement.remainingBalanceDueAt,
-                  )}
-                </p>
-
-                <p>
-                  Final payment
-                  deadline:{" "}
-                  {agreementTime(
-                    agreement.hardPaymentDeadlineAt,
-                  )}
-                </p>
-
-                <h5 className="font-extrabold text-foreground">Failure to Pay Remaining Balance</h5>
-
-                <p>
-                  If the remaining
-                  balance is not
-                  settled by{" "}
-                  {agreementTime(
-                    agreement.hardPaymentDeadlineAt,
-                  )}
-                  , this booking will
-                  be automatically
-                  cancelled and will
-                  not enter the
-                  Preparation Period.
-                  A payment started
-                  before the deadline
-                  may await final
-                  confirmation.
-                </p>
-
-                <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-3 rounded-xl border border-feasta-border-soft bg-white p-4 [&_dt]:text-feasta-text-secondary [&_dd]:break-words [&_dd]:font-bold [&_dd]:text-foreground">
-                  <dt>
-                    Refund to you
-                  </dt>
-
-                  <dd>
-                    {money(
-                      agreement
-                        .paymentDefaultAllocation!
-                        .customerDefaultRefundAmountInCentavos,
+              agreement.paymentDefaultAllocation ? (
+                <>
+                  <p>
+                    Remaining balance
+                    becomes due:{" "}
+                    {agreementTime(
+                      agreement.remainingBalanceDueAt,
                     )}
-                  </dd>
+                  </p>
 
-                  <dt>
-                    Provider
-                    reservation
-                    compensation
-                  </dt>
-
-                  <dd>
-                    {money(
-                      agreement
-                        .paymentDefaultAllocation!
-                        .providerReservationCompAmountInCentavos,
+                  <p>
+                    Final payment
+                    deadline:{" "}
+                    {agreementTime(
+                      agreement.hardPaymentDeadlineAt,
                     )}
-                  </dd>
+                  </p>
 
-                  <dt>
-                    FEASTA
-                    cancellation/platform
-                    fee
-                  </dt>
+                  <h5 className="font-extrabold text-foreground">Failure to Pay Remaining Balance</h5>
 
-                  <dd>
-                    {money(
-                      agreement
-                        .paymentDefaultAllocation!
-                        .feastaCancellationFeeAmountInCentavos,
+                  <p>
+                    If the remaining
+                    balance is not
+                    settled by{" "}
+                    {agreementTime(
+                      agreement.hardPaymentDeadlineAt,
                     )}
-                  </dd>
-                </dl>
+                    , this booking will
+                    be automatically
+                    cancelled and will
+                    not enter the
+                    Preparation Period.
+                    A payment started
+                    before the deadline
+                    may await final
+                    confirmation.
+                  </p>
 
-                <p>
-                  This payment-default
-                  rule is separate
-                  from the
-                  Cancellation Refund
-                  Policy.
-                </p>
-              </>
+                  <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-3 rounded-xl border border-feasta-border-soft bg-white p-4 [&_dt]:text-feasta-text-secondary [&_dd]:break-words [&_dd]:font-bold [&_dd]:text-foreground">
+                    <dt>
+                      Refund to you
+                    </dt>
+
+                    <dd>
+                      {money(
+                        agreement
+                          .paymentDefaultAllocation
+                          .customerDefaultRefundAmountInCentavos,
+                      )}
+                    </dd>
+
+                    <dt>
+                      Provider
+                      reservation
+                      compensation
+                    </dt>
+
+                    <dd>
+                      {money(
+                        agreement
+                          .paymentDefaultAllocation
+                          .providerReservationCompAmountInCentavos,
+                      )}
+                    </dd>
+
+                    <dt>
+                      FEASTA
+                      cancellation/platform
+                      fee
+                    </dt>
+
+                    <dd>
+                      {money(
+                        agreement
+                          .paymentDefaultAllocation
+                          .feastaCancellationFeeAmountInCentavos,
+                      )}
+                    </dd>
+                  </dl>
+
+                  <p>
+                    This payment-default
+                    rule is separate
+                    from the
+                    Cancellation Refund
+                    Policy.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Remaining balance is due 24 hours before the scheduled event start:{" "}
+                    {agreementTime(
+                      agreement.hardPaymentDeadlineAt,
+                    )}
+                    .
+                  </p>
+
+                  <p>
+                    Late balances remain payable online and are not automatically cancelled.
+                    Full payment is required before preparation and service begin.
+                  </p>
+                </>
+              )
             )}
 
             <p>

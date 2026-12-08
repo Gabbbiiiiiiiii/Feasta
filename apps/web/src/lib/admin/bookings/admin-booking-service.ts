@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import {hasBookingSettlement, projectBookingPayment} from "@/lib/payments/booking-payment-projection";
 import {bookingFinancialStatistics, bookingPaymentTotals, PARTIAL_REFUND_STATISTICS_LIMIT} from "./booking-payment-accounting";
 import {bookingOutstanding} from "./booking-outstanding";
@@ -26,6 +27,7 @@ import {
 
 import type {
   AdminBooking,
+  AdminBookingCompletionHold,
   AdminBookingCustomer,
   AdminBookingDetailsResult,
   AdminBookingFilters,
@@ -49,6 +51,12 @@ const COLLECTIONS = {
   providerRequests: "providerRequests",
   payments: "payments",
   providers: "providers",
+  providerEarnings: "providerEarnings",
+  providerSettlements: "providerSettlements",
+  companyProviderAdvances: "companyProviderAdvances",
+  companyAdvancePayouts: "companyAdvancePayouts",
+  complaints: "complaints",
+  users: "users",
 } as const;
 
 const WHERE_IN_LIMIT = 30;
@@ -96,6 +104,10 @@ type BookingCursor = {
 type ProviderSummary = {
   ownerId: string | null;
   businessName: string;
+  isActive: boolean;
+  isDeleted: boolean;
+  isSuspended: boolean;
+  verificationStatus: string | null;
 };
 
 type BookingRelations = {
@@ -107,6 +119,9 @@ type BookingRelations = {
     string,
     AdminBookingPayment[]
   >;
+  requestDocsById: Map<string, QueryDocumentSnapshot<DocumentData>>;
+  paymentDocsByRequestId: Map<string, QueryDocumentSnapshot<DocumentData>[]>;
+  providersById: Map<string, ProviderSummary>;
 };
 
 export async function getAdminBookingPage(
@@ -196,6 +211,7 @@ const sortDirection =
       const relations = await loadBookingRelations(
         batch.docs.map((document) => document.id),
       );
+      await hydrateCompletionHoldDiagnostics(batch.docs, relations);
 
       for (const document of batch.docs) {
         const booking = mapBookingDocument(document, relations);
@@ -258,6 +274,7 @@ const sortDirection =
   const relations = await loadBookingRelations(
     visibleDocuments.map((document) => document.id),
   );
+  await hydrateCompletionHoldDiagnostics(visibleDocuments, relations);
 
   const bookings = visibleDocuments.map((document) =>
     mapBookingDocument(document, relations),
@@ -305,6 +322,7 @@ export async function getAdminBookingDetails(
   const relations = await loadBookingRelations([
     normalizedBookingId,
   ]);
+  await hydrateCompletionHoldDiagnostics([snapshot], relations);
 
   return {
     booking: mapBookingDocument(
@@ -456,6 +474,7 @@ async function searchBookings(
   const relations = await loadBookingRelations(
     matchingDocuments.map((document) => document.id),
   );
+  await hydrateCompletionHoldDiagnostics(matchingDocuments, relations);
 
   const bookings = matchingDocuments.map((document) =>
     mapBookingDocument(document, relations),
@@ -514,6 +533,9 @@ async function loadBookingRelations(
     return {
       requestsByMainEventId: new Map(),
       paymentsByMainEventId: new Map(),
+      requestDocsById: new Map(),
+      paymentDocsByRequestId: new Map(),
+      providersById: new Map(),
     };
   }
 
@@ -579,7 +601,9 @@ async function loadBookingRelations(
       AdminBookingProviderRequest[]
     >();
 
+  const requestDocsById = new Map<string, QueryDocumentSnapshot<DocumentData>>();
   for (const document of requestDocuments) {
+    requestDocsById.set(document.id, document);
     const request = mapProviderRequest(
       document,
       providers,
@@ -597,6 +621,10 @@ async function loadBookingRelations(
       string,
       AdminBookingPayment[]
     >();
+  const paymentDocsByRequestId = new Map<
+    string,
+    QueryDocumentSnapshot<DocumentData>[]
+  >();
 
   for (const document of paymentDocuments) {
     const payment =
@@ -607,6 +635,13 @@ async function loadBookingRelations(
       payment.mainEventId,
       payment,
     );
+    if (payment.providerRequestId) {
+      appendMapValue(
+        paymentDocsByRequestId,
+        payment.providerRequestId,
+        document,
+      );
+    }
   }
 
   for (const requests of requestsByMainEventId.values()) {
@@ -620,6 +655,9 @@ async function loadBookingRelations(
   return {
     requestsByMainEventId,
     paymentsByMainEventId,
+    requestDocsById,
+    paymentDocsByRequestId,
+    providersById: providers,
   };
 }
 
@@ -655,6 +693,10 @@ async function loadProviders(
       businessName:
         stringValue(data.businessName) ||
         "Unnamed provider",
+      isActive: data.isActive === true,
+      isDeleted: data.isDeleted === true,
+      isSuspended: data.isSuspended === true,
+      verificationStatus: nullableString(data.verificationStatus),
     });
   }
 
@@ -897,8 +939,11 @@ function mapProviderRequest(
   const provider =
     providers.get(providerId);
 
+  const status = normalizeProviderRequestStatus(data.status);
+
   return {
     bookingPolicy: bookingPolicyV3Presentation(data),
+    completionHold: projectAdminBookingCompletionHold(data, status),
     id: document.id,
 
     mainEventId:
@@ -921,10 +966,7 @@ function mapProviderRequest(
         data.type,
       ),
 
-    status:
-      normalizeProviderRequestStatus(
-        data.status,
-      ),
+    status,
 
     packageId:
       nullableString(data.packageId),
@@ -1076,6 +1118,7 @@ async function queryAdminBookingStatistics(): Promise<AdminBookingStatistics> {
     confirmed,
     inProgress,
     completed,
+    rejected,
     needsReplacement,
     cancelled,
     expired,
@@ -1121,6 +1164,11 @@ async function queryAdminBookingStatistics(): Promise<AdminBookingStatistics> {
       .get(),
 
     mainEvents
+      .where("status", "==", "rejected")
+      .count()
+      .get(),
+
+    mainEvents
       .where(
         "status",
         "==",
@@ -1162,6 +1210,7 @@ async function queryAdminBookingStatistics(): Promise<AdminBookingStatistics> {
     confirmed: confirmed.data().count,
     in_progress: inProgress.data().count,
     completed: completed.data().count,
+    rejected: rejected.data().count,
     cancelled: cancelled.data().count,
     expired: expired.data().count,
   };
@@ -1189,6 +1238,9 @@ async function queryAdminBookingStatistics(): Promise<AdminBookingStatistics> {
 
     completed:
       completed.data().count,
+
+    rejected:
+      rejected.data().count,
 
     needsProviderReplacement:
       needsReplacement.data().count,
@@ -1824,4 +1876,667 @@ function dateMilliseconds(
 
   return Number.isNaN(result) ? 0 : result;
 }
+function projectAdminBookingCompletionHold(
+  data: DocumentData,
+  status: ProviderRequestStatus,
+): AdminBookingCompletionHold | null {
+  if (["completed", "cancelled", "expired", "rejected"].includes(status)) {
+    return null;
+  }
+
+  const lifecycleReconciliationRequired =
+    data.lifecycleReconciliationRequired === true;
+  const rawReason = nullableString(data.lifecycleReconciliationReason);
+  const reconciliationRequired = data.reconciliationRequired === true;
+  const hasRefundExecutionLock = data.refundExecutionLock != null;
+  const enforcement =
+    data.remainingBalanceEnforcement &&
+    typeof data.remainingBalanceEnforcement === "object" &&
+    !Array.isArray(data.remainingBalanceEnforcement)
+      ? (data.remainingBalanceEnforcement as Record<string, unknown>)
+      : null;
+  const balanceEnforcementStatus = nullableString(enforcement?.status);
+  const hasBalanceReconciliation =
+    balanceEnforcementStatus === "reconciliation_required";
+
+  if (
+    !lifecycleReconciliationRequired &&
+    !reconciliationRequired &&
+    !hasRefundExecutionLock &&
+    !hasBalanceReconciliation
+  ) {
+    return null;
+  }
+
+  const snapshot =
+    data.financialSnapshot &&
+    typeof data.financialSnapshot === "object" &&
+    !Array.isArray(data.financialSnapshot)
+      ? (data.financialSnapshot as Record<string, unknown>)
+      : null;
+
+  const hasProviderDisbursementEnrollment =
+    snapshot !== null && snapshot.providerDisbursementPolicyVersion === 1;
+
+  const isUnenrolledHistoricalV3 =
+    data.remainingBalanceTimingSchemaVersion === 3 &&
+    data.settlementSchemaVersion === 1 &&
+    dateValue(data.financialSnapshotCapturedAt) !== null &&
+    snapshot !== null &&
+    snapshot.schemaVersion === 1 &&
+    snapshot.financialPolicyVersion === 1 &&
+    snapshot.currency === "PHP" &&
+    !("providerDisbursementPolicyVersion" in snapshot);
+
+  const eligibilityState =
+    data.refundEligibilityState &&
+    typeof data.refundEligibilityState === "object" &&
+    !Array.isArray(data.refundEligibilityState)
+      ? (data.refundEligibilityState as Record<string, unknown>)
+      : null;
+
+  const hasActiveCancellation =
+    data.activeCancellationRequestId != null ||
+    data.approvedCancellationRequestId != null ||
+    eligibilityState?.activeCancellationRequestId != null;
+
+  const remainingBalanceCheckPending =
+    data.remainingBalanceNextCheckAt != null;
+
+  const isMissingEnrollmentHold =
+    lifecycleReconciliationRequired &&
+    rawReason === "provider_disbursement_enrollment_missing";
+
+  const canReconcileHistoricalCompletion =
+    isMissingEnrollmentHold &&
+    isUnenrolledHistoricalV3 &&
+    !remainingBalanceCheckPending &&
+    !reconciliationRequired &&
+    !hasRefundExecutionLock &&
+    !hasBalanceReconciliation &&
+    !hasActiveCancellation;
+
+  return {
+    lifecycleReconciliationRequired,
+    lifecycleReconciliationReason: rawReason,
+    reconciliationRequired,
+    hasRefundExecutionLock,
+    balanceEnforcementStatus,
+    remainingBalanceCheckPending,
+    hasProviderDisbursementEnrollment,
+    hasActiveCancellation,
+    canReconcileHistoricalCompletion,
+  };
+}
+
+const TERMINAL_COMPLAINT_STATUSES = new Set([
+  "resolved",
+  "dismissed",
+  "closed",
+]);
+const COMPLAINT_DIAGNOSTIC_LIMIT = 100;
+
+function diagnosticComplaintAffectsBooking(
+  complaint: Readonly<Record<string, unknown>>,
+  identity: {providerRequestId: string; mainEventId: string; providerId: unknown},
+): boolean {
+  const safeId = (value: unknown) =>
+    typeof value === "string" && /^[A-Za-z0-9_-]{8,160}$/u.test(value);
+  for (const field of ["providerRequestId", "bookingId", "mainEventId"]) {
+    if (complaint[field] != null && !safeId(complaint[field])) return true;
+  }
+  if (complaint.providerRequestId != null) {
+    return complaint.providerRequestId === identity.providerRequestId;
+  }
+  if (complaint.bookingId != null || complaint.mainEventId != null) {
+    if (
+      complaint.bookingId != null &&
+      complaint.mainEventId != null &&
+      complaint.bookingId !== complaint.mainEventId
+    ) {
+      return true;
+    }
+    return (
+      (complaint.bookingId ?? complaint.mainEventId) === identity.mainEventId &&
+      (complaint.providerId == null || complaint.providerId === identity.providerId)
+    );
+  }
+  return (
+    complaint.providerId == null || complaint.providerId === identity.providerId
+  );
+}
+
+function isClockValue(value: unknown): value is string {
+  return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/u.test(value);
+}
+
+function manilaClockMillis(day: Date, clock: string): number {
+  const localDay = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(day);
+  return Date.parse(`${localDay}T${clock}:00+08:00`);
+}
+
+function diagnosticSettlementIdForEarning(earningId: string): string {
+  return `settlement_${createHash("sha256")
+    .update(["provider-earning", earningId, "settlement", "v1"].join(":"))
+    .digest("hex")
+    .slice(0, 32)}`;
+}
+
+function collectEvidenceFlagBlockers(
+  data: Readonly<Record<string, unknown>>,
+  scopeLabel: string,
+): string[] {
+  const blockers: string[] = [];
+  for (const key of [
+    "activeCancellationRequestId",
+    "approvedCancellationRequestId",
+    "refundExecutionLock",
+    "activeRefundRequestId",
+    "activeDisputeId",
+    "activeComplaintId",
+  ]) {
+    if (data[key] != null) {
+      blockers.push(`${scopeLabel} has active lock field "${key}".`);
+    }
+  }
+  for (const key of [
+    "reconciliationRequired",
+    "hasUnresolvedComplaint",
+    "hasUnresolvedDispute",
+  ]) {
+    if (data[key] != null && data[key] !== false) {
+      blockers.push(`${scopeLabel} has "${key}" set.`);
+    }
+  }
+  for (const key of ["disputeStatus", "complaintStatus", "refundStatus"]) {
+    if (
+      data[key] != null &&
+      !["none", "resolved", "dismissed", "closed", "not_requested"].includes(
+        String(data[key]),
+      )
+    ) {
+      blockers.push(`${scopeLabel} has ${key} = "${String(data[key])}".`);
+    }
+  }
+  for (const key of [
+    "refundedAmountInCentavos",
+    "refundReservedAmountInCentavos",
+  ]) {
+    if (data[key] != null && data[key] !== 0) {
+      blockers.push(`${scopeLabel} has non-zero ${key}.`);
+    }
+  }
+  const eligibility = data.refundEligibilityState as {
+    activeCancellationRequestId?: unknown;
+  } | null;
+  if (eligibility?.activeCancellationRequestId != null) {
+    blockers.push(`${scopeLabel} has an active cancellation lock in refundEligibilityState.`);
+  }
+  return blockers;
+}
+
+/**
+ * Read-only mirror of backend completion-safety checks so Admins can see the
+ * exact blocker(s) behind an unclassified or parked Completion hold.
+ * Runs only for requests that already carry a completion hold.
+ */
+async function hydrateCompletionHoldDiagnostics(
+  mainEventDocs: readonly DocumentSnapshot<DocumentData>[],
+  relations: BookingRelations,
+): Promise<void> {
+  const heldEntries: Array<{
+    mainEventDoc: DocumentSnapshot<DocumentData>;
+    request: AdminBookingProviderRequest;
+    requestData: DocumentData;
+  }> = [];
+
+  for (const mainEventDoc of mainEventDocs) {
+    const requests = relations.requestsByMainEventId.get(mainEventDoc.id) ?? [];
+    for (const request of requests) {
+      if (!request.completionHold) continue;
+      const requestDoc = relations.requestDocsById.get(request.id);
+      if (!requestDoc) continue;
+      heldEntries.push({
+        mainEventDoc,
+        request,
+        requestData: requestDoc.data(),
+      });
+    }
+  }
+
+  if (heldEntries.length === 0) return;
+
+  const nowMs = Date.now();
+
+  await Promise.all(
+    heldEntries.map(async ({mainEventDoc, request, requestData}) => {
+      const hold = request.completionHold;
+      if (!hold) return;
+      const mainEventData = mainEventDoc.data() ?? {};
+      const blockers: string[] = [];
+
+      // 1. Schedule & eventEndTime checks (mirrors trustedScheduledEventEnd + automaticCompletionAt)
+      const requestDate = dateValue(requestData.eventDate);
+      const parentDate = dateValue(mainEventData.eventDate);
+      const requestTime = requestData.eventTime;
+      const requestEndTime = requestData.eventEndTime;
+      const historicalDropOff =
+        typeof requestData.serviceTier === "string" &&
+        requestData.serviceTier.trim().toLowerCase() === "drop_off" &&
+        (requestEndTime == null || requestEndTime === "");
+
+      if (!requestDate) {
+        blockers.push("Provider request is missing a valid eventDate.");
+      }
+      if (!isClockValue(requestTime)) {
+        blockers.push("Provider request is missing a valid start time (eventTime).");
+      }
+      if (!historicalDropOff && !isClockValue(requestEndTime)) {
+        blockers.push("Provider request is missing a valid end time (eventEndTime).");
+      }
+      if (
+        requestDate &&
+        isClockValue(requestTime) &&
+        (historicalDropOff || isClockValue(requestEndTime))
+      ) {
+        const startMs = manilaClockMillis(requestDate, requestTime);
+        let endMs = historicalDropOff
+          ? startMs
+          : manilaClockMillis(requestDate, requestEndTime);
+        if (!historicalDropOff && endMs <= startMs) endMs += DAY_MS;
+
+        const frozenStart = dateValue(requestData.eventStartAt);
+        if (
+          requestData.remainingBalanceTimingSchemaVersion === 3 &&
+          (!frozenStart || frozenStart.getTime() !== startMs)
+        ) {
+          blockers.push(
+            "Provider request eventStartAt disagrees with eventDate + eventTime.",
+          );
+        }
+
+        const parentEndMatches = historicalDropOff
+          ? mainEventData.eventEndTime == null || mainEventData.eventEndTime === ""
+          : mainEventData.eventEndTime === requestEndTime;
+        if (
+          !parentDate ||
+          parentDate.getTime() !== requestDate.getTime() ||
+          mainEventData.eventTime !== requestTime ||
+          !parentEndMatches
+        ) {
+          blockers.push(
+            "Provider request schedule (eventDate / eventTime / eventEndTime) disagrees with the main event.",
+          );
+        }
+
+        const autoCompleteAtMs = endMs + DAY_MS;
+        if (nowMs < endMs) {
+          blockers.push(
+            "Scheduled event end time has not been reached yet.",
+          );
+        } else if (nowMs < autoCompleteAtMs) {
+          blockers.push(
+            "24-hour automatic completion window after event end has not elapsed yet.",
+          );
+        }
+      }
+
+      // 2. Settlement & payment checks
+      if (requestData.settlementStatus !== "fully_settled") {
+        blockers.push(
+          `Settlement status is "${stringValue(requestData.settlementStatus) || "missing"}" instead of "fully_settled".`,
+        );
+      }
+      if (
+        typeof requestData.outstandingAmountInCentavos !== "number" ||
+        requestData.outstandingAmountInCentavos !== 0
+      ) {
+        blockers.push(
+          `Outstanding balance is non-zero (${String(requestData.outstandingAmountInCentavos ?? "missing")} centavos).`,
+        );
+      }
+      const linkedPaymentDocs =
+        relations.paymentDocsByRequestId.get(request.id) ?? [];
+      if (linkedPaymentDocs.length === 0) {
+        blockers.push("No payment record is linked to this provider request.");
+      } else {
+        for (const paymentDoc of linkedPaymentDocs) {
+          const paymentData = paymentDoc.data();
+          if (paymentData.status !== "paid") {
+            blockers.push(
+              `Linked payment has status "${stringValue(paymentData.status) || "unknown"}" instead of "paid".`,
+            );
+          }
+          blockers.push(
+            ...collectEvidenceFlagBlockers(paymentData, "Linked payment"),
+          );
+        }
+      }
+
+      // 3. Request & main event safety flags (excluding request.lifecycleReconciliationRequired itself)
+      blockers.push(
+        ...collectEvidenceFlagBlockers(requestData, "Provider request"),
+      );
+      blockers.push(
+        ...collectEvidenceFlagBlockers(mainEventData, "Main event"),
+      );
+      if (mainEventData.lifecycleReconciliationRequired === true) {
+        blockers.push('Main event has "lifecycleReconciliationRequired" set.');
+      }
+      const eligibilityRecord =
+        requestData.refundEligibilityState &&
+        typeof requestData.refundEligibilityState === "object" &&
+        !Array.isArray(requestData.refundEligibilityState)
+          ? (requestData.refundEligibilityState as Record<string, unknown>)
+          : null;
+      if (
+        request.status === "in_progress" &&
+        eligibilityRecord &&
+        eligibilityRecord.currentStage !== "service_started"
+      ) {
+        blockers.push(
+          `Refund eligibility stage is "${stringValue(eligibilityRecord.currentStage) || "missing"}" instead of "service_started".`,
+        );
+      }
+
+      // 4. Main event providerRequestIds linkage check
+      const canonicalIds = mainEventData.providerRequestIds;
+      const linkedRequests =
+        relations.requestsByMainEventId.get(mainEventDoc.id) ?? [];
+      if (
+        !Array.isArray(canonicalIds) ||
+        canonicalIds.length !== linkedRequests.length ||
+        !canonicalIds.includes(request.id)
+      ) {
+        blockers.push(
+          "Main event providerRequestIds linkage does not match linked provider requests.",
+        );
+      }
+
+      // 5. Disbursement enrollment check
+      if (!hold.hasProviderDisbursementEnrollment) {
+        blockers.push(
+          "Original financial snapshot does not have providerDisbursementPolicyVersion = 1 (historical pre-v1 booking).",
+        );
+      }
+
+      // 5b. Provider earnings, settlements, and legacy company advance consistency
+      if (requestData.settlementSchemaVersion === 1 && linkedPaymentDocs.length > 0) {
+        try {
+          const paymentIds = [
+            ...new Set(
+              [
+                nullableString(requestData.initialPaymentId),
+                nullableString(requestData.remainingBalancePaymentId),
+                ...linkedPaymentDocs.map((doc) => doc.id),
+              ].filter((id): id is string => Boolean(id)),
+            ),
+          ];
+          const [earningSnaps, settlementSnaps] = await Promise.all([
+            Promise.all(
+              paymentIds.map((id) =>
+                adminDb.collection(COLLECTIONS.providerEarnings).doc(id).get(),
+              ),
+            ),
+            Promise.all(
+              paymentIds.map((id) =>
+                adminDb
+                  .collection(COLLECTIONS.providerSettlements)
+                  .doc(diagnosticSettlementIdForEarning(id))
+                  .get(),
+              ),
+            ),
+          ]);
+
+          const requestAdvanceId =
+            requestData.companyAdvanceRequestStatus === "approved"
+              ? nullableString(requestData.companyAdvanceId)
+              : null;
+          let advanceData: DocumentData | null = null;
+          let advancePayoutValid = false;
+          if (requestAdvanceId) {
+            const advanceSnap = await adminDb
+              .collection(COLLECTIONS.companyProviderAdvances)
+              .doc(requestAdvanceId)
+              .get();
+            if (advanceSnap.exists) {
+              advanceData = advanceSnap.data() ?? null;
+              const payoutId = nullableString(advanceData?.advancePayoutId);
+              if (payoutId) {
+                const payoutSnap = await adminDb
+                  .collection(COLLECTIONS.companyAdvancePayouts)
+                  .doc(payoutId)
+                  .get();
+                const payout = payoutSnap.exists ? payoutSnap.data() ?? null : null;
+                advancePayoutValid =
+                  payout !== null &&
+                  payout.status === "succeeded" &&
+                  payout.advanceId === requestAdvanceId &&
+                  payout.amountInCentavos === advanceData?.amountInCentavos;
+              }
+            }
+          }
+
+          for (let index = 0; index < paymentIds.length; index += 1) {
+            const paymentId = paymentIds[index];
+            const earningSnap = earningSnaps[index];
+            const settlementSnap = settlementSnaps[index];
+
+            if (!earningSnap?.exists) {
+              blockers.push(
+                `Provider earning record for payment ${paymentId} is missing.`,
+              );
+              continue;
+            }
+
+            const earning = earningSnap.data() ?? {};
+            const isDirectSplit =
+              earning.settlementRoutingMode === "direct_provider_split_v1";
+            const releasedByAdvance =
+              requestAdvanceId !== null &&
+              earning.companyAdvanceId === requestAdvanceId &&
+              earning.companyAdvanceAvailabilityReleasedAt != null;
+
+            if (isDirectSplit) {
+              if (
+                (earning.status !== "paid" && earning.status !== "reversed") ||
+                earning.pendingAmountInCentavos !== 0 ||
+                earning.availableAmountInCentavos !== 0
+              ) {
+                blockers.push(
+                  `Direct-split provider earning ${paymentId} has inconsistent settlement buckets.`,
+                );
+              }
+            } else if (releasedByAdvance) {
+              if (!advanceData || !advancePayoutValid) {
+                blockers.push(
+                  `Legacy company advance record ${requestAdvanceId} is missing or incomplete.`,
+                );
+              } else if (
+                advanceData.status !== "repaid" &&
+                advanceData.status !== "outstanding"
+              ) {
+                blockers.push(
+                  `Legacy company advance ${requestAdvanceId} has unexpected status "${stringValue(advanceData.status) || "unknown"}".`,
+                );
+              }
+            } else if (
+              Number(earning.availableAmountInCentavos ?? 0) !== 0 ||
+              Number(earning.paidAmountInCentavos ?? 0) !== 0
+            ) {
+              blockers.push(
+                `Provider earning ${paymentId} already contains released or paid funds without a verified company advance.`,
+              );
+            }
+
+            if (settlementSnap?.exists) {
+              const settlement = settlementSnap.data() ?? {};
+              if (settlement.reconciliationRequired === true) {
+                blockers.push(
+                  `Provider settlement for payment ${paymentId} is flagged for reconciliation.`,
+                );
+              } else if (
+                !isDirectSplit &&
+                !releasedByAdvance &&
+                settlement.status !== "awaiting_availability"
+              ) {
+                blockers.push(
+                  `Provider settlement for payment ${paymentId} has status "${stringValue(settlement.status) || "unknown"}" instead of "awaiting_availability".`,
+                );
+              }
+            }
+          }
+        } catch {
+          blockers.push(
+            "Could not verify provider earnings or settlement records.",
+          );
+        }
+      }
+
+      // 6. Provider & provider owner operational eligibility
+      const provider = relations.providersById.get(request.providerId);
+      if (!provider) {
+        blockers.push("Linked provider profile could not be found.");
+      } else {
+        if (
+          !provider.isActive ||
+          provider.isDeleted ||
+          provider.isSuspended ||
+          provider.verificationStatus !== "approved"
+        ) {
+          blockers.push(
+            "Provider account is not currently active and operationally approved.",
+          );
+        }
+        const requestOwnerId = nullableString(requestData.providerOwnerId);
+        if (!provider.ownerId || provider.ownerId !== requestOwnerId) {
+          blockers.push(
+            "Provider request ownerId does not match the provider profile ownerId.",
+          );
+        } else {
+          try {
+            const ownerSnapshot = await adminDb
+              .collection(COLLECTIONS.users)
+              .doc(provider.ownerId)
+              .get();
+            const ownerData = ownerSnapshot.data();
+            if (
+              !ownerSnapshot.exists ||
+              !ownerData ||
+              ownerData.role !== "provider" ||
+              ownerData.providerId !== request.providerId ||
+              ownerData.accountStatus !== "active" ||
+              ownerData.isActive === false ||
+              ownerData.isBlocked === true ||
+              ownerData.isDeleted === true
+            ) {
+              blockers.push(
+                "Provider owner user account is inactive, blocked, or not linked to this provider.",
+              );
+            }
+          } catch {
+            blockers.push("Could not verify provider owner user account.");
+          }
+        }
+      }
+
+      // 7. Complaints check (exact mirror of assertCompletionSafetyInTransaction)
+      try {
+        const customerId = stringValue(requestData.customerId) || stringValue(mainEventData.customerId);
+        const complaintQueries = [
+          adminDb
+            .collection(COLLECTIONS.complaints)
+            .where("providerRequestId", "==", request.id)
+            .limit(COMPLAINT_DIAGNOSTIC_LIMIT + 1)
+            .get(),
+          adminDb
+            .collection(COLLECTIONS.complaints)
+            .where("bookingId", "==", mainEventDoc.id)
+            .limit(COMPLAINT_DIAGNOSTIC_LIMIT + 1)
+            .get(),
+          adminDb
+            .collection(COLLECTIONS.complaints)
+            .where("mainEventId", "==", mainEventDoc.id)
+            .limit(COMPLAINT_DIAGNOSTIC_LIMIT + 1)
+            .get(),
+          adminDb
+            .collection(COLLECTIONS.complaints)
+            .where("providerId", "==", request.providerId)
+            .limit(COMPLAINT_DIAGNOSTIC_LIMIT + 1)
+            .get(),
+          ...(customerId
+            ? [
+                adminDb
+                  .collection(COLLECTIONS.complaints)
+                  .where("userId", "==", customerId)
+                  .limit(COMPLAINT_DIAGNOSTIC_LIMIT + 1)
+                  .get(),
+              ]
+            : []),
+        ];
+        const snapshots = await Promise.all(complaintQueries);
+        const seenComplaintIds = new Set<string>();
+        let unresolvedComplaints = 0;
+        let missingResolutionAudit = 0;
+        const unresolvedStatuses = new Set<string>();
+        let overflowed = false;
+
+        for (const snap of snapshots) {
+          if (snap.size > COMPLAINT_DIAGNOSTIC_LIMIT) overflowed = true;
+          for (const doc of snap.docs) {
+            if (seenComplaintIds.has(doc.id)) continue;
+            seenComplaintIds.add(doc.id);
+            const complaint = doc.data();
+            if (
+              !diagnosticComplaintAffectsBooking(complaint, {
+                providerRequestId: request.id,
+                mainEventId: mainEventDoc.id,
+                providerId: request.providerId,
+              })
+            ) {
+              continue;
+            }
+            const status = String(complaint.status ?? "unknown");
+            if (!TERMINAL_COMPLAINT_STATUSES.has(status)) {
+              unresolvedComplaints += 1;
+              unresolvedStatuses.add(status);
+            } else if (
+              !(complaint.resolvedAt instanceof Timestamp) ||
+              typeof complaint.resolvedBy !== "string" ||
+              !complaint.resolvedBy.trim()
+            ) {
+              missingResolutionAudit += 1;
+            }
+          }
+        }
+
+        if (overflowed) {
+          blockers.push(
+            "More than 100 linked complaints found; safety check fails closed.",
+          );
+        }
+        if (unresolvedComplaints > 0) {
+          blockers.push(
+            `${unresolvedComplaints} unresolved ${unresolvedComplaints === 1 ? "complaint" : "complaints"} affecting this booking, provider, or customer (status: ${[...unresolvedStatuses].join(", ")}).`,
+          );
+        }
+        if (missingResolutionAudit > 0) {
+          blockers.push(
+            `${missingResolutionAudit} closed ${missingResolutionAudit === 1 ? "complaint is" : "complaints are"} missing resolvedAt or resolvedBy metadata.`,
+          );
+        }
+      } catch {
+        blockers.push("Could not verify linked complaint records.");
+      }
+
+      hold.blockers = [...new Set(blockers)];
+    }),
+  );
+}
+
 import {bookingPolicyV3Presentation} from "@/lib/payments/booking-policy-v3-presentation";

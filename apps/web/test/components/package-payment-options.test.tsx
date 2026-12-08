@@ -92,8 +92,9 @@ describe("ProviderPackageForm multi-select payment options", () => {
     const downBox = screen.getByRole("checkbox", {name: "Down Payment"});
     expect(fullBox).not.toBeChecked();
     expect(downBox).toBeChecked();
-    expect(screen.getByLabelText(/Deposit required/)).toHaveValue(30);
-    expect(screen.getByText(/Customers pay the required deposit first and must pay the remaining balance 24 hours before the scheduled event start\. Short-notice bookings under 72 hours still require full payment under FEASTA policy\./)).toBeVisible();
+    expect(screen.getByLabelText(/Down payment required/)).toHaveValue(30);
+    expect(screen.getByText(/Customers pay the required down payment first, with the remaining balance due 24 hours before the scheduled event start\./)).toBeVisible();
+    expect(screen.queryByText(/72 hours/i)).not.toBeInTheDocument();
 
     advanceSteps(3);
     expect(screen.getByText("Down Payment (30% + Remaining Balance)")).toBeVisible();
@@ -166,6 +167,9 @@ describe("PackagePaymentTerms & ProviderPackageReview payment-option badges", ()
     );
     expect(screen.getByText("Down Payment & Full Payment")).toBeVisible();
     expect(screen.getByText("Customers may also pay 100% upfront")).toBeVisible();
+    expect(screen.getByText(/Remaining balance is due 24 hours before the event/)).toBeVisible();
+    expect(screen.queryByText("Short notice")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Under 72 hours/)).not.toBeInTheDocument();
 
     rerender(
       <PackagePaymentTermsCardHint source={{paymentPolicy: "deposit_then_balance", fullPaymentAllowed: true, depositPercentage: 30}} />,

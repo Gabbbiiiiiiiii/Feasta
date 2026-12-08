@@ -61,10 +61,13 @@ class EventListSubmissionController extends ChangeNotifier {
   String get _storageKey => 'event_list_v1:$uid';
   String? get requestId => _submission?['clientRequestId'] as String?;
   bool get current => !_disposed && isCurrent();
-  bool _timely(BookingAgreement a) =>
-      now().toUtc().isBefore(a.time('hardPaymentDeadlineAt')) &&
-      (!a.depositEligible ||
-          now().toUtc().isBefore(a.time('depositEligibilityCutoffAt')));
+  bool _timely(BookingAgreement a) {
+    final cutoff = a.depositEligibilityCutoffAt;
+    return now().toUtc().isBefore(a.time('hardPaymentDeadlineAt')) &&
+        (!a.depositEligible ||
+            cutoff == null ||
+            now().toUtc().isBefore(cutoff));
+  }
   bool get ready =>
       current &&
       _loaded &&
@@ -365,16 +368,12 @@ class EventListSubmissionController extends ChangeNotifier {
     policies = List.unmodifiable(parsedPolicies);
     _loaded = true;
     final deadlines =
-        parsed
-            .map(
-              (a) => a.time(
-                a.depositEligible
-                    ? 'depositEligibilityCutoffAt'
-                    : 'hardPaymentDeadlineAt',
-              ),
-            )
-            .toList()
-          ..sort();
+        parsed.map((a) {
+          final cutoff = a.depositEligibilityCutoffAt;
+          return a.depositEligible && cutoff != null
+              ? cutoff
+              : a.time('hardPaymentDeadlineAt');
+        }).toList()..sort();
     _expiry?.cancel();
     _expiry = Timer(deadlines.first.difference(now().toUtc()), () {
       _clearReviews();

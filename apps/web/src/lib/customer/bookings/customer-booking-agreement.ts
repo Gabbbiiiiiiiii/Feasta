@@ -28,7 +28,7 @@ export type BookingAgreementDisclosure = {
 
   eventStartAt: string;
 
-  depositEligibilityCutoffAt: string;
+  depositEligibilityCutoffAt: string | null;
   remainingBalanceDueAt: string;
   hardPaymentDeadlineAt: string;
   preparationStartsAt: string;
@@ -289,15 +289,27 @@ export function parseBookingPaymentAgreements(
           item.eventStartAt,
         );
 
+      if (
+        !Number.isFinite(event) ||
+        (item.depositEligibilityCutoffAt !== null &&
+          item.depositEligibilityCutoffAt !== undefined &&
+          Date.parse(
+            item.depositEligibilityCutoffAt,
+          ) !==
+            event -
+              72 *
+                3_600_000)
+      ) {
+        throw new Error(
+          "Booking agreement timing is invalid.",
+        );
+      }
+
       for (
         const [
           field,
           hours,
         ] of [
-          [
-            "depositEligibilityCutoffAt",
-            72,
-          ],
           [
             "remainingBalanceDueAt",
             48,
@@ -313,7 +325,6 @@ export function parseBookingPaymentAgreements(
         ] as const
       ) {
         if (
-          !Number.isFinite(event) ||
           Date.parse(
             item[field],
           ) !==
@@ -333,33 +344,45 @@ export function parseBookingPaymentAgreements(
       if (
         item.depositEligible
       ) {
-        const deposit =
-          item.requiredUpfrontAmountInCentavos;
-
-        const depositBasis = BigInt(deposit);
-
-        const expectedCustomerRefund = Number(
-          (depositBasis * BigInt(7000)) / BigInt(10000),
-        );
-
-        const expectedProviderCompensation = Number(
-          (depositBasis * BigInt(2000)) / BigInt(10000),
-        );
-
         if (
-          !allocation ||
-          allocation.customerDefaultRefundAmountInCentavos !==
-            expectedCustomerRefund ||
-          allocation.providerReservationCompAmountInCentavos !==
-            expectedProviderCompensation ||
-          allocation.feastaCancellationFeeAmountInCentavos !==
-            deposit -
-              allocation.customerDefaultRefundAmountInCentavos -
-              allocation.providerReservationCompAmountInCentavos
+          item.requiredUpfrontAmountInCentavos >=
+            item.grossAmountInCentavos ||
+          item.remainingBalanceInCentavos <= 0
         ) {
           throw new Error(
-            "Booking agreement allocation is invalid.",
+            "Booking agreement payment terms are invalid.",
           );
+        }
+
+        if (allocation !== null) {
+          const deposit =
+            item.requiredUpfrontAmountInCentavos;
+
+          const depositBasis = BigInt(deposit);
+
+          const expectedCustomerRefund = Number(
+            (depositBasis * BigInt(7000)) / BigInt(10000),
+          );
+
+          const expectedProviderCompensation = Number(
+            (depositBasis * BigInt(2000)) / BigInt(10000),
+          );
+
+          if (
+            !allocation ||
+            allocation.customerDefaultRefundAmountInCentavos !==
+              expectedCustomerRefund ||
+            allocation.providerReservationCompAmountInCentavos !==
+              expectedProviderCompensation ||
+            allocation.feastaCancellationFeeAmountInCentavos !==
+              deposit -
+                allocation.customerDefaultRefundAmountInCentavos -
+                allocation.providerReservationCompAmountInCentavos
+          ) {
+            throw new Error(
+              "Booking agreement allocation is invalid.",
+            );
+          }
         }
       } else if (
         allocation !== null ||

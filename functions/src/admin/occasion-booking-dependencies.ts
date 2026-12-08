@@ -31,7 +31,7 @@ export function assertNoOccasionBookingDependencies(input: {
   requests: ReadonlyMap<string, BookingRecord>;
 }): void {
   const {occasionId, events, requests} = input;
-  const terminalEvents = new Set(["completed", "cancelled", "expired"]);
+  const terminalEvents = new Set(["completed", "rejected", "cancelled", "expired"]);
   const terminalRequests = new Set([
     "completed", "cancelled", "expired", "rejected",
   ]);

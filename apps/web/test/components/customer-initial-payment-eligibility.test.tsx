@@ -14,6 +14,25 @@ const request = (extra = {}) => ({status: "waiting_for_down_payment", paymentSta
 const options = (value: Record<string, unknown>) => customerBookingCheckoutOptions("request_test", value, "waiting_for_down_payment");
 
 describe("frozen initial-payment eligibility projection", () => {
+  it("reads submission v3 without a 72-hour deposit cutoff", () => {
+    const submittedAt = "2026-10-15T06:00:00.000Z";
+    const evidence = {
+      authorityTimeSource: "booking_submission",
+      submittedAt,
+      evaluatedAt: submittedAt,
+      eventStartAt: "2026-10-16T18:00:00.000Z",
+      depositAllowed: true,
+      depositMinimumNoticeHours: null,
+      depositEligible: true,
+      mode: "minimum_or_full",
+      reason: "deposit_eligible",
+    };
+    const saved = request({initialPaymentEligibilitySchemaVersion: 3, initialPaymentEligibility: evidence});
+    expect(options(saved)).toEqual([{choice: "minimum", amount: 300}, {choice: "full", amount: 1000}]);
+    expect(customerInitialPaymentExplanation(saved)).toBeNull();
+    expect(options({...saved, initialPaymentEligibility: {...evidence, depositMinimumNoticeHours: 72}})).toEqual([]);
+    expect(options({...saved, initialPaymentEligibility: {...evidence, depositEligible: false, mode: "full_only", reason: "short_notice"}})).toEqual([]);
+  });
   it("reads submission v2 and explains the 72-hour submission cutoff", () => {
     const submittedAt = "2026-10-13T10:00:01.000Z";
     const evidence = {...eligibility("full_only", 72).initialPaymentEligibility,

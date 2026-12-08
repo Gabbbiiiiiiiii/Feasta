@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   complete: vi.fn(),
   prepare: vi.fn(),
+  confirmDirectBalance: vi.fn(),
+  cancelOverdue: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
 }));
@@ -40,6 +42,8 @@ vi.mock("@/lib/provider/bookings/provider-booking-client", () => ({
   markProviderBookingInProgress: mocks.start,
   completeProviderBooking: mocks.complete,
   markProviderPreparationStarted: mocks.prepare,
+  confirmDirectRemainingBalancePayment: mocks.confirmDirectBalance,
+  cancelOverdueProviderBooking: mocks.cancelOverdue,
 }));
 
 vi.mock("@/components/feedback/toast", () => ({
@@ -467,7 +471,7 @@ describe("provider bookings workspace", () => {
     expect(screen.getByRole("button", {name: "Mark Completed"})).toBeVisible();
   });
 
-  it("shows direct payment routing instead of company-float immediate funding on direct-split bookings", async () => {
+  it("shows direct payment routing instead of legacy immediate funding on direct-split bookings", async () => {
     const directBooking: ProviderBooking = {
       ...booking("confirmed"),
       isCustomerPaidFee: true,
@@ -481,8 +485,136 @@ describe("provider bookings workspace", () => {
     const drawer = await screen.findByRole("dialog", {name: "Booking details"});
     expect(within(drawer).getByText("Direct payment routing")).toBeVisible();
     expect(
-      within(drawer).queryByRole("button", {name: "Request immediate fund"}),
+      within(drawer).queryByRole("button", {name: /Request immediate fund/i}),
     ).not.toBeInTheDocument();
+    expect(within(drawer).queryByText("Immediate funding")).not.toBeInTheDocument();
+  });
+
+  it("never shows legacy immediate funding controls on standard paid bookings", async () => {
+    const legacyBooking: ProviderBooking = {
+      ...booking("confirmed"),
+      isCustomerPaidFee: false,
+      isDirectProviderSplit: false,
+      paymentStatus: "paid",
+    };
+    mocks.loadBooking.mockResolvedValueOnce(legacyBooking);
+    const user = userEvent.setup();
+    renderWorkspace([legacyBooking]);
+
+    await user.click(screen.getAllByRole("button", {name: "View booking for Ana Reyes"})[0]);
+    const drawer = await screen.findByRole("dialog", {name: "Booking details"});
+    expect(
+      within(drawer).queryByRole("button", {name: /Request immediate fund/i}),
+    ).not.toBeInTheDocument();
+    expect(within(drawer).queryByText("Immediate funding")).not.toBeInTheDocument();
+  });
+
+  it("lets providers confirm direct remaining balance payment or cancel an overdue unpaid booking", async () => {
+    mocks.confirmDirectBalance.mockResolvedValue({
+      providerRequestId: "request-confirmed",
+      mainEventId: "event-1",
+      status: "confirmed",
+      mainEventStatus: "confirmed",
+      settlementStatus: "fully_settled",
+      changed: true,
+    });
+    mocks.cancelOverdue.mockResolvedValue({
+      providerRequestId: "request-confirmed",
+      mainEventId: "event-1",
+      status: "cancelled",
+      mainEventStatus: "cancelled",
+      changed: true,
+    });
+
+    const overdueBooking: ProviderBooking = {
+      ...booking("confirmed"),
+      automaticLifecycle: true,
+      canResolveOverdueBalance: true,
+      remainingBalance: 5000,
+      paymentStatus: "partially_paid",
+      bookingPolicy: {
+        state: "overdue",
+        label: "Remaining balance overdue",
+        dueAt: "2026-09-13T04:00:00.000Z",
+        deadlineAt: "2026-09-14T04:00:00.000Z",
+        preparationAt: "2026-09-14T04:00:00.000Z",
+        eventAt: "2026-09-15T04:00:00.000Z",
+        remainingAmountInCentavos: 500000,
+        readyToComplete: false,
+        allocation: null,
+      },
+    };
+    mocks.loadBooking.mockResolvedValue(overdueBooking);
+    const user = userEvent.setup();
+    renderWorkspace([overdueBooking]);
+
+    await user.click(screen.getAllByRole("button", {name: "View booking for Ana Reyes"})[0]);
+    const drawer = await screen.findByRole("dialog", {name: "Booking details"});
+    expect(within(drawer).getByRole("button", {name: "Mark remaining balance received directly"})).toBeVisible();
+    expect(within(drawer).getByRole("button", {name: "Cancel for unpaid balance"})).toBeVisible();
+
+    // Test direct payment confirmation with method & note
+    await user.click(within(drawer).getByRole("button", {name: "Mark remaining balance received directly"}));
+    const directDialog = screen.getAllByRole("dialog").at(-1)!;
+    await user.selectOptions(
+      within(directDialog).getByLabelText("How was the remaining balance received?"),
+      "e_wallet",
+    );
+    await user.type(
+      within(directDialog).getByLabelText("Note or reference (optional)"),
+      "GCash ref 1234",
+    );
+    await user.click(within(directDialog).getByRole("button", {name: "Confirm balance received"}));
+    await waitFor(() => {
+      expect(mocks.confirmDirectBalance).toHaveBeenCalledWith({
+        providerRequestId: "request-confirmed",
+        paymentMethod: "e_wallet",
+        note: "GCash ref 1234",
+      });
+    });
+
+    // Test overdue cancellation with note
+    await user.click(within(drawer).getByRole("button", {name: "Cancel for unpaid balance"}));
+    const cancelDialog = screen.getAllByRole("dialog").at(-1)!;
+    expect(within(cancelDialog).getByText(/down payment already settled to you remains yours/u)).toBeVisible();
+    await user.type(
+      within(cancelDialog).getByLabelText("Cancellation note (optional)"),
+      "No response after reminders",
+    );
+    await user.click(within(cancelDialog).getByRole("button", {name: "Cancel booking"}));
+    await waitFor(() => {
+      expect(mocks.cancelOverdue).toHaveBeenCalledWith({
+        providerRequestId: "request-confirmed",
+        note: "No response after reminders",
+      });
+    });
+  });
+
+  it("displays recorded direct remaining-balance details and hides overdue actions once settled", async () => {
+    const settledDirect: ProviderBooking = {
+      ...booking("confirmed"),
+      automaticLifecycle: true,
+      canResolveOverdueBalance: false,
+      remainingBalance: 0,
+      paymentStatus: "paid",
+      directRemainingBalanceSettlement: {
+        amountInCentavos: 500000,
+        paymentMethod: "cash",
+        note: "Paid cash at venue",
+        recordedAt: "2026-09-15T03:00:00.000Z",
+      },
+    };
+    mocks.loadBooking.mockResolvedValue(settledDirect);
+    const user = userEvent.setup();
+    renderWorkspace([settledDirect]);
+
+    await user.click(screen.getAllByRole("button", {name: "View booking for Ana Reyes"})[0]);
+    const drawer = await screen.findByRole("dialog", {name: "Booking details"});
+    expect(within(drawer).getByText("Remaining balance received directly")).toBeVisible();
+    expect(within(drawer).getByText(/via Cash/u)).toBeVisible();
+    expect(within(drawer).getByText(/Paid cash at venue/u)).toBeVisible();
+    expect(within(drawer).queryByRole("button", {name: "Mark remaining balance received directly"})).not.toBeInTheDocument();
+    expect(within(drawer).queryByRole("button", {name: "Cancel for unpaid balance"})).not.toBeInTheDocument();
   });
 });
 
@@ -561,8 +693,11 @@ it.each([false, true])('keeps an ended reconciliation-held booking on Completion
  expect(screen.queryByLabelText('Status: Awaiting completion')).not.toBeInTheDocument();
  await userEvent.setup().click(screen.getAllByRole('button', {name: 'View booking for Ana Reyes'})[0]);
  const drawer = await screen.findByRole('dialog');
- expect((await within(drawer).findAllByLabelText('Status: Completion on hold')).length).toBeGreaterThanOrEqual(2);
- expect(within(drawer).getAllByText(/must verify the booking's completion records before marking it completed/u)[0]).toBeVisible();
+ expect(await within(drawer).findAllByLabelText('Status: Completion on hold')).toHaveLength(3);
+ const header = drawer.querySelector('[data-printable-detail-header="true"]');
+ expect(header).not.toBeNull();
+ expect(within(header as HTMLElement).getAllByLabelText('Status: Completion on hold')).toHaveLength(1);
+ expect(within(drawer).getAllByText(/must verify the booking's completion records before marking it completed/u)).toHaveLength(1);
  expect(within(drawer).queryByText('Booking review required')).not.toBeInTheDocument();
  for (const name of ['Mark Completed', 'Start Event', 'Mark Preparation Started'])
   expect(within(drawer).queryByRole('button', {name})).not.toBeInTheDocument();

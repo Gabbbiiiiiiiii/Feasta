@@ -2,7 +2,7 @@ import {arrangedPaymentView} from "@/lib/payments/arranged-payment-view";
 import {BOOKING_REVIEW_LABEL, BOOKING_REVIEW_MESSAGE, COMPLETION_ON_HOLD_LABEL, ENDED_REVIEW_MESSAGE} from "@/lib/presentation/booking-lifecycle";
 import {scheduledEventWindow} from "@/lib/presentation/scheduled-event-window";
 export type BookingPolicyPresentation = {
-  endAt?: number | null; endedReview?: boolean; completionHold?: boolean; explanation?: string; label: string; state: "upcoming" | "due" | "grace_period" | "hold" | "review" | "preparation" | "in_progress" | "awaiting_completion" | "completed" | "cancelled" | "expired";
+  endAt?: number | null; endedReview?: boolean; completionHold?: boolean; explanation?: string; label: string; state: "upcoming" | "due" | "grace_period" | "overdue" | "hold" | "review" | "preparation" | "in_progress" | "awaiting_completion" | "completed" | "cancelled" | "expired";
   dueAt: string; deadlineAt: string; preparationAt: string; eventAt: string;
   remainingAmountInCentavos: number | null; readyToComplete: boolean;
   allocation: null | {deposit: number; customerRefund: number; providerCompensation: number; fee: number; refundStatus: string};
@@ -43,6 +43,7 @@ export function bookingPolicyV3Presentation(data: Readonly<Record<string, unknow
   else if (enforcement?.status === "on_hold") { state = "hold"; label = "Payment confirmation pending"; }
   else if (clear && ["confirmed", "in_progress"].includes(String(data.status)) && now >= event) { state = "in_progress"; label = "In Progress"; }
   else if (clear && data.status === "confirmed" && now >= prep) { state = "preparation"; label = "Preparation Period"; }
+  else if (data.status === "confirmed" && Number(data.outstandingAmountInCentavos) > 0 && now >= hard) { state = "overdue"; label = "Remaining balance overdue"; }
   else if (Number(data.outstandingAmountInCentavos) > 0 && now >= hard) { state = "review"; label = "Payment review required"; }
   else if (data.status === "confirmed" && Number(data.outstandingAmountInCentavos) > 0 && now >= due) {
     state = now.getTime() === due.getTime() ? "due" : "grace_period";

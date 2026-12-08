@@ -260,7 +260,7 @@ export async function submitAuthorizedMultiProviderBooking(
           ...bookingPolicyV3Evidence(initial.eventStartAt, Timestamp.fromDate),
           cancellationPolicySnapshot,
           lifecycleNextTransitionAt: null, remainingBalanceNextCheckAt: null,
-          initialPaymentEligibilitySchemaVersion: 2,
+          initialPaymentEligibilitySchemaVersion: 3,
           initialPaymentEligibility: {...initial, evaluatedAt: submittedTimestamp, submittedAt: submittedTimestamp,
             eventStartAt: Timestamp.fromDate(initial.eventStartAt)},
           bookingPaymentAgreement: {...agreement, agreedAt: submittedTimestamp},

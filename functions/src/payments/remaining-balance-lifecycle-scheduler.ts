@@ -1,7 +1,6 @@
 import * as logger from
   "firebase-functions/logger";
 import {defineSecret} from "firebase-functions/params";
-import {enforceRemainingBalanceDeadline} from "./remaining-balance-enforcement.js";
 import {reconcileCheckoutAttempts} from "./checkout-attempt-reconciliation.js";
 import {paymentIdForProviderRequestChoice} from "./payment-obligation.js";
 const balanceEnforcementSecret = defineSecret("PAYMONGO_SECRET_KEY");
@@ -126,7 +125,6 @@ export const reconcileRemainingBalanceLifecycle =
               await reconcileCheckoutAttempts({paymentId: paymentIdForProviderRequestChoice(candidate.id, "remaining_balance"),
                 secretKey: balanceEnforcementSecret.value()});
             }
-            await enforceRemainingBalanceDeadline(candidate.id, now);
           }
           const changed =
             await db.runTransaction(

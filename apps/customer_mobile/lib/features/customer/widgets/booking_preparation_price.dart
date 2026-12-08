@@ -204,10 +204,6 @@ class BookingPreparationPrice extends StatelessWidget {
                           detail:
                               'Remaining balance is due ${package.balanceDueDaysBeforeEvent} days before the event',
                         ),
-                      const _PaymentTermFact(
-                        label: 'Short notice',
-                        detail: 'Under 72 hours: full payment required',
-                      ),
                     ],
                   ],
                 ),

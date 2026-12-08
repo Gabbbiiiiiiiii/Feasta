@@ -35,6 +35,7 @@ export type MainEventRequestSummary = {
 const TERMINAL_MAIN_EVENT_STATUSES =
   new Set<MainEventStatus>([
     "completed",
+    "rejected",
     "cancelled",
     "expired",
   ]);
@@ -240,6 +241,13 @@ function deriveMainEventStatus(
 
   if (counts.expired === total) {
     return "expired";
+  }
+
+  if (
+    counts.rejected > 0 &&
+    counts.rejected + counts.cancelled + counts.expired === total
+  ) {
+    return "rejected";
   }
 
   if (counts.rejected > 0 || counts.expired > 0) {

@@ -108,20 +108,39 @@ export function balanceEnforcementPaymentOutcomeUpdate(input: {
   if (![2, 3].includes(Number(request.remainingBalanceTimingSchemaVersion)) || request.status !== "confirmed" ||
     (input.now ?? new Date(Date.now())) < remainingBalanceHardDeadline(request)) return {};
   const previous = request.remainingBalanceEnforcement as BalanceEnforcement | undefined;
+  const hadActiveHold = Boolean(previous && previous.status !== "clear");
   const paid = status === "paid" && settlementUpdate.settlementStatus === "fully_settled" &&
     settlementUpdate.outstandingAmountInCentavos === 0;
-  if (!paid && status !== "failed" && status !== "expired" && status !== "cancelled") return {};
+  if (paid) {
+    return {
+      ...(hadActiveHold ? {
+        remainingBalanceEnforcementSchemaVersion: 1,
+        remainingBalanceEnforcement: {
+          ...previous, status: "clear" as const,
+          reason: "payment_settled_after_hold" as const,
+          dueAt: request.remainingBalanceDueAt, evaluatedAt: timestamp,
+          ...(request.remainingBalanceTimingSchemaVersion === 3 ? {hardPaymentDeadlineAt: request.hardPaymentDeadlineAt} : {}),
+          paymentId: request.remainingBalancePaymentId ?? null, checkoutAttemptId: previous?.checkoutAttemptId ?? null,
+          cancellationRequestId: null, refundId: null,
+        },
+      } : {}),
+      ...(request.remainingBalanceTimingSchemaVersion === 3 ? {
+        remainingBalanceNextCheckAt: null, lifecycleNextTransitionAt: timestamp,
+      } : {}),
+      remainingBalanceStatus: "paid",
+    };
+  }
+  if (!hadActiveHold || (status !== "failed" && status !== "expired" && status !== "cancelled")) return {};
   return {remainingBalanceEnforcementSchemaVersion: 1, remainingBalanceEnforcement: {
-    ...previous, status: paid ? "clear" : "reconciliation_required",
-    reason: paid ? previous && previous.status !== "clear" ? "payment_settled_after_hold" : "balance_paid"
-      : "gateway_terminal_outcome_unproven",
+    ...previous, status: "reconciliation_required" as const,
+    reason: "gateway_terminal_outcome_unproven" as const,
     dueAt: request.remainingBalanceDueAt, evaluatedAt: timestamp,
     ...(request.remainingBalanceTimingSchemaVersion === 3 ? {hardPaymentDeadlineAt: request.hardPaymentDeadlineAt} : {}),
     paymentId: request.remainingBalancePaymentId ?? null, checkoutAttemptId: previous?.checkoutAttemptId ?? null,
     cancellationRequestId: null, refundId: null,
   }, ...(request.remainingBalanceTimingSchemaVersion === 3 ? {
     remainingBalanceNextCheckAt: timestamp, lifecycleNextTransitionAt: timestamp,
-  } : {}), ...(paid ? {remainingBalanceStatus: "paid"} : {})};
+  } : {})};
 }
 
 export function assertBalanceEnforcementAllowsProgress(request: RecordData): void {
@@ -130,13 +149,6 @@ export function assertBalanceEnforcementAllowsProgress(request: RecordData): voi
   if (request.remainingBalanceEnforcementSchemaVersion != null &&
     (request.remainingBalanceEnforcementSchemaVersion !== 1 || !enforcement || enforcement.status !== "clear")) {
     throw new HttpsError("failed-precondition", "This booking is on hold for payment confirmation.",
-      {reason: "remaining_balance_enforcement_blocked"});
-  }
-  // Also enforce while the hourly worker has not reached this booking yet.
-  if (request.status === "confirmed" && request.initialPaymentChoice === "minimum" &&
-    Date.now() >= remainingBalanceHardDeadline(request).getTime() &&
-    (request.settlementStatus !== "fully_settled" || request.outstandingAmountInCentavos !== 0)) {
-    throw new HttpsError("failed-precondition", "The remaining balance must be confirmed before this booking can progress.",
       {reason: "remaining_balance_enforcement_blocked"});
   }
 }

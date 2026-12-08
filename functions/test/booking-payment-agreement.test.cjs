@@ -17,29 +17,28 @@ serviceTierLabel:
   eventEndTime: "20:00", grossAmountInCentavos: 1000000, requiredUpfrontAmountInCentavos: 500000,
   depositEligible: true, paymentPolicy: {policyKey: "current", schemaVersion: 3}, refundPolicy: {policyKey: "refund_current"}});
 const ack = agreement => ({providerId: agreement.providerId, agreementKey: agreement.agreementKey});
-test("server agreement discloses exact timing, deposit and default allocation", () => {
+test("server agreement discloses exact timing, deposit and omits legacy default allocation", () => {
   const agreement = buildBookingPaymentAgreement(base());
   assert.equal(
-  agreement.depositEligibilityCutoffAt,
-  "2026-10-13T10:00:00.000Z",
-);
+    agreement.depositEligibilityCutoffAt,
+    null,
+  );
 
-assert.deepEqual(
-  agreement.serviceNames,
-  ["Birthday Buffet Package"],
-);
+  assert.deepEqual(
+    agreement.serviceNames,
+    ["Birthday Buffet Package"],
+  );
 
-assert.equal(
-  agreement.serviceTierLabel,
-  "Buffet Setup",
-);
+  assert.equal(
+    agreement.serviceTierLabel,
+    "Buffet Setup",
+  );
   assert.equal(agreement.schemaVersion, 1);
+  assert.equal(agreement.initialPaymentEligibilitySchemaVersion, 3);
   assert.equal(agreement.remainingBalanceDueAt, "2026-10-14T10:00:00.000Z");
   assert.equal(agreement.hardPaymentDeadlineAt, "2026-10-15T10:00:00.000Z");
   assert.equal(agreement.preparationStartsAt, agreement.hardPaymentDeadlineAt);
-  assert.equal(agreement.paymentDefaultAllocation.customerDefaultRefundAmountInCentavos, 350000);
-  assert.equal(agreement.paymentDefaultAllocation.providerReservationCompAmountInCentavos, 100000);
-  assert.equal(agreement.paymentDefaultAllocation.feastaCancellationFeeAmountInCentavos, 50000);
+  assert.equal(agreement.paymentDefaultAllocation, null);
   assert.deepEqual(buildBookingPaymentAgreement(base()), agreement);
 });
 test("full-only disclosure contains no unpaid balance or hypothetical default refund", () => {
@@ -48,11 +47,10 @@ test("full-only disclosure contains no unpaid balance or hypothetical default re
   assert.equal(agreement.remainingBalanceInCentavos, 0);
   assert.equal(agreement.paymentDefaultAllocation, null);
 });
-test("odd centavo allocation matches backend and balances exactly", () => {
+test("odd centavo deposit balances exactly with null paymentDefaultAllocation", () => {
   const agreement = buildBookingPaymentAgreement({...base(), requiredUpfrontAmountInCentavos: 500001});
-  const allocation = agreement.paymentDefaultAllocation;
-  assert.equal(allocation.customerDefaultRefundAmountInCentavos + allocation.providerReservationCompAmountInCentavos +
-    allocation.feastaCancellationFeeAmountInCentavos, 500001);
+  assert.equal(agreement.requiredUpfrontAmountInCentavos + agreement.remainingBalanceInCentavos, 1000000);
+  assert.equal(agreement.paymentDefaultAllocation, null);
 });
 test("acknowledgement required and cannot carry authoritative values", () => {
   const agreement = buildBookingPaymentAgreement(base());
@@ -97,7 +95,11 @@ test(
 
     assert.equal(
       disclosure.depositEligibilityCutoffAt,
-      "2026-10-13T10:00:00.000Z",
+      null,
+    );
+    assert.equal(
+      disclosure.paymentDefaultAllocation,
+      null,
     );
 
     assert.deepEqual(

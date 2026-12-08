@@ -132,10 +132,13 @@ class BookingAgreementController extends ChangeNotifier {
     return pending;
   }
 
-  bool _current(BookingAgreement agreement) =>
-      now().toUtc().isBefore(agreement.time('hardPaymentDeadlineAt')) &&
-      (!agreement.depositEligible ||
-          now().toUtc().isBefore(agreement.time('depositEligibilityCutoffAt')));
+  bool _current(BookingAgreement agreement) {
+    final cutoff = agreement.depositEligibilityCutoffAt;
+    return now().toUtc().isBefore(agreement.time('hardPaymentDeadlineAt')) &&
+        (!agreement.depositEligible ||
+            cutoff == null ||
+            now().toUtc().isBefore(cutoff));
+  }
 
   void _scheduleExpiry() {
     if (agreements.any((a) => !_current(a))) {
@@ -143,16 +146,12 @@ class BookingAgreementController extends ChangeNotifier {
       return;
     }
     final deadlines =
-        agreements
-            .map(
-              (a) => a.time(
-                a.depositEligible
-                    ? 'depositEligibilityCutoffAt'
-                    : 'hardPaymentDeadlineAt',
-              ),
-            )
-            .toList()
-          ..sort();
+        agreements.map((a) {
+          final cutoff = a.depositEligibilityCutoffAt;
+          return a.depositEligible && cutoff != null
+              ? cutoff
+              : a.time('hardPaymentDeadlineAt');
+        }).toList()..sort();
     _expiry = Timer(deadlines.first.difference(now().toUtc()), () {
       if (_disposed) return;
       _expire();

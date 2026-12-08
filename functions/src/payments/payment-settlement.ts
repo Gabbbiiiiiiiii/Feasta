@@ -25,6 +25,90 @@ export type ProviderSettlementPayment = {
   data: UnknownRecord;
 };
 
+export const DIRECT_BALANCE_PAYMENT_METHODS = [
+  "cash",
+  "bank_transfer",
+  "e_wallet",
+  "other",
+] as const;
+
+export type DirectBalancePaymentMethod =
+  (typeof DIRECT_BALANCE_PAYMENT_METHODS)[number];
+
+export type DirectRemainingBalanceSettlement<T = unknown> = {
+  schemaVersion: 1;
+  amountInCentavos: number;
+  currency: "PHP";
+  paymentMethod: DirectBalancePaymentMethod;
+  note: string | null;
+  recordedByUid: string;
+  recordedByRole: "provider";
+  recordedAt: T;
+  offPlatform: true;
+};
+
+export function parseDirectRemainingBalanceSettlement(
+  value: unknown,
+  expectedAmountInCentavos: number,
+): DirectRemainingBalanceSettlement | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  if (
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    !Number.isSafeInteger(expectedAmountInCentavos) ||
+    expectedAmountInCentavos <= 0
+  ) {
+    throw settlementInvalid();
+  }
+
+  const record = value as UnknownRecord;
+  const recordedAt = record.recordedAt as {toDate?: () => Date} | null | undefined;
+  let recordedDate: Date | null = null;
+  try {
+    const parsed = typeof recordedAt?.toDate === "function" ? recordedAt.toDate() : null;
+    if (parsed instanceof Date && Number.isFinite(parsed.getTime())) {
+      recordedDate = parsed;
+    }
+  } catch {
+    recordedDate = null;
+  }
+
+  if (
+    record.schemaVersion !== 1 ||
+    record.offPlatform !== true ||
+    record.currency !== "PHP" ||
+    record.amountInCentavos !== expectedAmountInCentavos ||
+    !(DIRECT_BALANCE_PAYMENT_METHODS as readonly string[]).includes(
+      String(record.paymentMethod),
+    ) ||
+    typeof record.recordedByUid !== "string" ||
+    record.recordedByUid.trim().length < 1 ||
+    record.recordedByUid.length > 200 ||
+    record.recordedByRole !== "provider" ||
+    recordedDate === null ||
+    (record.note !== null &&
+      record.note !== undefined &&
+      (typeof record.note !== "string" || record.note.length > 500))
+  ) {
+    throw settlementInvalid();
+  }
+
+  return {
+    schemaVersion: 1,
+    amountInCentavos: expectedAmountInCentavos,
+    currency: "PHP",
+    paymentMethod: record.paymentMethod as DirectBalancePaymentMethod,
+    note: typeof record.note === "string" ? record.note : null,
+    recordedByUid: record.recordedByUid,
+    recordedByRole: "provider",
+    recordedAt: record.recordedAt,
+    offPlatform: true,
+  };
+}
+
 export type ProviderRequestSettlement = {
   schemaVersion: 1;
 
@@ -50,6 +134,9 @@ export type ProviderRequestSettlement = {
     number;
 
   fullySettled:
+    boolean;
+
+  directRemainingBalanceSettled?:
     boolean;
 
   settledPaymentIds:
@@ -444,6 +531,31 @@ export function resolveProviderRequestSettlement(
     }
   }
 
+  let directRemainingBalanceSettled = false;
+
+  if (
+    providerRequest.directRemainingBalanceSettlement !== undefined &&
+    providerRequest.directRemainingBalanceSettlement !== null
+  ) {
+    const directSettlement = parseDirectRemainingBalanceSettlement(
+      providerRequest.directRemainingBalanceSettlement,
+      balanceObligation?.amountInCentavos ?? -1,
+    );
+
+    if (
+      !directSettlement ||
+      initialChoice !== "minimum" ||
+      initialState !== "settled" ||
+      balanceState === "settled" ||
+      balanceState === "unresolved"
+    ) {
+      throw settlementInvalid();
+    }
+
+    grossSettledAmountInCentavos += directSettlement.amountInCentavos;
+    directRemainingBalanceSettled = true;
+  }
+
   if (
     grossSettledAmountInCentavos >
     financial.grossAmountInCentavos
@@ -517,6 +629,8 @@ export function resolveProviderRequestSettlement(
     outstandingAmountInCentavos,
 
     fullySettled,
+
+    ...(directRemainingBalanceSettled ? {directRemainingBalanceSettled: true} : {}),
 
     settledPaymentIds,
     unresolvedPaymentIds,

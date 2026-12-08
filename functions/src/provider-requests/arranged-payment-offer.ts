@@ -76,13 +76,14 @@ function validInstallments(gross: number, upfront: unknown): upfront is number {
 export function requireArrangedPaymentEligibility(request: Readonly<Record<string, unknown>>, depositAllowed: boolean) {
   const submitted = (request.initialPaymentEligibility as {submittedAt?: unknown} | null)?.submittedAt;
   if (request.type !== "catering" || !request.packageId || request.remainingBalanceTimingSchemaVersion !== 3 ||
-      request.initialPaymentEligibilitySchemaVersion !== 2 || request.paymentStatus !== "unpaid" ||
+      (request.initialPaymentEligibilitySchemaVersion !== 2 &&
+        request.initialPaymentEligibilitySchemaVersion !== 3) ||
+      request.paymentStatus !== "unpaid" ||
       (request.settlementStatus != null && request.settlementStatus !== "unpaid") ||
       request.paymentId != null || request.initialPaymentId != null || request.financialSnapshot != null ||
       request.activeCancellationRequestId != null || request.approvedCancellationRequestId != null ||
       request.refundExecutionLock != null || request.reconciliationRequired === true ||
-      !depositAllowed || !(submitted instanceof Timestamp) || !(request.eventStartAt instanceof Timestamp) ||
-      request.eventStartAt.toMillis() - submitted.toMillis() < 72 * HOUR_MS) {
-    throw new HttpsError("failed-precondition", "Arranged payment is available for unpaid catering requests submitted at least 72 hours ahead, where down payments are allowed.");
+      !depositAllowed || !(submitted instanceof Timestamp) || !(request.eventStartAt instanceof Timestamp)) {
+    throw new HttpsError("failed-precondition", "Arranged payment is available for unpaid catering requests where down payments are allowed.");
   }
 }

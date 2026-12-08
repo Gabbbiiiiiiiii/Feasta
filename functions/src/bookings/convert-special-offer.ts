@@ -198,7 +198,7 @@ export async function convertSpecialOfferToBooking(input: {
     paymentStatus: "unpaid",
     ...customerPaidFields,
     packagePaymentTerms, bookingPaymentPolicySnapshot,
-    initialPaymentEligibilitySchemaVersion: 2,
+    initialPaymentEligibilitySchemaVersion: 3,
     initialPaymentEligibility: {...eligibility, evaluatedAt: acceptedTimestamp,
       submittedAt: acceptedTimestamp, eventStartAt: Timestamp.fromDate(eligibility.eventStartAt)},
     ...bookingPolicyV3Evidence(eventStartAt, Timestamp.fromDate),

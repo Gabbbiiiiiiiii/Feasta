@@ -107,6 +107,7 @@ export const MAIN_EVENT_STATUSES = [
   "confirmed",
   "in_progress",
   "completed",
+  "rejected",
   "cancelled",
   "expired",
 ] as const;
@@ -159,6 +160,7 @@ export const MAIN_EVENT_STATUS_TRANSITIONS = {
     "needs_provider_replacement",
     "waiting_for_down_payment",
     "confirmed",
+    "rejected",
     "cancelled",
     "expired",
   ],
@@ -166,6 +168,7 @@ export const MAIN_EVENT_STATUS_TRANSITIONS = {
   needs_provider_replacement: [
     "pending_provider_approval",
     "waiting_for_down_payment",
+    "rejected",
     "cancelled",
     "expired",
   ],
@@ -173,6 +176,7 @@ export const MAIN_EVENT_STATUS_TRANSITIONS = {
   waiting_for_down_payment: [
     "needs_provider_replacement",
     "confirmed",
+    "rejected",
     "cancelled",
     "expired",
   ],
@@ -188,6 +192,7 @@ export const MAIN_EVENT_STATUS_TRANSITIONS = {
   ],
 
   completed: [],
+  rejected: [],
   cancelled: [],
   expired: [],
 } as const satisfies Record<

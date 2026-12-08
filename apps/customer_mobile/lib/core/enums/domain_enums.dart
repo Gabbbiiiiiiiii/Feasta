@@ -62,6 +62,7 @@ enum MainEventStatus {
   confirmed,
   inProgress,
   completed,
+  rejected,
   cancelled,
   expired,
 }

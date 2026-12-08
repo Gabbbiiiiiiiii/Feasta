@@ -3,7 +3,6 @@ import {HttpsError} from "firebase-functions/v2/https";
 
 import {
   bookingPolicyTimingV3,
-  paymentDefaultAllocation,
   BOOKING_LIFECYCLE_POLICY_V3,
 } from "./booking-policy-v3.js";
 
@@ -127,8 +126,7 @@ export function buildBookingPaymentAgreement(input: {
     eventStartAt:
       policyTiming.eventStartAt.toISOString(),
 
-    depositEligibilityCutoffAt:
-      policyTiming.depositEligibilityCutoffAt.toISOString(),
+    depositEligibilityCutoffAt: null as string | null,
 
     remainingBalanceDueAt:
       policyTiming.remainingBalanceDueAt.toISOString(),
@@ -190,7 +188,7 @@ export function buildBookingPaymentAgreement(input: {
         ? "deposit_eligible"
         : "package_full_payment"),
 
-    initialPaymentEligibilitySchemaVersion: 2,
+    initialPaymentEligibilitySchemaVersion: 3,
 
     paymentPolicy:
       input.paymentPolicy,
@@ -201,12 +199,7 @@ export function buildBookingPaymentAgreement(input: {
     lifecyclePolicy:
       BOOKING_LIFECYCLE_POLICY_V3,
 
-    paymentDefaultAllocation:
-      depositEligible
-        ? paymentDefaultAllocation(
-            upfront,
-          )
-        : null,
+    paymentDefaultAllocation: null,
   };
 
   const agreementKey =

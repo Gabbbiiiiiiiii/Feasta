@@ -1,8 +1,5 @@
 import {requireInitialPaymentReservation} from "./initial-payment-reservation.js";
 import {randomUUID, createHash} from "node:crypto";
-import {remainingBalanceHardDeadline} from "./canonical-balance-timing.js";
-import {readBalanceDeadlineAttempt} from "./remaining-balance-enforcement-reader.js";
-import {remainingBalanceDeadlinePassed} from "./remaining-balance-enforcement-domain.js";
 import {FieldValue, Timestamp} from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 import {db} from "../shared/firestore.js";
@@ -34,22 +31,15 @@ export async function createDurableCheckout(
       transaction.get(paymentRef), transaction.get(attemptsRef),
     ]);
     const payment = paymentSnapshot.data();
-    let deadlineReached = false;
-    let newAttemptDeadline: Date | null = null;
     if (payment?.paymentChoice === "remaining_balance") {
       const requestSnapshot = await transaction.get(db.collection("providerRequests").doc(payment.providerRequestId));
       const request = requestSnapshot.data();
-      if (!request || request.status !== "confirmed") throw reconciliationRequired();
-      if (request.remainingBalanceTimingSchemaVersion === 2 || request.remainingBalanceTimingSchemaVersion === 3) {
-        newAttemptDeadline = remainingBalanceHardDeadline(request);
-      }
-      if (newAttemptDeadline && new Date(Date.now()) >= newAttemptDeadline) {
-        deadlineReached = true;
-        const parent = await transaction.get(db.collection("mainEvents").doc(payment.mainEventId));
-        const classified = await readBalanceDeadlineAttempt({transaction, providerRequestId: payment.providerRequestId,
-          providerRequest: request, mainEvent: parent.data() ?? {}});
-        if (classified.kind === "none" || classified.kind === "terminal_unsuccessful") throw remainingBalanceDeadlinePassed();
-        if (classified.kind !== "existing") throw reconciliationRequired();
+      if (!request || request.status !== "confirmed" ||
+        request.directRemainingBalanceSettlement != null) throw reconciliationRequired();
+      const enforcementStatus = (request.remainingBalanceEnforcement as {status?: unknown} | null)?.status;
+      if (["cancellation_pending", "refund_processing", "refunded", "reconciliation_required"]
+        .includes(String(enforcementStatus))) {
+        throw reconciliationRequired();
       }
     }
     if (!payment || payment.attemptSchemaVersion !== 1 || payment.reconciliationRequired ||
@@ -104,9 +94,7 @@ export async function createDurableCheckout(
       if (!request || request.status !== "waiting_for_down_payment") throw reconciliationRequired();
       await requireInitialPaymentReservation(transaction, payment.providerRequestId, request, new Date());
     }
-    if (deadlineReached) throw remainingBalanceDeadlinePassed();
     const firstDispatchAt = Timestamp.now();
-    if (newAttemptDeadline && firstDispatchAt.toMillis() >= newAttemptDeadline.getTime()) throw remainingBalanceDeadlinePassed();
     const key = checkoutAttemptKey(input.paymentId, candidateId);
     transaction.create(attemptsRef.doc(candidateId), {
       attemptId: candidateId, paymentId: input.paymentId, fingerprint,

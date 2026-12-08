@@ -12,7 +12,6 @@ import {parseMainEventStatus, isMainEventStatusTransitionAllowed, isApprovedProv
 import {requireActiveProviderRequest, requireProviderRequestDocuments} from "../provider-requests/provider-request-relationship-integrity.js";
 import {calculateMainEventRequestSummary} from "../provider-requests/recalculate-main-event-status.js";
 import {readTrustedProviderRequestPaymentSetInTransaction} from "../payments/provider-request-payment-reader.js";
-import {enforceRemainingBalanceDeadline} from "../payments/remaining-balance-enforcement.js";
 import {remainingBalanceLifecyclePlan} from "../payments/remaining-balance-lifecycle-domain.js";
 import {reconcileCheckoutAttempts} from "../payments/checkout-attempt-reconciliation.js";
 import {paymentIdForProviderRequestChoice} from "../payments/payment-obligation.js";
@@ -39,8 +38,14 @@ export async function materializeBookingLifecycleV3(providerRequestId: string, n
       if (request.lifecycleNextTransitionAt != null) transaction.update(reference, {lifecycleNextTransitionAt: null});
       return false;
     }
+    const awaitingUnpaidRemainingBalance =
+      request.status === "confirmed" &&
+      request.settlementStatus === "deposit_settled" &&
+      Number(request.outstandingAmountInCentavos) > 0;
     try {
-      if (["confirmed", "in_progress"].includes(String(request.status)) && now >= automaticCompletionAt(request)) return "complete" as const;
+      if (["confirmed", "in_progress"].includes(String(request.status)) &&
+        !awaitingUnpaidRemainingBalance &&
+        now >= automaticCompletionAt(request)) return "complete" as const;
     } catch { /* Missing end evidence blocks completion without preventing preparation/start. */ }
     if (request.status === "in_progress") {
       const next = Timestamp.fromDate(automaticCompletionAt(request));
@@ -51,7 +56,17 @@ export async function materializeBookingLifecycleV3(providerRequestId: string, n
     if (classification.status === "invalid") throw new Error("Refund policy evidence is invalid.");
     const stage = effectiveBookingStageV3({request, now});
     if (stage === "blocked") {
-      transaction.update(reference, {lifecycleNextTransitionAt: retryAt});
+      const awaitingUnpaidBalance =
+        request.status === "confirmed" &&
+        request.settlementStatus === "deposit_settled" &&
+        Number(request.outstandingAmountInCentavos) > 0 &&
+        request.activeCancellationRequestId == null &&
+        request.approvedCancellationRequestId == null &&
+        request.refundExecutionLock == null &&
+        request.reconciliationRequired !== true &&
+        (request.remainingBalanceEnforcement == null ||
+          (request.remainingBalanceEnforcement as {status?: unknown}).status === "clear");
+      transaction.update(reference, {lifecycleNextTransitionAt: awaitingUnpaidBalance ? null : retryAt});
       return false;
     }
     if (stage === "upcoming") {
@@ -151,34 +166,66 @@ export async function materializeBalanceLifecycleV3(providerRequestId: string, n
     const locked = classification.status === "invalid" || request.activeCancellationRequestId != null ||
       request.approvedCancellationRequestId != null || (request.refundEligibilityState as {activeCancellationRequestId?: unknown} | null)?.activeCancellationRequestId != null;
     const finished = request.remainingBalanceEnforcement?.status === "refunded" || request.remainingBalanceStatus === "paid" ||
-      request.initialPaymentChoice === "full" || request.remainingBalanceStatus === "not_applicable";
+      request.initialPaymentChoice === "full" || request.remainingBalanceStatus === "not_applicable" ||
+      ["cancelled", "completed"].includes(String(request.status));
+    const hasActiveEnforcementHold = ["on_hold", "reconciliation_required"].includes(
+      String(request.remainingBalanceEnforcement?.status),
+    );
     const plan = !locked && request.status === "confirmed" ? remainingBalanceLifecyclePlan({providerRequestId, providerRequest: request, now}) : null;
     const next = finished ? null : now < timing.remainingBalanceDueAt ? timing.remainingBalanceDueAt :
-      now < timing.hardPaymentDeadlineAt ? timing.hardPaymentDeadlineAt : new Date(now.getTime() + POLL_MS);
+      now < timing.hardPaymentDeadlineAt ? timing.hardPaymentDeadlineAt :
+      hasActiveEnforcementHold ? new Date(now.getTime() + POLL_MS) : null;
     const notifyDue = !locked && request.status === "confirmed" && request.initialPaymentChoice === "minimum" &&
       Number(request.outstandingAmountInCentavos) > 0 && now >= timing.remainingBalanceDueAt &&
       now < timing.hardPaymentDeadlineAt && request.remainingBalanceDueNotifiedAt == null;
+    const notifyOverdue = !locked && request.status === "confirmed" && request.initialPaymentChoice === "minimum" &&
+      Number(request.outstandingAmountInCentavos) > 0 && now >= timing.hardPaymentDeadlineAt &&
+      request.remainingBalanceOverdueNotifiedAt == null;
     transaction.update(reference, {remainingBalanceNextCheckAt: next ? Timestamp.fromDate(next) : null,
       ...(notifyDue ? {remainingBalanceDueNotifiedAt: serverTimestamp()} : {}),
+      ...(notifyOverdue ? {remainingBalanceOverdueNotifiedAt: serverTimestamp()} : {}),
       ...(plan ? {remainingBalanceStatus: plan.nextStatus} : {})});
+    const hardDeadlineLabel = timing.hardPaymentDeadlineAt.toLocaleString("en-PH", {
+      timeZone: "Asia/Manila", year: "numeric", month: "long", day: "numeric",
+      hour: "numeric", minute: "2-digit", hour12: true,
+    });
+    const amountLabel = new Intl.NumberFormat("en-PH", {style: "currency", currency: "PHP"})
+      .format(Number(request.outstandingAmountInCentavos) / 100);
     if (notifyDue) {
       const hasAcceptedArrangement = (request.arrangedPaymentOffer as {status?: unknown} | null)?.status === "accepted";
-      const hardDeadlineLabel = timing.hardPaymentDeadlineAt.toLocaleString("en-PH", {
-        timeZone: "Asia/Manila", year: "numeric", month: "long", day: "numeric",
-        hour: "numeric", minute: "2-digit", hour12: true,
-      });
       transaction.create(db.collection("mainEvents").doc(String(request.mainEventId)).collection("timeline").doc(`v3_balance_due_${providerRequestId}`), {
-        type: "remaining_balance_due", title: "Remaining balance due",
+        type: "remaining_balance_due", title: "Remaining balance reminder",
         description: hasAcceptedArrangement
-          ? `Your arranged remaining balance is due. The final payment deadline is ${hardDeadlineLabel} (Manila time).`
-          : "Your remaining balance is due. The final payment deadline is 24 hours before the event.",
+          ? `Reminder: your arranged remaining balance is due by ${hardDeadlineLabel} (Manila time).`
+          : "Reminder: your remaining balance is due tomorrow, 24 hours before the event.",
         createdAt: serverTimestamp(), createdByRole: "system", providerRequestId, providerId: request.providerId, status: "confirmed",
       });
+      createNotificationWithIdInTransaction(transaction, `v3_balance_due_${providerRequestId}`,
+        {userId: String(request.customerId),
+          title: hasAcceptedArrangement ? "Remaining balance reminder" : "Remaining balance due tomorrow",
+          message: `Reminder: your remaining balance of ${amountLabel} is due by ${hardDeadlineLabel}. You can pay online anytime from your FEASTA booking.`,
+          type: "payment", relatedId: providerRequestId, relatedCollection: "providerRequests",
+          metadata: {hardPaymentDeadlineAt: timing.hardPaymentDeadlineAt.toISOString()}});
     }
-    if (notifyDue) createNotificationWithIdInTransaction(transaction, `v3_balance_due_${providerRequestId}`,
-      {userId: String(request.customerId), title: "Remaining balance due",
-        message: `Your remaining balance of ${new Intl.NumberFormat("en-PH", {style: "currency", currency: "PHP"}).format(Number(request.outstandingAmountInCentavos) / 100)} is now due. Pay by ${timing.hardPaymentDeadlineAt.toLocaleString("en-PH", {timeZone: "Asia/Manila", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true})} to keep your booking confirmed.`, type: "payment",
-        relatedId: providerRequestId, relatedCollection: "providerRequests", metadata: {hardPaymentDeadlineAt: timing.hardPaymentDeadlineAt.toISOString()}});
+    if (notifyOverdue) {
+      transaction.create(db.collection("mainEvents").doc(String(request.mainEventId)).collection("timeline").doc(`v3_balance_overdue_${providerRequestId}`), {
+        type: "remaining_balance_overdue", title: "Remaining balance overdue",
+        description: "The remaining balance is past its 24-hour due time. The booking remains confirmed and online payment stays open.",
+        createdAt: serverTimestamp(), createdByRole: "system", providerRequestId, providerId: request.providerId, status: "confirmed",
+      });
+      createNotificationWithIdInTransaction(transaction, `v3_balance_overdue_${providerRequestId}_${String(request.customerId)}`,
+        {userId: String(request.customerId), title: "Remaining balance overdue",
+          message: `Your remaining balance of ${amountLabel} is past its due time (${hardDeadlineLabel}). Your booking remains confirmed — you can still pay the remaining balance online.`,
+          type: "payment", relatedId: providerRequestId, relatedCollection: "providerRequests",
+          metadata: {hardPaymentDeadlineAt: timing.hardPaymentDeadlineAt.toISOString()}});
+      if (typeof request.providerOwnerId === "string" && request.providerOwnerId) {
+        createNotificationWithIdInTransaction(transaction, `v3_balance_overdue_${providerRequestId}_${request.providerOwnerId}`,
+          {userId: request.providerOwnerId, title: "Customer remaining balance overdue",
+            message: `The customer's remaining balance of ${amountLabel} is past its due time (${hardDeadlineLabel}). The booking remains confirmed and online payment is still open.`,
+            type: "payment", relatedId: providerRequestId, relatedCollection: "providerRequests",
+            metadata: {hardPaymentDeadlineAt: timing.hardPaymentDeadlineAt.toISOString()}});
+      }
+    }
   });
 }
 
@@ -229,7 +276,6 @@ export const reconcileBookingPolicyV3 = onSchedule({schedule: "every 1 minutes",
           if (["on_hold", "reconciliation_required"].includes(String(candidate.data().remainingBalanceEnforcement?.status))) {
             await reconcileCheckoutAttempts({paymentId: paymentIdForProviderRequestChoice(candidate.id, "remaining_balance"), secretKey: secret.value()});
           }
-          await enforceRemainingBalanceDeadline(candidate.id, now);
           await materializeBalanceLifecycleV3(candidate.id, now);
         } else await materializeBookingLifecycleV3(candidate.id, now);
       } catch (error) {

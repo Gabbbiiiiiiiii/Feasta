@@ -7,6 +7,7 @@ import {fileURLToPath} from "node:url";
 import {
   configuredAllowedOrigins,
   isAllowedOrigin,
+  isRecentAuthTime,
   isSafeRelativeReturnTo,
   isRoleAllowed,
   parseCookie,
@@ -143,6 +144,18 @@ test("session creation preserves origin, CSRF, rate-limit, and fixation controls
   assert.doesNotMatch(route, /error\.message.*401|idToken.*console/u);
 });
 
+test("recent sign-in validation tolerates small clock skew while rejecting stale or far-future claims", () => {
+  const now = 2_000_000_000;
+  assert.equal(isRecentAuthTime(now, now), true);
+  assert.equal(isRecentAuthTime(now - 300, now), true);
+  assert.equal(isRecentAuthTime(now + 4, now), true);
+  assert.equal(isRecentAuthTime(now + 60, now), true);
+  assert.equal(isRecentAuthTime(now - 301, now), false);
+  assert.equal(isRecentAuthTime(now + 61, now), false);
+  assert.equal(isRecentAuthTime(undefined, now), false);
+  assert.equal(isRecentAuthTime(Number.NaN, now), false);
+});
+
 test("trusted account loading checks Auth state and provider ownership", () => {
   const session = readFileSync(
     path.resolve(
@@ -152,6 +165,7 @@ test("trusted account loading checks Auth state and provider ownership", () => {
     "utf8",
   );
   assert.match(session, /adminAuth\.verifyIdToken\(idToken, true\)/u);
+  assert.match(session, /isRecentAuthTime\(decoded\.auth_time, nowSeconds\)/u);
   assert.match(session, /adminAuth\.getUser\(uid\)/u);
   assert.match(session, /collection\("users"\)/u);
   assert.match(session, /collection\("customers"\)/u);

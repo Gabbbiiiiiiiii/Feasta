@@ -56,9 +56,12 @@ describe("FEASTA booking submission deadline", () => {
     ).toBeNull();
   });
 
-  it("identifies bookings that need a replacement provider", () => {
+  it("identifies rejected bookings clearly", () => {
+    expect(
+      bookingStatusLabel("rejected"),
+    ).toBe("Rejected");
     expect(
       bookingStatusLabel("needs_provider_replacement"),
-    ).toBe("Needs replacement");
+    ).toBe("Provider rejected");
   });
 });

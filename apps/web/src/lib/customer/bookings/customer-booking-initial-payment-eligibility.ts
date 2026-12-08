@@ -12,9 +12,12 @@ export function customerInitialPaymentEligibility(request: StoredRecord): Eligib
   if (request.initialPaymentEligibilitySchemaVersion == null && request.initialPaymentEligibility == null &&
     request.bookingPaymentPolicySnapshot == null) return {kind: "legacy"};
   const data = request.initialPaymentEligibility as StoredRecord | null;
-  const submissionBased = request.initialPaymentEligibilitySchemaVersion === 2;
+  const schemaVersion = request.initialPaymentEligibilitySchemaVersion;
+  const submissionBasedV2 = schemaVersion === 2;
+  const submissionBasedV3 = schemaVersion === 3;
+  const submissionBased = submissionBasedV2 || submissionBasedV3;
   const isDepositMode = data?.mode === "minimum_or_full" || data?.mode === "minimum_only";
-  if ((!submissionBased && request.initialPaymentEligibilitySchemaVersion !== 1) || !data ||
+  if ((!submissionBased && schemaVersion !== 1) || !data ||
     typeof data !== "object" || Array.isArray(data) ||
     (data.mode !== "minimum_or_full" && data.mode !== "minimum_only" && data.mode !== "full_only") ||
     data.depositEligible !== isDepositMode ||
@@ -23,13 +26,19 @@ export function customerInitialPaymentEligibility(request: StoredRecord): Eligib
     (data.reason === "deposit_eligible") !== data.depositEligible ||
     ((data.reason === "deposit_eligible" || data.reason === "short_notice") && data.depositAllowed !== true) ||
     (data.reason === "deposit_disabled" && data.depositAllowed !== false) ||
-    (data.reason !== "package_full_payment" &&
+    (!submissionBasedV3 && data.reason !== "package_full_payment" &&
       (!Number.isSafeInteger(data.depositMinimumNoticeHours) || (data.depositMinimumNoticeHours as number) <= 0 ||
         (data.depositMinimumNoticeHours as number) > 24 * 365))) {
     return {kind: "invalid"};
   }
   if (submissionBased && (data.authorityTimeSource !== "booking_submission" ||
-    data.depositMinimumNoticeHours !== 72 || data.submittedAt == null || data.evaluatedAt == null)) {
+    data.submittedAt == null || data.evaluatedAt == null)) {
+    return {kind: "invalid"};
+  }
+  if (submissionBasedV2 && data.depositMinimumNoticeHours !== 72) {
+    return {kind: "invalid"};
+  }
+  if (submissionBasedV3 && (data.depositMinimumNoticeHours !== null || data.reason === "short_notice")) {
     return {kind: "invalid"};
   }
   const arrangement = arrangedPaymentView(request.arrangedPaymentOffer);
@@ -39,7 +48,8 @@ export function customerInitialPaymentEligibility(request: StoredRecord): Eligib
       snapshot?.grossAmountInCentavos !== arrangement.grossInCentavos ||
       snapshot?.requiredUpfrontAmountInCentavos !== arrangement.upfrontInCentavos ||
       snapshot?.remainingBalanceInCentavos !== arrangement.grossInCentavos - arrangement.upfrontInCentavos) return {kind: "invalid"};
-    return {kind: "canonical", mode: "minimum_or_full", reason: "arranged_payment", depositMinimumNoticeHours: 72};
+    return {kind: "canonical", mode: "minimum_or_full", reason: "arranged_payment",
+      depositMinimumNoticeHours: submissionBasedV3 ? null : 72};
   }
   return {kind: "canonical", mode: data.mode, reason: String(data.reason),
     depositMinimumNoticeHours: typeof data.depositMinimumNoticeHours === "number" ? data.depositMinimumNoticeHours : null};

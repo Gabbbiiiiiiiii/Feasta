@@ -68,6 +68,12 @@ class BookingAgreement {
   Map<String, int>? get allocation =>
       _data['paymentDefaultAllocation'] as Map<String, int>?;
   DateTime time(String field) => DateTime.parse(_data[field] as String);
+  DateTime? optionalTime(String field) {
+    final value = _data[field];
+    return value is String ? DateTime.parse(value) : null;
+  }
+  DateTime? get depositEligibilityCutoffAt =>
+      optionalTime('depositEligibilityCutoffAt');
   Map<String, String> get acknowledgement => {
     'providerId': providerId,
     'agreementKey': agreementKey,
@@ -185,8 +191,13 @@ class BookingAgreement {
     }
 
     final event = parseTime('eventStartAt');
+    if (!data.containsKey('depositEligibilityCutoffAt') ||
+        (data['depositEligibilityCutoffAt'] != null &&
+            parseTime('depositEligibilityCutoffAt') !=
+                event.subtract(const Duration(hours: 72)))) {
+      _invalid();
+    }
     for (final entry in {
-      'depositEligibilityCutoffAt': 72,
       'remainingBalanceDueAt': 48,
       'hardPaymentDeadlineAt': 24,
       'preparationStartsAt': 24,
@@ -198,32 +209,37 @@ class BookingAgreement {
     }
     final allocation = data['paymentDefaultAllocation'];
     if (data['depositEligible'] == true) {
-      if (upfront >= gross ||
-          allocation is! Map ||
-          allocation.length != allocationFields.length ||
-          allocation.keys.any((key) => !allocationFields.contains(key)) ||
-          allocation.values.any((v) => !_money(v))) {
+      if (upfront >= gross || !data.containsKey('paymentDefaultAllocation')) {
         _invalid();
       }
-      if (allocation['schemaVersion'] != 1 ||
-          allocation['paidDepositInCentavos'] != upfront ||
-          allocation['customerRefundRateBps'] != 7000 ||
-          allocation['providerReservationCompRateBps'] != 2000 ||
-          allocation['feastaCancellationFeeRateBps'] != 1000) {
-        _invalid();
+      if (allocation != null) {
+        if (allocation is! Map ||
+            allocation.length != allocationFields.length ||
+            allocation.keys.any((key) => !allocationFields.contains(key)) ||
+            allocation.values.any((v) => !_money(v))) {
+          _invalid();
+        }
+        if (allocation['schemaVersion'] != 1 ||
+            allocation['paidDepositInCentavos'] != upfront ||
+            allocation['customerRefundRateBps'] != 7000 ||
+            allocation['providerReservationCompRateBps'] != 2000 ||
+            allocation['feastaCancellationFeeRateBps'] != 1000) {
+          _invalid();
+        }
+        final refund =
+            allocation['customerDefaultRefundAmountInCentavos'] as int;
+        final provider =
+            allocation['providerReservationCompAmountInCentavos'] as int;
+        if (refund != upfront * 7 ~/ 10 ||
+            provider != upfront * 2 ~/ 10 ||
+            allocation['feastaCancellationFeeAmountInCentavos'] !=
+                upfront - refund - provider) {
+          _invalid();
+        }
+        data['paymentDefaultAllocation'] = Map<String, int>.unmodifiable(
+          allocation,
+        );
       }
-      final refund = allocation['customerDefaultRefundAmountInCentavos'] as int;
-      final provider =
-          allocation['providerReservationCompAmountInCentavos'] as int;
-      if (refund != upfront * 7 ~/ 10 ||
-          provider != upfront * 2 ~/ 10 ||
-          allocation['feastaCancellationFeeAmountInCentavos'] !=
-              upfront - refund - provider) {
-        _invalid();
-      }
-      data['paymentDefaultAllocation'] = Map<String, int>.unmodifiable(
-        allocation,
-      );
     } else if (allocation != null ||
         !data.containsKey('paymentDefaultAllocation') ||
         remaining != 0) {

@@ -440,6 +440,19 @@ function mapProviderBooking(
       ? request.companyAdvanceStatus
       : null;
 
+  const bookingPolicy = bookingPolicyV3Presentation(request);
+  const directRemainingBalanceSettlement = parseDirectRemainingBalanceSettlementView(
+    request.directRemainingBalanceSettlement,
+  );
+  const refundEligibilityBase = mapRefundEligibility(request, requestStatus, payment);
+  const canResolveOverdueBalance = isProviderOverdueBalanceResolvable({
+    request,
+    mainEvent,
+    requestStatus,
+    bookingPolicy,
+    activeCancellationLocked: refundEligibilityBase.activeCancellationLocked,
+  });
+
   return {
     providerRequestId,
     mainEventId,
@@ -449,8 +462,10 @@ function mapProviderBooking(
     lifecycle: {...lifecycleEvidence(request), cancellation: lifecycleEvidence(request).cancellation || lifecycleEvidence(mainEvent).cancellation, reconciliation: lifecycleEvidence(request).reconciliation || lifecycleEvidence(mainEvent).reconciliation},
     paymentAttention: bookingPaymentAttention(request, mainEvent, new Date()),
     automaticLifecycle: request.remainingBalanceTimingSchemaVersion === 3,
-    bookingPolicy: bookingPolicyV3Presentation(request),
+    bookingPolicy,
     balanceEnforcement: balanceEnforcementPresentation(request, "provider"),
+    canResolveOverdueBalance,
+    directRemainingBalanceSettlement,
     mainEventStatus,
     paymentStatus: hasBookingSettlement(request) && projectBookingPayment(request) === null ? null :
       payment && ["refunded", "partially_refunded"].includes(payment.status) ? payment.status :
@@ -559,11 +574,14 @@ function canStartProviderEvent(request: DocumentData, mainEvent: DocumentData, s
     const validId = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9:_-]{1,220}$/u.test(value);
     const choice = request.initialPaymentChoice;
     const balanceId = request.remainingBalancePaymentId;
+    const directSettled = parseDirectRemainingBalanceSettlementView(
+      request.directRemainingBalanceSettlement,
+    );
     if (financial?.schemaVersion !== 1 || financial.currency !== "PHP" ||
       !Number.isSafeInteger(remaining) || Number(remaining) < 0 ||
       !["minimum", "full"].includes(choice) || !validId(request.initialPaymentId) ||
       (choice === "minimum" && Number(remaining) > 0
-        ? !validId(balanceId) || balanceId === request.initialPaymentId
+        ? (!directSettled && (!validId(balanceId) || balanceId === request.initialPaymentId))
         : balanceId != null)) return false;
   }
   const date = dateValue(request.eventDate);
@@ -573,6 +591,81 @@ function canStartProviderEvent(request: DocumentData, mainEvent: DocumentData, s
   const part = (key: string) => parts.find((item) => item.type === key)?.value;
   const start = new Date(`${part("year")}-${part("month")}-${part("day")}T${time}:00+08:00`);
   return Number.isFinite(start.getTime()) && Date.now() >= start.getTime();
+}
+
+function parseDirectRemainingBalanceSettlementView(
+  value: unknown,
+): ProviderBooking["directRemainingBalanceSettlement"] {
+  const record = recordValue(value);
+  if (!record) return null;
+  const amount = record.amountInCentavos;
+  const method = record.paymentMethod;
+  const recordedAt = timestampIso(record.recordedAt);
+  if (
+    record.schemaVersion !== 1 ||
+    record.offPlatform !== true ||
+    record.currency !== "PHP" ||
+    typeof amount !== "number" ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    !["cash", "bank_transfer", "e_wallet", "other"].includes(String(method)) ||
+    !recordedAt
+  ) {
+    return null;
+  }
+  return {
+    amountInCentavos: amount,
+    paymentMethod: method as "cash" | "bank_transfer" | "e_wallet" | "other",
+    note: optionalText(record.note, 500),
+    recordedAt,
+  };
+}
+
+function isProviderOverdueBalanceResolvable(input: {
+  request: DocumentData;
+  mainEvent: DocumentData;
+  requestStatus: ProviderRequestStatus;
+  bookingPolicy: ProviderBooking["bookingPolicy"];
+  activeCancellationLocked: boolean;
+}): boolean {
+  const {request, mainEvent, requestStatus, bookingPolicy, activeCancellationLocked} = input;
+  if (
+    requestStatus !== "confirmed" ||
+    request.initialPaymentChoice !== "minimum" ||
+    request.settlementSchemaVersion !== 1 ||
+    request.settlementStatus !== "deposit_settled" ||
+    request.directRemainingBalanceSettlement != null ||
+    typeof request.outstandingAmountInCentavos !== "number" ||
+    !Number.isSafeInteger(request.outstandingAmountInCentavos) ||
+    request.outstandingAmountInCentavos <= 0 ||
+    activeCancellationLocked ||
+    request.activeCancellationRequestId != null ||
+    request.approvedCancellationRequestId != null ||
+    request.refundExecutionLock != null ||
+    request.reconciliationRequired === true ||
+    lifecycleEvidence(mainEvent).cancellation
+  ) {
+    return false;
+  }
+  const enforcement = recordValue(request.remainingBalanceEnforcement);
+  if (enforcement && enforcement.status !== "clear") {
+    return false;
+  }
+  const now = Date.now();
+  if (request.remainingBalanceTimingSchemaVersion === 3) {
+    if (bookingPolicy?.state === "overdue") return true;
+    const hard = dateValue(request.hardPaymentDeadlineAt);
+    return hard !== null && now >= hard.getTime();
+  }
+  if (request.remainingBalanceTimingSchemaVersion === 2) {
+    const due = dateValue(request.remainingBalanceDueAt);
+    return due !== null && now >= due.getTime();
+  }
+  if (request.remainingBalanceTimingSchemaVersion === 1) {
+    const grace = dateValue(request.remainingBalanceGraceEndsAt) ?? dateValue(request.remainingBalanceDueAt);
+    return grace !== null && now >= grace.getTime();
+  }
+  return false;
 }
 
 function mapRefundEligibility(

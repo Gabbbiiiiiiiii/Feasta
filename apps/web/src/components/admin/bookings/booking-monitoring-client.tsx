@@ -951,6 +951,9 @@ function BookingMonitoringClient({
         booking={selectedBooking}
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
+        onUpdated={() => {
+          void refreshBookings(true);
+        }}
       />
     </div>
   );

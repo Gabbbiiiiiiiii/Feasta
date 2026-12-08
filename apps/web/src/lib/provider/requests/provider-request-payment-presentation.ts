@@ -23,7 +23,8 @@ export function providerInitialPaymentPresentation(data: Readonly<Record<string,
     }
   }
   const eligibility = customerInitialPaymentEligibility(data);
-  if (eligibility.kind !== "canonical" || data.initialPaymentEligibilitySchemaVersion !== 2) return unavailableProviderInitialPayment;
+  const schemaVersion = data.initialPaymentEligibilitySchemaVersion;
+  if (eligibility.kind !== "canonical" || (schemaVersion !== 2 && schemaVersion !== 3)) return unavailableProviderInitialPayment;
   const arrangement = arrangedPaymentView(data.arrangedPaymentOffer);
   const arrangedAccepted = arrangement?.status === "accepted" && eligibility.reason === "arranged_payment";
   const agreement = record(data.bookingPaymentAgreement);
@@ -36,7 +37,7 @@ export function providerInitialPaymentPresentation(data: Readonly<Record<string,
     ? String(frozenEligibility?.reason ?? "")
     : eligibility.reason;
   if (!agreement || !frozenEligibility || agreement.schemaVersion !== 1 || agreement.timingSchemaVersion !== 3 ||
-    agreement.channel !== "booking_submission" || agreement.initialPaymentEligibilitySchemaVersion !== 2 ||
+    agreement.channel !== "booking_submission" || agreement.initialPaymentEligibilitySchemaVersion !== schemaVersion ||
     agreement.depositEligible !== expectedAgreementDepositEligible || agreement.eligibilityReason !== expectedAgreementReason ||
     !validAmounts(agreement)) return unavailableProviderInitialPayment;
   const submittedAt = savedTime(frozenEligibility.submittedAt);
@@ -111,15 +112,17 @@ export function cateringPaymentPresentation(data: StoredRecord, requestId: strin
     !sameEvidence(parent.initialPaymentEligibility, data.initialPaymentEligibility)) return fail;
   const eligibility = record(data.initialPaymentEligibility);
   const submittedAt = savedTime(eligibility?.submittedAt), eventStartAt = savedTime(eligibility?.eventStartAt);
+  const isV2 = data.initialPaymentEligibilitySchemaVersion === 2;
   if (submittedAt === null || eventStartAt === null || submittedAt >= eventStartAt ||
-    (eligibility?.reason === "short_notice" && eventStartAt - submittedAt >= 72 * 3600000) ||
-    (eligibility?.reason === "deposit_eligible" && eventStartAt - submittedAt < 72 * 3600000)) return fail;
+    (isV2 && eligibility?.reason === "short_notice" && eventStartAt - submittedAt >= 72 * 3600000) ||
+    (isV2 && eligibility?.reason === "deposit_eligible" && eventStartAt - submittedAt < 72 * 3600000)) return fail;
   const arrangement = arrangedPaymentView(data.arrangedPaymentOffer);
   const arrangedDue = arrangement?.status === "accepted" ? Date.parse(arrangement.balanceDueAt) : null;
   for (const field of ["eventStartAt", "depositEligibilityCutoffAt", "remainingBalanceDueAt", "hardPaymentDeadlineAt", "preparationStartsAt"] as const) {
     const agreementTime = savedTime(agreement[field]);
+    const omitAgreementCutoff = field === "depositEligibilityCutoffAt" && agreement[field] == null;
     if (parent[field] !== undefined && (savedTime(parent[field]) === null ||
-      savedTime(parent[field]) !== agreementTime)) return fail;
+      (!omitAgreementCutoff && savedTime(parent[field]) !== agreementTime))) return fail;
     if (data[field] !== undefined) {
       const valueTime = savedTime(data[field]);
       if (valueTime === null) return fail;
@@ -127,7 +130,7 @@ export function cateringPaymentPresentation(data: StoredRecord, requestId: strin
         if (agreementTime === null || valueTime !== arrangedDue || valueTime > agreementTime) return fail;
       } else if (arrangedDue !== null && field === "hardPaymentDeadlineAt") {
         if (valueTime !== arrangedDue + 24 * 3_600_000) return fail;
-      } else if (valueTime !== agreementTime) {
+      } else if (!omitAgreementCutoff && valueTime !== agreementTime) {
         return fail;
       }
     }
@@ -157,7 +160,8 @@ type StoredRecord = Readonly<Record<string, unknown>>;
 function fullPaymentAddonPresentation(data: StoredRecord): ProviderInitialPaymentPresentation {
   const agreement = record(data.bookingPaymentAgreement);
   if (!agreement || agreement.schemaVersion !== 1 || agreement.timingSchemaVersion !== 3 ||
-    agreement.channel !== "booking_submission" || agreement.initialPaymentEligibilitySchemaVersion !== 2 ||
+    agreement.channel !== "booking_submission" ||
+    (agreement.initialPaymentEligibilitySchemaVersion !== 2 && agreement.initialPaymentEligibilitySchemaVersion !== 3) ||
     record(agreement.paymentPolicy)?.paymentPolicy !== "full_payment" || agreement.depositEligible !== false ||
     agreement.eligibilityReason !== "package_full_payment" || !validAmounts(agreement) ||
     agreement.requiredUpfrontAmountInCentavos !== agreement.grossAmountInCentavos || agreement.remainingBalanceInCentavos !== 0 ||
@@ -170,8 +174,9 @@ function fullPaymentAddonPresentation(data: StoredRecord): ProviderInitialPaymen
     data.amount <= 0 || Math.round(data.amount * 100) !== agreement.grossAmountInCentavos)) return unavailableProviderInitialPayment;
   if (data.remainingBalanceTimingSchemaVersion !== undefined && data.remainingBalanceTimingSchemaVersion !== 3) return unavailableProviderInitialPayment;
   for (const field of ["eventStartAt", "depositEligibilityCutoffAt", "remainingBalanceDueAt", "hardPaymentDeadlineAt", "preparationStartsAt"] as const) {
+    const omitAgreementCutoff = field === "depositEligibilityCutoffAt" && agreement[field] == null;
     if (data[field] !== undefined && (savedTime(data[field]) === null ||
-      savedTime(data[field]) !== savedTime(agreement[field]))) return unavailableProviderInitialPayment;
+      (!omitAgreementCutoff && savedTime(data[field]) !== savedTime(agreement[field])))) return unavailableProviderInitialPayment;
   }
   // Compare the saved Manila event date/clock when present; no current-time decision.
   const eventStart = new Date(savedTime(agreement.eventStartAt)!);

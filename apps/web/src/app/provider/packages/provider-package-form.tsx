@@ -1453,9 +1453,9 @@ export function ProviderPackageForm({
             ) : (
               <p className="text-xs leading-5 text-muted-foreground">
                 {allowFullPayment && allowDownPayment
-                  ? "Customers can pay the required down payment first (with the remaining balance due 24 hours before the scheduled event start) or pay the full amount upfront. Short-notice bookings under 72 hours require full payment."
+                  ? "Customers can pay the required down payment first (with the remaining balance due 24 hours before the scheduled event start) or pay the full amount upfront."
                   : allowDownPayment
-                    ? "Customers pay the required down payment first and must pay the remaining balance 24 hours before the scheduled event start. Short-notice bookings under 72 hours still require full payment under FEASTA policy."
+                    ? "Customers pay the required down payment first, with the remaining balance due 24 hours before the scheduled event start."
                     : "Customers pay the full amount after you accept their booking request."}
               </p>
             )}

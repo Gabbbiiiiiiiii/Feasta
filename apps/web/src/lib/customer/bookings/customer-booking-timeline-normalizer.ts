@@ -9,7 +9,9 @@ import type {
 } from "@/lib/customer/bookings/customer-booking-types";
 
 const CUSTOMER_TIMELINE_TYPES = [
-  "preparation_started", "remaining_balance_due", "payment_default_cancelled",
+  "preparation_started", "remaining_balance_due", "remaining_balance_overdue",
+  "remaining_balance_paid_directly", "provider_cancelled_unpaid_balance",
+  "payment_default_cancelled",
   "provider_accepted",
   "provider_rejected",
   "in_progress",
@@ -104,6 +106,9 @@ function customerTimelineTitle(type: CustomerTimelineType | null): string {
   switch (type) {
     case "preparation_started": return "Preparation Period";
     case "remaining_balance_due": return "Remaining balance due";
+    case "remaining_balance_overdue": return "Remaining balance overdue";
+    case "remaining_balance_paid_directly": return "Remaining balance received directly";
+    case "provider_cancelled_unpaid_balance": return "Booking cancelled — unpaid remaining balance";
     case "payment_default_cancelled": return "Booking automatically cancelled";
     case "payment_confirmed":
       return "Payment confirmed";

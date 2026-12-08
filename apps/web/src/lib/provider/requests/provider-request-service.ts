@@ -256,10 +256,10 @@ function mapProviderRequest(
     arrangedPayment: arrangedPaymentView(data.arrangedPaymentOffer),
     arrangedBalanceCutoffAt: timestampIso(data.remainingBalanceDueAt),
     canOfferArrangedPayment: status === "pending" && type === "catering" && Boolean(packageId) &&
-      data.remainingBalanceTimingSchemaVersion === 3 && data.initialPaymentEligibilitySchemaVersion === 2 &&
+      data.remainingBalanceTimingSchemaVersion === 3 &&
+      (data.initialPaymentEligibilitySchemaVersion === 2 || data.initialPaymentEligibilitySchemaVersion === 3) &&
       data.bookingPaymentPolicySnapshot?.depositAllowed === true &&
       eventStartMs !== null && submittedMs !== null &&
-      eventStartMs - submittedMs >= 72 * 3_600_000 &&
       standardBalanceCutoffMs !== null && standardBalanceCutoffMs > Date.now() &&
       data.paymentStatus === "unpaid" &&
       (data.settlementStatus == null || data.settlementStatus === "unpaid") &&

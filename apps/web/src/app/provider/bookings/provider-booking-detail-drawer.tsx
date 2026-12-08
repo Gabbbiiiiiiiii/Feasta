@@ -1,9 +1,9 @@
 "use client";
 
-import {useState} from "react";
-
-import {BookingLifecycleStatus, BookingLifecycleNotice} from "@/components/shared/booking-lifecycle-status";
+import {BookingLifecycleStatus, BookingLifecycleNotice, useLifecycleNow} from "@/components/shared/booking-lifecycle-status";
 import {ProviderBookingStatus, useProviderBookingPresentation} from "@/components/provider/provider-booking-status";
+import {lifecycleLabel} from "@/lib/presentation/booking-lifecycle";
+import {scheduledEventWindow} from "@/lib/presentation/scheduled-event-window";
 
 import {formatEventTime} from "@/lib/presentation/event-time";
 
@@ -29,7 +29,6 @@ import type {
 } from "@/lib/provider/bookings/provider-booking-types";
 import {printBookingSheet, type PrintableBookingSheet} from "@/lib/provider/print-booking-sheet";
 import {describeCancellationCutoff} from "@/lib/provider/cancellation-cutoff-view";
-import {requestCompanyAdvance} from "@/lib/provider/payments/company-advance-client";
 
 type ProviderBookingDetailDrawerProps = {
   booking: ProviderBooking | null;
@@ -43,6 +42,8 @@ type ProviderBookingDetailDrawerProps = {
   onStart: () => void;
   onComplete: () => void;
   onPreparationStarted: () => void;
+  onConfirmDirectBalance?: () => void;
+  onCancelOverdue?: () => void;
 };
 
 export function ProviderBookingDetailDrawer({
@@ -57,75 +58,49 @@ export function ProviderBookingDetailDrawer({
   onStart,
   onComplete,
   onPreparationStarted,
+  onConfirmDirectBalance,
+  onCancelOverdue,
 }: ProviderBookingDetailDrawerProps) {
   const booking = useProviderBookingPresentation(canonicalBooking);
-  const [advancePending, setAdvancePending] = useState(false);
-  const [advanceMessage, setAdvanceMessage] = useState<string | null>(null);
-  const [advanceError, setAdvanceError] = useState<string | null>(null);
-
-  const advanceRejected =
-    !!booking && booking.companyAdvanceRequestStatus === "rejected";
-  const advanceAttemptsExhausted =
-    !!booking &&
-    booking.companyAdvanceRequestRemainingAttempts <= 0 &&
-    (booking.companyAdvanceRequestStatus === "rejected" ||
-      booking.companyAdvanceRequestStatus === "cancelled" ||
-      booking.companyAdvanceRequestAttemptCount >=
-        booking.companyAdvanceRequestMaxAttempts);
-
-  const alreadyRequested =
-    !!booking &&
-    (booking.companyAdvanceRequestStatus === "pending" ||
-      booking.companyAdvanceRequestStatus === "approved" ||
-      booking.companyAdvanceStatus === "outstanding" ||
-      booking.companyAdvanceStatus === "repaid" ||
-      !!advanceMessage);
-
-  const isDirectSplit = Boolean(
-    booking?.isDirectProviderSplit || booking?.isCustomerPaidFee,
-  );
-  const hasLegacyAdvanceActivity = Boolean(
+  const headerEvidence = booking
+    ? (booking.lifecycle ?? {
+        cancellation: booking.refundEligibility?.activeCancellationLocked ?? false,
+        reconciliation:
+          booking.refundEligibility?.reconciliationLocked === true ||
+          booking.bookingPolicy?.state === "review",
+        end:
+          scheduledEventWindow({
+            ...booking,
+            eventStartAt: booking.bookingPolicy?.eventAt,
+          })?.end ?? null,
+      })
+    : undefined;
+  const headerNow = useLifecycleNow(headerEvidence?.end);
+  const showDistinctMainEventHeaderBadge = (() => {
+    if (!booking) return false;
+    const providerStatus = ["completed", "cancelled", "expired"].includes(
+      booking.mainEventStatus,
+    )
+      ? booking.mainEventStatus
+      : booking.providerRequestStatus;
+    const providerOverride = lifecycleLabel(providerStatus, headerEvidence, headerNow);
+    const mainOverride = lifecycleLabel(booking.mainEventStatus, booking.lifecycle, headerNow);
+    if (providerOverride && mainOverride && providerOverride === mainOverride) {
+      return false;
+    }
+    if (!providerOverride && !mainOverride && providerStatus === booking.mainEventStatus) {
+      return false;
+    }
+    return true;
+  })();
+  const showDirectPaymentRouting = Boolean(
     booking &&
-      (booking.companyAdvanceRequestStatus !== null ||
-        booking.companyAdvanceStatus !== null),
+      (booking.isDirectProviderSplit || booking.isCustomerPaidFee) &&
+      !["cancelled", "rejected", "expired"].includes(booking.providerRequestStatus) &&
+      (booking.paymentStatus === "paid" ||
+        booking.paymentStatus === "partially_paid" ||
+        booking.payment?.status === "paid"),
   );
-
-  const canRequestAdvance =
-    !!booking &&
-    !["cancelled", "rejected", "expired"].includes(booking.providerRequestStatus) &&
-    (booking.paymentStatus === "paid" ||
-      booking.paymentStatus === "partially_paid" ||
-      booking.payment?.status === "paid");
-
-  const submitAdvanceRequest = async () => {
-    if (
-      !booking ||
-      advancePending ||
-      alreadyRequested ||
-      advanceAttemptsExhausted
-    ) {
-      return;
-    }
-    setAdvancePending(true);
-    setAdvanceError(null);
-    setAdvanceMessage(null);
-    try {
-      const result = await requestCompanyAdvance({
-        providerRequestId: booking.providerRequestId,
-      });
-      setAdvanceMessage(
-        `Immediate funding request sent (attempt ${result.attemptCount} of ${result.maxAttempts}). FEASTA admin will review and release your net amount from company float.`,
-      );
-    } catch (error) {
-      setAdvanceError(
-        error instanceof Error
-          ? error.message
-          : "Immediate funding could not be requested.",
-      );
-    } finally {
-      setAdvancePending(false);
-    }
-  };
 
   const venue = booking ? booking.locationSummary || booking.venueAddress || "Not provided" : "Not provided";
   const hasVenue = venue !== "Not provided";
@@ -173,6 +148,11 @@ export function ProviderBookingDetailDrawer({
     if (booking.balanceEnforcement) {
       paymentDetails.push(
         [booking.balanceEnforcement.label, booking.balanceEnforcement.explanation].filter(Boolean).join(" — "),
+      );
+    }
+    if (booking.directRemainingBalanceSettlement) {
+      paymentDetails.push(
+        `Remaining balance received directly (${formatDirectMethod(booking.directRemainingBalanceSettlement.paymentMethod)}): ${php(booking.directRemainingBalanceSettlement.amountInCentavos / 100)} on ${formatDateTime(booking.directRemainingBalanceSettlement.recordedAt)}`,
       );
     }
     if (booking.specialOffer) {
@@ -290,7 +270,9 @@ export function ProviderBookingDetailDrawer({
         booking ? (
           <>
             <ProviderBookingStatus booking={booking} detailed />
-            <BookingLifecycleStatus status={booking.mainEventStatus} evidence={booking.lifecycle} />
+            {showDistinctMainEventHeaderBadge ? (
+              <BookingLifecycleStatus status={booking.mainEventStatus} evidence={booking.lifecycle} />
+            ) : null}
             <span className="inline-flex items-center gap-1 rounded-md border border-border/80 bg-muted/60 px-2 py-0.5 font-mono text-xs font-semibold text-foreground">
               <span>{booking.mainEventId}</span>
               <CopyTextButton value={booking.mainEventId} ariaLabel="Copy booking reference" className="p-0.5" />
@@ -320,6 +302,8 @@ export function ProviderBookingDetailDrawer({
           pending={actionPending}
           onStart={onStart}
           onComplete={onComplete}
+          onConfirmDirectBalance={onConfirmDirectBalance}
+          onCancelOverdue={onCancelOverdue}
         />
       ) : undefined}
     >
@@ -432,7 +416,9 @@ export function ProviderBookingDetailDrawer({
                 </div> : null}
                 <div className="flex items-center justify-between gap-3 text-sm"><span className="text-muted-foreground">Provider request</span><ProviderBookingStatus booking={booking} detailed /></div>
                 <div className="flex items-center justify-between gap-3 text-sm"><span className="text-muted-foreground">Main event</span><BookingLifecycleStatus status={booking.mainEventStatus} evidence={booking.lifecycle} /></div>
-                <BookingLifecycleNotice status={booking.mainEventStatus} evidence={booking.lifecycle} />
+                {!(booking.automaticLifecycle && booking.bookingPolicy?.endedReview) ? (
+                  <BookingLifecycleNotice status={booking.mainEventStatus} evidence={booking.lifecycle} />
+                ) : null}
               </DrawerSection>
 
               {booking.refundEligibility.evidenceStatus !== "legacy" ? <DrawerSection title="Event Preparation">
@@ -493,7 +479,10 @@ export function ProviderBookingDetailDrawer({
                     <DetailRow label="Rejection reason" value={booking.rejectionReason} />
                   ) : null}
                   {booking.cancellationReason ? (
-                    <DetailRow label="Cancellation reason" value={booking.cancellationReason} />
+                    <DetailRow
+                      label="Cancellation reason"
+                      value={formatCancellationReason(booking.cancellationReason)}
+                    />
                   ) : null}
                   {booking.cancelledAt ? (
                     <DetailRow label="Cancelled" value={formatDateTime(booking.cancelledAt)} />
@@ -607,6 +596,27 @@ export function ProviderBookingDetailDrawer({
                   status={booking.paymentStatus}
                   emptyLabel="No payment recorded"
                 />
+                {booking.directRemainingBalanceSettlement ? (
+                  <div className="mt-1 grid gap-1 rounded-xl border border-primary/20 bg-secondary/60 p-3 text-xs">
+                    <p className="font-semibold text-primary-strong">
+                      Remaining balance received directly
+                    </p>
+                    <p className="text-foreground">
+                      <span className="font-semibold">
+                        {new Intl.NumberFormat("en-PH", {style: "currency", currency: "PHP"}).format(
+                          booking.directRemainingBalanceSettlement.amountInCentavos / 100,
+                        )}
+                      </span>{" "}
+                      via {formatDirectMethod(booking.directRemainingBalanceSettlement.paymentMethod)} · Recorded{" "}
+                      {formatDateTime(booking.directRemainingBalanceSettlement.recordedAt)}
+                    </p>
+                    {booking.directRemainingBalanceSettlement.note ? (
+                      <p className="text-muted-foreground">
+                        Note: {booking.directRemainingBalanceSettlement.note}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 {booking.cancellationCutoff ? (
                   <div className="mt-1 grid gap-1 rounded-xl border border-border/70 bg-muted/25 p-3 text-xs">
                     <p className="font-semibold text-foreground">Cancellation cutoff</p>
@@ -617,87 +627,15 @@ export function ProviderBookingDetailDrawer({
                 ) : null}
               </section>
 
-              {canRequestAdvance && isDirectSplit && !hasLegacyAdvanceActivity ? (
+              {showDirectPaymentRouting ? (
                 <section data-print-hidden="" className="grid gap-2 border-t border-border pt-4 print:hidden">
                   <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     Direct payment routing
                   </h3>
                   <p className="text-xs leading-5 text-muted-foreground">
                     100% of your listed package price settles directly to your
-                    linked payout account when the customer pays—no 3-day hold
-                    or company advance needed.
+                    linked payout account when the customer pays.
                   </p>
-                </section>
-              ) : canRequestAdvance ? (
-                <section data-print-hidden="" className="grid gap-3 border-t border-border pt-4 print:hidden">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Immediate funding
-                  </h3>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    After the customer pays, you can ask FEASTA to advance your net
-                    earnings (after commission) from company float. This is separate
-                    from the ordinary 3-day payout hold.
-                  </p>
-                  {booking.companyAdvanceRequestAttemptCount > 0 ? (
-                    <p className="text-xs text-muted-foreground" role="status">
-                      {`Attempts used: ${booking.companyAdvanceRequestAttemptCount} of ${booking.companyAdvanceRequestMaxAttempts}. Remaining: ${booking.companyAdvanceRequestRemainingAttempts}.`}
-                    </p>
-                  ) : (
-                    <p className="text-xs text-muted-foreground" role="status">
-                      {`You can request immediate funding up to ${booking.companyAdvanceRequestMaxAttempts} times for this booking.`}
-                    </p>
-                  )}
-                  {advanceRejected && !alreadyRequested && !advanceMessage ? (
-                    <p className="text-xs text-destructive" role="status">
-                      {advanceAttemptsExhausted
-                        ? "FEASTA admin rejected your immediate funding request. You have no remaining requests for this booking."
-                        : `FEASTA admin rejected your immediate funding request. You have ${booking.companyAdvanceRequestRemainingAttempts} of ${booking.companyAdvanceRequestMaxAttempts} requests remaining.`}
-                    </p>
-                  ) : null}
-                  {alreadyRequested && !advanceMessage ? (
-                    <p className="text-xs text-muted-foreground" role="status">
-                      {booking.companyAdvanceRequestStatus === "pending"
-                        ? `Immediate funding already requested (attempt ${booking.companyAdvanceRequestAttemptCount} of ${booking.companyAdvanceRequestMaxAttempts}). Waiting for admin review.`
-                        : booking.companyAdvanceStatus === "outstanding" ||
-                            booking.companyAdvanceRequestStatus === "approved"
-                          ? "Company advance already approved for this booking."
-                          : "Immediate funding was already requested for this booking."}
-                    </p>
-                  ) : null}
-                  {advanceMessage ? (
-                    <p className="text-xs text-success" role="status">
-                      {advanceMessage}
-                    </p>
-                  ) : null}
-                  {advanceError ? (
-                    <p className="text-xs text-destructive" role="alert">
-                      {advanceError}
-                    </p>
-                  ) : null}
-                  <Button
-                    variant="secondary"
-                    fullWidth
-                    className="min-h-10 rounded-xl font-semibold"
-                    disabled={
-                      actionPending ||
-                      advancePending ||
-                      alreadyRequested ||
-                      advanceAttemptsExhausted
-                    }
-                    onClick={() => {
-                      void submitAdvanceRequest();
-                    }}
-                  >
-                    {advancePending
-                      ? "Requesting..."
-                      : alreadyRequested
-                        ? "Already requested"
-                        : advanceAttemptsExhausted
-                          ? "No requests remaining"
-                          : advanceRejected
-                            ? "Request immediate fund again"
-                            : "Request immediate fund"}
-                  </Button>
                 </section>
               ) : null}
             </aside>
@@ -713,15 +651,55 @@ function LifecycleFooter({
   pending,
   onStart,
   onComplete,
+  onConfirmDirectBalance,
+  onCancelOverdue,
 }: {
   booking: ProviderBooking;
   pending: boolean;
   onStart: () => void;
   onComplete: () => void;
+  onConfirmDirectBalance?: () => void;
+  onCancelOverdue?: () => void;
 }) {
+  const overdueActions =
+    booking.canResolveOverdueBalance && onConfirmDirectBalance && onCancelOverdue ? (
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Button
+          type="button"
+          variant="primary"
+          disabled={pending}
+          onClick={onConfirmDirectBalance}
+        >
+          Mark remaining balance received directly
+        </Button>
+        <Button
+          type="button"
+          variant="destructive"
+          disabled={pending}
+          onClick={onCancelOverdue}
+        >
+          Cancel for unpaid balance
+        </Button>
+      </div>
+    ) : null;
+
   if (booking.automaticLifecycle) {
-    return <><BookingPolicySummary policy={booking.bookingPolicy} audience="provider" />
-      {booking.bookingPolicy?.readyToComplete && <Button loading={pending} loadingLabel="Completing booking" onClick={onComplete}>Mark Completed</Button>}</>;
+    return (
+      <div className="grid w-full gap-3">
+        <BookingPolicySummary policy={booking.bookingPolicy} audience="provider" />
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
+          {overdueActions}
+          {booking.bookingPolicy?.readyToComplete && (
+            <Button loading={pending} loadingLabel="Completing booking" onClick={onComplete}>
+              Mark Completed
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (overdueActions) {
+    return overdueActions;
   }
   if (booking.providerRequestStatus === "confirmed" && booking.canStartEvent && !booking.balanceEnforcement) {
     return (
@@ -740,6 +718,29 @@ function LifecycleFooter({
   }
 
   return null;
+}
+
+function formatDirectMethod(method: "cash" | "bank_transfer" | "e_wallet" | "other"): string {
+  switch (method) {
+    case "cash":
+      return "Cash";
+    case "bank_transfer":
+      return "Bank transfer";
+    case "e_wallet":
+      return "E-wallet";
+    default:
+      return "Direct payment";
+  }
+}
+
+function formatCancellationReason(reason: string): string {
+  if (reason === "provider_cancelled_unpaid_balance") {
+    return "Cancelled by provider — unpaid remaining balance";
+  }
+  if (reason === "remaining_balance_unpaid_at_deadline") {
+    return "Remaining balance unpaid at deadline";
+  }
+  return reason;
 }
 
 function DrawerSection({title, children}: {title: string; children: React.ReactNode}) {

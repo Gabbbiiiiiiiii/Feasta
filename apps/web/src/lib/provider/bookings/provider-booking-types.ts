@@ -59,12 +59,27 @@ export type ProviderBookingService = {
   totalPrice: number;
 };
 
+export type DirectBalancePaymentMethod =
+  | "cash"
+  | "bank_transfer"
+  | "e_wallet"
+  | "other";
+
+export type ProviderDirectRemainingBalanceSettlement = {
+  amountInCentavos: number;
+  paymentMethod: DirectBalancePaymentMethod;
+  note: string | null;
+  recordedAt: string;
+};
+
 export type ProviderBooking = {
   lifecycle?: import("@/lib/presentation/booking-lifecycle").LifecycleEvidence;
   paymentAttention?: "Down Payment Due" | "Remaining Balance Due" | "Payment Being Checked" | null;
   automaticLifecycle?: boolean;
   bookingPolicy?: import("@/lib/payments/booking-policy-v3-presentation").BookingPolicyPresentation | null;
   balanceEnforcement?: {label: string; explanation: string | null} | null;
+  canResolveOverdueBalance?: boolean;
+  directRemainingBalanceSettlement?: ProviderDirectRemainingBalanceSettlement | null;
   providerRequestId: string;
   mainEventId: string;
   providerId: string;

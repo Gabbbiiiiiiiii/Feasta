@@ -24,16 +24,14 @@ export function evaluateSubmissionPaymentEligibility(input: {
   bookingPaymentPolicySnapshot: unknown;
 }): InitialPaymentEligibility<Date> {
   const eligibility = evaluateInitialPaymentEligibility({...input, acceptanceTime: input.submissionTime});
-  const depositMinimumNoticeHours = 72;
   const eligible = input.packagePaymentTerms?.paymentPolicy === "deposit_then_balance" &&
-    eligibility.depositAllowed && eligibility.eventStartAt.getTime() - input.submissionTime.getTime() >=
-    depositMinimumNoticeHours * 3_600_000;
+    eligibility.depositAllowed;
   const mode = !eligible ? "full_only" :
     input.packagePaymentTerms?.fullPaymentAllowed === false ? "minimum_only" : "minimum_or_full";
   return {...eligibility, authorityTimeSource: "booking_submission", submittedAt: new Date(input.submissionTime),
-    depositMinimumNoticeHours, depositEligible: eligible, mode,
+    depositMinimumNoticeHours: null, depositEligible: eligible, mode,
     reason: eligibility.reason === "package_full_payment" || eligibility.reason === "deposit_disabled"
-      ? eligibility.reason : eligible ? "deposit_eligible" : "short_notice"};
+      ? eligibility.reason : "deposit_eligible"};
 }
 
 export function evaluateInitialPaymentEligibility(input: {
@@ -68,9 +66,12 @@ export function validateInitialPaymentEligibility(
   if (request.initialPaymentEligibilitySchemaVersion == null && request.initialPaymentEligibility == null &&
     request.bookingPaymentPolicySnapshot == null) return null; // Legacy accepted requests.
   const data = request.initialPaymentEligibility as InitialPaymentEligibility<{toDate?: () => Date}> | null;
-  const submissionBased = request.initialPaymentEligibilitySchemaVersion === 2;
+  const schemaVersion = request.initialPaymentEligibilitySchemaVersion;
+  const submissionBasedV2 = schemaVersion === 2;
+  const submissionBasedV3 = schemaVersion === 3;
+  const submissionBased = submissionBasedV2 || submissionBasedV3;
   const isDepositMode = data?.mode === "minimum_or_full" || data?.mode === "minimum_only";
-  if ((!submissionBased && request.initialPaymentEligibilitySchemaVersion !== 1) || !data ||
+  if ((!submissionBased && schemaVersion !== 1) || !data ||
     !["minimum_or_full", "minimum_only", "full_only"].includes(data.mode) ||
     data.depositEligible !== isDepositMode ||
     typeof data.depositAllowed !== "boolean" ||
@@ -88,25 +89,37 @@ export function validateInitialPaymentEligibility(
   if (submissionBased) {
     const submittedAt = date(data.submittedAt ?? null);
     if (data.authorityTimeSource !== "booking_submission" || !submittedAt ||
-      submittedAt.getTime() !== evaluatedAt.getTime() || data.depositMinimumNoticeHours !== 72) throw invalidEligibility();
+      submittedAt.getTime() !== evaluatedAt.getTime()) throw invalidEligibility();
+    if (submissionBasedV2 && data.depositMinimumNoticeHours !== 72) throw invalidEligibility();
+    if (submissionBasedV3 && (data.depositMinimumNoticeHours !== null || data.reason === "short_notice")) {
+      throw invalidEligibility();
+    }
   }
   if (data.reason !== "package_full_payment") {
     const policy = requireBookingPaymentPolicySnapshot(request.bookingPaymentPolicySnapshot);
-    const minimumNoticeHours = submissionBased ? 72 : policy.depositMinimumNoticeHours;
-    if (data.depositAllowed !== policy.depositAllowed || data.depositMinimumNoticeHours !== minimumNoticeHours) {
-      throw invalidEligibility();
+    if (submissionBasedV3) {
+      if (data.depositAllowed !== policy.depositAllowed || data.depositMinimumNoticeHours !== null) {
+        throw invalidEligibility();
+      }
+      const eligible = policy.depositAllowed;
+      const reason = !policy.depositAllowed ? "deposit_disabled" : "deposit_eligible";
+      if (data.depositEligible !== eligible || data.reason !== reason) throw invalidEligibility();
+    } else {
+      const minimumNoticeHours = submissionBasedV2 ? 72 : policy.depositMinimumNoticeHours;
+      if (data.depositAllowed !== policy.depositAllowed || data.depositMinimumNoticeHours !== minimumNoticeHours) {
+        throw invalidEligibility();
+      }
+      const eligible = policy.depositAllowed && eventStartAt.getTime() - evaluatedAt.getTime() >=
+        minimumNoticeHours * 60 * 60 * 1000;
+      const reason = !policy.depositAllowed ? "deposit_disabled" : eligible ? "deposit_eligible" : "short_notice";
+      if (data.depositEligible !== eligible || data.reason !== reason) throw invalidEligibility();
     }
-    const eligible = policy.depositAllowed && eventStartAt.getTime() - evaluatedAt.getTime() >=
-      minimumNoticeHours * 60 * 60 * 1000;
-    const reason = !policy.depositAllowed ? "deposit_disabled" : eligible ? "deposit_eligible" : "short_notice";
-    if (data.depositEligible !== eligible || data.reason !== reason) throw invalidEligibility();
   } else if (data.mode !== "full_only") throw invalidEligibility();
   const arrangement = parseArrangedPaymentOffer(request.arrangedPaymentOffer);
   if (arrangement?.status === "accepted") {
     const policy = requireBookingPaymentPolicySnapshot(request.bookingPaymentPolicySnapshot);
     const snapshot = request.financialSnapshot as Record<string, unknown> | null;
     if (!submissionBased || !policy.depositAllowed ||
-        eventStartAt.getTime() - evaluatedAt.getTime() < 72 * 3_600_000 ||
         snapshot?.grossAmountInCentavos !== arrangement.grossInCentavos ||
         snapshot?.requiredUpfrontAmountInCentavos !== arrangement.upfrontInCentavos ||
         snapshot?.remainingBalanceInCentavos !== arrangement.grossInCentavos - arrangement.upfrontInCentavos) {

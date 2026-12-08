@@ -62,12 +62,18 @@ export function bookingConfirmationPresentation(
     };
   }
 
-  if (booking.status === "cancelled" || booking.status === "expired") {
+  if (
+    booking.status === "cancelled" ||
+    booking.status === "expired" ||
+    booking.status === "rejected"
+  ) {
     return {
       eyebrow: "Booking record",
       title: booking.status === "cancelled"
         ? "This booking was cancelled"
-        : "This booking expired",
+        : booking.status === "rejected"
+          ? "This booking was rejected"
+          : "This booking expired",
       description:
         "Review the provider service records and timeline for the latest authoritative details.",
       tone: "neutral",

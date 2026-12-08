@@ -93,11 +93,17 @@ test("preferences use server timestamps and cannot accept actor fields", () => {
   assert.equal(content.includes("input.updatedAt"), false);
 });
 
-test("recent-authentication boundary accepts fresh and rejects stale claims", () => {
+test("recent-authentication boundary accepts fresh and small skew, rejects stale or far-future claims", () => {
   const now = 2_000_000_000;
   assert.doesNotThrow(() => requireRecentAuthentication(now - 299, now));
+  assert.doesNotThrow(() => requireRecentAuthentication(now + 5, now));
+  assert.doesNotThrow(() => requireRecentAuthentication(now + 60, now));
   assert.throws(
     () => requireRecentAuthentication(now - 301, now),
+    (error) => error.code === "unauthenticated",
+  );
+  assert.throws(
+    () => requireRecentAuthentication(now + 61, now),
     (error) => error.code === "unauthenticated",
   );
   assert.throws(

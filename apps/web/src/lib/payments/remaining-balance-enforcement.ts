@@ -24,17 +24,11 @@ export function balanceEnforcementBlocksActions(request: StoredRecord, now = Dat
   if (request.remainingBalanceTimingSchemaVersion === 3) {
     const policy = bookingPolicyV3Presentation(request, new Date(now));
     if (!policy || ["hold", "review", "cancelled", "completed"].includes(policy.state)) return true;
-    if (request.settlementStatus === "fully_settled" && request.outstandingAmountInCentavos === 0) return false;
-    return now >= Date.parse(policy.deadlineAt);
+    return false;
   }
   if (request.remainingBalanceTimingSchemaVersion !== 2) return false;
   const state = request.remainingBalanceEnforcement as {status?: string} | undefined;
   if (request.remainingBalanceEnforcementSchemaVersion != null &&
     (request.remainingBalanceEnforcementSchemaVersion !== 1 || state?.status !== "clear")) return true;
-  if (request.initialPaymentChoice !== "minimum") return false;
-  const stored = request.remainingBalanceDueAt as {toDate?: () => Date} | string | undefined;
-  try {
-    const dueAt = typeof stored === "string" ? new Date(stored) : stored?.toDate?.();
-    return !dueAt || !Number.isFinite(dueAt.getTime()) || now >= dueAt.getTime();
-  } catch { return true; }
+  return false;
 }

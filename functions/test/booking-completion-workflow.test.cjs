@@ -559,3 +559,174 @@ test('shared scheduler never reads Phase A settings while completing existing jo
   assert.equal(reads, 0);
   assert.equal(h.records.has('bookingLifecycleCursors/initial_payment_expiration_v1'), false);
 });
+
+test('historical drop-off booking without eventEndTime self-heals unclassified hold and auto-completes 24h after drop-off time', async () => {
+  const h = harness();
+  h.request.serviceTier = 'drop_off';
+  h.request.eventEndTime = null;
+  h.request.lifecycleReconciliationRequired = true;
+  h.request.lifecycleReconciliationReason = 'unclassified';
+  h.records.get('mainEvents/event_owned').serviceTier = 'drop_off';
+  h.records.get('mainEvents/event_owned').eventEndTime = null;
+
+  await reconcileBookingPolicyV3.run({});
+  assert.equal(stored(h).status, 'completed');
+  assert.equal(stored(h).lifecycleReconciliationRequired, false);
+  assert.equal(stored(h).lifecycleReconciliationReason, null);
+  assert.equal(h.count('providerSettlements/'), 1);
+  assert.equal(h.count('providerDisbursements/'), 1);
+});
+
+test('historical drop-off recovery still fails closed on open complaints, malformed end time, or non-drop-off tiers', async () => {
+  const hComplaint = harness();
+  hComplaint.request.serviceTier = 'drop_off';
+  hComplaint.request.eventEndTime = '';
+  hComplaint.request.lifecycleReconciliationRequired = true;
+  hComplaint.request.lifecycleReconciliationReason = 'unclassified';
+  hComplaint.records.get('mainEvents/event_owned').eventEndTime = '';
+  hComplaint.records.set('complaints/complaint_open', {
+    providerRequestId: 'request_owned',
+    status: 'submitted',
+  });
+  await assert.rejects(complete(systemActor, fallback));
+  assert.equal(hComplaint.commits, 0);
+
+  const hNonDropOff = harness();
+  hNonDropOff.request.serviceTier = 'buffet_setup';
+  hNonDropOff.request.eventEndTime = null;
+  hNonDropOff.records.get('mainEvents/event_owned').eventEndTime = null;
+  await assert.rejects(complete(systemActor, fallback));
+  assert.equal(hNonDropOff.commits, 0);
+
+  const hParentMismatch = harness();
+  hParentMismatch.request.serviceTier = 'drop_off';
+  hParentMismatch.request.eventEndTime = null;
+  hParentMismatch.records.get('mainEvents/event_owned').eventEndTime = '20:00';
+  await assert.rejects(complete(systemActor, fallback));
+  assert.equal(hParentMismatch.commits, 0);
+});
+
+function companyAdvanceHarness(advanceStatus = 'repaid') {
+  const h = harness();
+  const issuedAt = Timestamp.fromDate(new Date('2026-10-10T10:00:00Z'));
+  Object.assign(h.request, {
+    companyAdvanceId: 'company_adv_owned',
+    companyAdvanceRequestId: 'company_adv_req_owned',
+    companyAdvanceRequestStatus: 'approved',
+    companyAdvanceStatus: advanceStatus,
+    companyAdvanceAmountInCentavos: 900000,
+    companyAdvanceOutstandingInCentavos: advanceStatus === 'repaid' ? 0 : 900000,
+    lifecycleReconciliationRequired: true,
+    lifecycleReconciliationReason: 'unclassified',
+  });
+  Object.assign(h.records.get('providerEarnings/payment_owned'), {
+    status: 'available',
+    pendingAmountInCentavos: 0,
+    availableAmountInCentavos: 900000,
+    paidAmountInCentavos: 0,
+    companyAdvanceId: 'company_adv_owned',
+    companyAdvanceAvailabilityReleasedAt: issuedAt,
+  });
+  h.records.set('companyProviderAdvances/company_adv_owned', {
+    schemaVersion: 1,
+    advanceId: 'company_adv_owned',
+    advanceRequestId: 'company_adv_req_owned',
+    advancePayoutId: 'company_adv_pay_owned',
+    providerRequestId: 'request_owned',
+    providerId: 'provider_owned',
+    currency: 'PHP',
+    status: advanceStatus,
+    amountInCentavos: 900000,
+    repaidAmountInCentavos: advanceStatus === 'repaid' ? 900000 : 0,
+    outstandingAmountInCentavos: advanceStatus === 'repaid' ? 0 : 900000,
+    issuedAt,
+  });
+  h.records.set('companyAdvancePayouts/company_adv_pay_owned', {
+    schemaVersion: 1,
+    advancePayoutId: 'company_adv_pay_owned',
+    advanceId: 'company_adv_owned',
+    providerRequestId: 'request_owned',
+    providerId: 'provider_owned',
+    currency: 'PHP',
+    status: 'succeeded',
+    amountInCentavos: 900000,
+  });
+  return h;
+}
+
+test('repaid company advance self-heals unclassified hold, settles earning/settlement as paid, and skips duplicate disbursement', async () => {
+  const h = companyAdvanceHarness('repaid');
+  await reconcileBookingPolicyV3.run({});
+
+  assert.equal(stored(h).status, 'completed');
+  assert.equal(stored(h).lifecycleReconciliationRequired, false);
+  assert.equal(stored(h).lifecycleReconciliationReason, null);
+  assert.equal(stored(h).lifecycleNextTransitionAt, null);
+  assert.equal(h.records.get('mainEvents/event_owned').status, 'completed');
+
+  const earning = h.records.get('providerEarnings/payment_owned');
+  assert.equal(earning.status, 'paid');
+  assert.equal(earning.pendingAmountInCentavos, 0);
+  assert.equal(earning.availableAmountInCentavos, 0);
+  assert.equal(earning.paidAmountInCentavos, 900000);
+
+  assert.equal(h.count('providerSettlements/'), 1);
+  const settlement = [...h.records.entries()].find(([k]) => k.startsWith('providerSettlements/'))[1];
+  assert.equal(settlement.status, 'paid');
+  assert.equal(settlement.paidOutAmountInCentavos, 900000);
+  assert.equal(settlement.companyAdvanceId, 'company_adv_owned');
+  assert.equal(settlement.companyAdvancePayoutId, 'company_adv_pay_owned');
+
+  // Critical: zero duplicate disbursement created when advance already paid out and repaid.
+  assert.equal(h.count('providerDisbursements/'), 0);
+
+  const commitsAfterFirst = h.commits;
+  await reconcileBookingPolicyV3.run({});
+  assert.equal(h.commits, commitsAfterFirst);
+});
+
+test('outstanding company advance completes booking with ready settlement and schedules disbursement for float repayment', async () => {
+  const h = companyAdvanceHarness('outstanding');
+  await reconcileBookingPolicyV3.run({});
+
+  assert.equal(stored(h).status, 'completed');
+  assert.equal(stored(h).lifecycleReconciliationRequired, false);
+  assert.equal(stored(h).lifecycleReconciliationReason, null);
+
+  const earning = h.records.get('providerEarnings/payment_owned');
+  assert.equal(earning.status, 'available');
+  assert.equal(earning.availableAmountInCentavos, 900000);
+  assert.equal(earning.paidAmountInCentavos, 0);
+
+  assert.equal(h.count('providerSettlements/'), 1);
+  const settlement = [...h.records.entries()].find(([k]) => k.startsWith('providerSettlements/'))[1];
+  assert.equal(settlement.status, 'ready');
+  assert.equal(h.count('providerDisbursements/'), 1);
+});
+
+test('company advance completion fails closed on missing advance, missing payout, amount mismatch, or open complaint', async () => {
+  const hMissingAdvance = companyAdvanceHarness('repaid');
+  hMissingAdvance.records.delete('companyProviderAdvances/company_adv_owned');
+  await assert.rejects(complete(systemActor, fallback), /Company advance record is missing/);
+  assert.equal(hMissingAdvance.commits, 0);
+
+  const hMissingPayout = companyAdvanceHarness('repaid');
+  hMissingPayout.records.delete('companyAdvancePayouts/company_adv_pay_owned');
+  await assert.rejects(complete(systemActor, fallback), /Company advance payout evidence is missing/);
+  assert.equal(hMissingPayout.commits, 0);
+
+  const hAmountMismatch = companyAdvanceHarness('repaid');
+  hAmountMismatch.records.get('companyProviderAdvances/company_adv_owned').amountInCentavos = 850000;
+  hAmountMismatch.records.get('companyProviderAdvances/company_adv_owned').repaidAmountInCentavos = 850000;
+  hAmountMismatch.records.get('companyAdvancePayouts/company_adv_pay_owned').amountInCentavos = 850000;
+  await assert.rejects(complete(systemActor, fallback), /does not match booking provider earnings/);
+  assert.equal(hAmountMismatch.commits, 0);
+
+  const hComplaint = companyAdvanceHarness('repaid');
+  hComplaint.records.set('complaints/open_complaint', {
+    providerRequestId: 'request_owned',
+    status: 'submitted',
+  });
+  await assert.rejects(complete(systemActor, fallback), /complaint, refund, or payment reconciliation/);
+  assert.equal(hComplaint.commits, 0);
+});

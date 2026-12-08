@@ -543,7 +543,9 @@ export const acceptProviderRequest = onCall(
             bookingPaymentPolicySnapshot = await loadBookingPaymentPolicySnapshot({transaction, packageId, packageData,
               platformSettings: platformSettingsSnapshot.data() ?? null});
           }
-          const submissionEligibilityFrozen = authorized.requestData.initialPaymentEligibilitySchemaVersion === 2;
+          const submissionEligibilityFrozen =
+            authorized.requestData.initialPaymentEligibilitySchemaVersion === 2 ||
+            authorized.requestData.initialPaymentEligibilitySchemaVersion === 3;
           const acceptedArrangement = arrangement ? {...arrangement, status: "accepted" as const,
             respondedAt: Timestamp.fromDate(acceptanceTime)} : null;
           const timingV3 = authorized.requestData.remainingBalanceTimingSchemaVersion === 3

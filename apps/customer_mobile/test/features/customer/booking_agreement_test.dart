@@ -25,6 +25,18 @@ void main() {
     expect(() => list[0].serviceNames.clear(), throwsUnsupportedError);
     expect(() => list[0].allocation!.clear(), throwsUnsupportedError);
   });
+  test('simplified deposit disclosure allows null cutoff and null default allocation', () {
+    final simplified = BookingAgreement.fromJson({
+      ...agreementFixture(),
+      'depositEligibilityCutoffAt': null,
+      'paymentDefaultAllocation': null,
+    });
+    expect(simplified.depositEligible, isTrue);
+    expect(simplified.depositEligibilityCutoffAt, isNull);
+    expect(simplified.allocation, isNull);
+    expect(simplified.upfront, 30001);
+    expect(simplified.remaining, 70000);
+  });
   test(
     'centavos format exactly and deadlines use Manila regardless of device',
     () {
@@ -93,7 +105,6 @@ void main() {
         {'eventStartAt': '2030-02-30T06:00:00.000Z'},
         {'hardPaymentDeadlineAt': '2030-01-04T07:00:00.000Z'},
         {'preparationStartsAt': 'not a date'},
-        {'paymentDefaultAllocation': null},
         {
           'paymentDefaultAllocation': {
             'customerDefaultRefundAmountInCentavos': 0,

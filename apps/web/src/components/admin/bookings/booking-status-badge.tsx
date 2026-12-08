@@ -126,7 +126,7 @@ const TONE_BORDER_CLASSES: Record<
 
 const STATUS_DESCRIPTIONS: Partial<Record<string, string>> = {
   needs_provider_replacement:
-    "Provider replacement needed — at least one provider request was rejected or expired.",
+    "Provider rejected — at least one provider request was rejected or expired.",
 };
 
 function BookingStatusBadge({

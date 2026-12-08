@@ -305,12 +305,17 @@ export const rejectProviderRequest = onCall(
               ...summary,
 
               recoveryStatus:
-                "required",
+                summary.status === "rejected"
+                  ? "not_applicable"
+                  : "required",
 
               rejectedByProviderIds:
                 FieldValue.arrayUnion(
                   providerId,
                 ),
+
+              statusUpdatedAt:
+                serverTimestamp(),
 
               updatedAt:
                 serverTimestamp(),
@@ -354,7 +359,9 @@ export const rejectProviderRequest = onCall(
                 "Provider Request Rejected",
 
               message:
-                "A provider could not accept your request. You may select a replacement provider.",
+                summary.status === "rejected"
+                  ? "A provider could not accept your booking request. Open your booking details to see the reason."
+                  : "A provider could not accept your request. Review your booking details for the remaining services.",
 
               type: "booking",
 

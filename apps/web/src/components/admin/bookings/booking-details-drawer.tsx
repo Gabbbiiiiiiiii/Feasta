@@ -9,9 +9,11 @@ import {
   MapPin,
   PackageOpen,
   Phone,
+  ShieldAlert,
   Users,
 } from "lucide-react";
 import Link from "next/link";
+import {useState} from "react";
 
 import {
   BookingStatusBadge,
@@ -28,6 +30,12 @@ import {
 } from "@/components/feedback/loading";
 import {BookingPolicySummary} from "@/components/shared/booking-policy-summary";
 import {Button} from "@/components/ui/button";
+import {Textarea} from "@/components/ui/textarea";
+import {
+  HISTORICAL_COMPLETION_REASON_MAX_LENGTH,
+  HISTORICAL_COMPLETION_REASON_MIN_LENGTH,
+  reconcileHistoricalBookingCompletion,
+} from "@/lib/admin/bookings/admin-booking-client";
 import {
   adminBookingNumber,
   adminBookingPaymentLabel,
@@ -36,6 +44,7 @@ import {
 } from "@/lib/admin/bookings/admin-booking-labels";
 import type {
   AdminBooking,
+  AdminBookingCompletionHold,
   AdminBookingPayment,
   AdminBookingProviderRequest,
 } from "@/lib/admin/bookings/admin-booking-types";
@@ -49,6 +58,7 @@ type BookingDetailsDrawerProps = {
   booking: AdminBooking | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onUpdated?: () => void;
   loading?: boolean;
   error?: string;
   onRetry?: () => void;
@@ -108,6 +118,7 @@ function BookingDetailsDrawer({
   booking,
   open,
   onOpenChange,
+  onUpdated,
   loading = false,
   error,
   onRetry,
@@ -548,7 +559,11 @@ function BookingDetailsDrawer({
               {booking.providerRequests.length > 0 ? (
                 <div className="grid gap-3">
                   {booking.providerRequests.map((request) => (
-                    <ProviderRequestCard key={request.id} request={request} />
+                    <ProviderRequestCard
+                      key={request.id}
+                      request={request}
+                      onUpdated={onUpdated}
+                    />
                   ))}
                 </div>
               ) : (
@@ -763,8 +778,10 @@ function showAdminBookingPolicy(request: AdminBookingProviderRequest): boolean {
 
 function ProviderRequestCard({
   request,
+  onUpdated,
 }: {
   request: AdminBookingProviderRequest;
+  onUpdated?: () => void;
 }) {
   return (
     <article
@@ -773,6 +790,13 @@ function ProviderRequestCard({
     >
       {showAdminBookingPolicy(request) ? (
         <BookingPolicySummary policy={request.bookingPolicy} audience="admin" />
+      ) : null}
+      {request.completionHold ? (
+        <CompletionHoldPanel
+          request={request}
+          hold={request.completionHold}
+          onUpdated={onUpdated}
+        />
       ) : null}
       <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
@@ -838,6 +862,261 @@ function ProviderRequestCard({
         </DetailFieldItem>
       </DetailFieldList>
     </article>
+  );
+}
+
+function formatCompletionHoldReason(hold: AdminBookingCompletionHold): string {
+  if (
+    hold.lifecycleReconciliationRequired &&
+    hold.lifecycleReconciliationReason === "provider_disbursement_enrollment_missing"
+  ) {
+    return "Missing provider disbursement enrollment (historical pre-v1 booking)";
+  }
+  if (hold.lifecycleReconciliationRequired) {
+    return hold.lifecycleReconciliationReason &&
+      hold.lifecycleReconciliationReason !== "unclassified"
+      ? `Lifecycle hold (${hold.lifecycleReconciliationReason})`
+      : "Unclassified lifecycle hold";
+  }
+  if (hold.balanceEnforcementStatus === "reconciliation_required") {
+    return "Remaining-balance enforcement requires reconciliation";
+  }
+  if (hold.hasRefundExecutionLock) {
+    return "Refund execution lock is active";
+  }
+  return "Payment or booking reconciliation required";
+}
+
+function CompletionHoldPanel({
+  request,
+  hold,
+  onUpdated,
+}: {
+  request: AdminBookingProviderRequest;
+  hold: AdminBookingCompletionHold;
+  onUpdated?: () => void;
+}) {
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const normalizedReasonLength = reason.trim().replace(/\s+/gu, " ").length;
+  const reasonValid =
+    normalizedReasonLength >= HISTORICAL_COMPLETION_REASON_MIN_LENGTH &&
+    normalizedReasonLength <= HISTORICAL_COMPLETION_REASON_MAX_LENGTH;
+  const canSubmit =
+    hold.canReconcileHistoricalCompletion &&
+    acknowledged &&
+    reasonValid &&
+    !submitting &&
+    !successMessage;
+
+  const handleSubmit = async () => {
+    if (!canSubmit) return;
+    setErrorMessage(null);
+    setSubmitting(true);
+    try {
+      const result = await reconcileHistoricalBookingCompletion({
+        providerRequestId: request.id,
+        mainEventId: request.mainEventId,
+        reason,
+      });
+      setSuccessMessage(
+        result.changed
+          ? "Historical booking marked completed under its original settlement contract."
+          : "This booking was already marked completed.",
+      );
+      onUpdated?.();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : "Historical completion reconciliation could not be completed.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const acknowledgementId = `historical-completion-ack-${request.id}`;
+  const reasonId = `historical-completion-reason-${request.id}`;
+  const reasonHelpId = `historical-completion-reason-help-${request.id}`;
+
+  return (
+    <section
+      aria-label="Completion hold details"
+      className="grid min-w-0 gap-3 rounded-xl border border-amber-300/80 bg-amber-50/40 p-3.5 text-sm"
+    >
+      <div className="flex items-start gap-2.5">
+        <ShieldAlert
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-amber-800"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="font-bold text-foreground">Completion hold details</p>
+          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+            {formatCompletionHoldReason(hold)}
+          </p>
+        </div>
+      </div>
+
+      <dl className="grid gap-1.5 rounded-lg border border-border/70 bg-card/90 p-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <dt className="text-muted-foreground">Provider disbursement enrollment</dt>
+          <dd className="font-semibold text-foreground">
+            {hold.hasProviderDisbursementEnrollment
+              ? "Enrolled (policy v1)"
+              : "Not enrolled (historical)"}
+          </dd>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <dt className="text-muted-foreground">Remaining-balance lifecycle check</dt>
+          <dd className="font-semibold text-foreground">
+            {hold.remainingBalanceCheckPending ? "Pending" : "Clear"}
+          </dd>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <dt className="text-muted-foreground">Payment / refund / cancellation lock</dt>
+          <dd className="font-semibold text-foreground">
+            {hold.reconciliationRequired ||
+            hold.hasRefundExecutionLock ||
+            hold.hasActiveCancellation ||
+            hold.balanceEnforcementStatus === "reconciliation_required"
+              ? "Active"
+              : "Clear"}
+          </dd>
+        </div>
+      </dl>
+
+      {hold.blockers ? (
+        <div className="grid gap-1.5 rounded-lg border border-border/70 bg-card/90 p-2.5 text-xs">
+          <p className="font-bold text-foreground">
+            {hold.blockers.length > 0
+              ? `Detected completion ${hold.blockers.length === 1 ? "blocker" : "blockers"}`
+              : "Detected completion blockers"}
+          </p>
+          {hold.blockers.length > 0 ? (
+            <ul className="grid list-disc gap-1 pl-4 leading-5 text-muted-foreground">
+              {hold.blockers.map((blocker) => (
+                <li key={blocker}>{blocker}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="leading-5 text-muted-foreground">
+              No active blockers detected — only the stale lifecycle hold flag remains on this booking.
+            </p>
+          )}
+          {hold.blockers.some((blocker) => /complaint/iu.test(blocker)) ? (
+            <div className="pt-1">
+              <Link
+                href="/admin/complaints"
+                className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+              >
+                <span>Open complaints queue</span>
+                <ArrowUpRight aria-hidden="true" className="size-3.5" />
+              </Link>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {hold.canReconcileHistoricalCompletion ? (
+        <div
+          data-print-hidden=""
+          className="grid gap-3 border-t border-amber-300/60 pt-3 print:hidden"
+        >
+          <p className="text-xs leading-5 text-muted-foreground">
+            This booking predates provider disbursement policy v1. Recording a
+            historical completion decision re-runs all server completion checks,
+            releases provider earnings under the original settlement contract,
+            and does not create a provider disbursement record.
+          </p>
+
+          <label
+            htmlFor={acknowledgementId}
+            className="flex cursor-pointer items-start gap-2.5 text-xs leading-5 text-foreground"
+          >
+            <input
+              id={acknowledgementId}
+              type="checkbox"
+              checked={acknowledged}
+              disabled={submitting || Boolean(successMessage)}
+              onChange={(event) => setAcknowledged(event.currentTarget.checked)}
+              className="mt-0.5 size-4 shrink-0 rounded border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <span>
+              I confirm this historical booking should be marked Completed
+              without enrolling a provider disbursement.
+            </span>
+          </label>
+
+          <div className="grid gap-1.5">
+            <label
+              htmlFor={reasonId}
+              className="text-xs font-bold text-foreground"
+            >
+              Reconciliation decision reason
+            </label>
+            <Textarea
+              id={reasonId}
+              aria-describedby={reasonHelpId}
+              value={reason}
+              disabled={submitting || Boolean(successMessage)}
+              onChange={(event) => setReason(event.currentTarget.value)}
+              placeholder="Explain why this historical booking is verified for completion (at least 20 characters)."
+              className="min-h-20 px-3 py-2 text-xs leading-5"
+            />
+            <p id={reasonHelpId} className="text-[11px] text-muted-foreground">
+              {normalizedReasonLength} / {HISTORICAL_COMPLETION_REASON_MAX_LENGTH} characters
+              {normalizedReasonLength < HISTORICAL_COMPLETION_REASON_MIN_LENGTH
+                ? ` (minimum ${HISTORICAL_COMPLETION_REASON_MIN_LENGTH} required)`
+                : ""}
+            </p>
+          </div>
+
+          {errorMessage ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs font-medium text-destructive"
+            >
+              {errorMessage}
+            </p>
+          ) : null}
+
+          {successMessage ? (
+            <p
+              role="status"
+              className="rounded-lg border border-success/30 bg-success-subtle px-3 py-2 text-xs font-medium text-success"
+            >
+              {successMessage}
+            </p>
+          ) : (
+            <div>
+              <Button
+                type="button"
+                size="compact"
+                loading={submitting}
+                loadingLabel="Completing booking"
+                disabled={!canSubmit}
+                onClick={() => {
+                  void handleSubmit();
+                }}
+              >
+                Complete historical booking
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <p className="text-xs leading-5 text-muted-foreground">
+          Historical completion reconciliation is unavailable for this hold.
+          Inspect linked complaints, payment records, or cancellation requests
+          before completing.
+        </p>
+      )}
+    </section>
   );
 }
 

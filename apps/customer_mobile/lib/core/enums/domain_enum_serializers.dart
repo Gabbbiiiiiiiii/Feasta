@@ -137,6 +137,7 @@ String mainEventStatusToJson(MainEventStatus status) {
     MainEventStatus.confirmed => 'confirmed',
     MainEventStatus.inProgress => 'in_progress',
     MainEventStatus.completed => 'completed',
+    MainEventStatus.rejected => 'rejected',
     MainEventStatus.cancelled => 'cancelled',
     MainEventStatus.expired => 'expired',
   };
@@ -151,6 +152,7 @@ MainEventStatus mainEventStatusFromJson(String value) {
     'confirmed' => MainEventStatus.confirmed,
     'in_progress' => MainEventStatus.inProgress,
     'completed' => MainEventStatus.completed,
+    'rejected' => MainEventStatus.rejected,
     'cancelled' => MainEventStatus.cancelled,
     'expired' => MainEventStatus.expired,
     _ => throw FormatException('Unknown main event status: $value'),

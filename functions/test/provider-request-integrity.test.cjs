@@ -483,3 +483,28 @@ test("acceptance preserves canonical deposit plus full-upfront add-on with an ag
   assert.throws(() => validate(event, authorized({providerId, type: "catering",
     requestData: {...request, downPaymentPercentage: 100}})), /financial snapshot is invalid/u);
 });
+
+test("recalculate-main-event-status derives rejected when all requests are rejected and preserves needs_provider_replacement when active siblings remain", () => {
+  const {calculateMainEventRequestSummary} = require("../lib/provider-requests/recalculate-main-event-status.js");
+  const doc = (id, status) => ({id, data: () => ({status})});
+
+  const singleRejected = calculateMainEventRequestSummary(
+    [doc("req_1", "pending")],
+    "pending_provider_approval",
+    [{providerRequestId: "req_1", status: "rejected"}],
+  );
+  assert.equal(singleRejected.status, "rejected");
+
+  const allDeadWithRejection = calculateMainEventRequestSummary(
+    [doc("req_1", "rejected"), doc("req_2", "cancelled")],
+    "needs_provider_replacement",
+  );
+  assert.equal(allDeadWithRejection.status, "rejected");
+
+  const partialRejectedWithActiveSibling = calculateMainEventRequestSummary(
+    [doc("req_1", "pending"), doc("req_2", "confirmed")],
+    "pending_provider_approval",
+    [{providerRequestId: "req_1", status: "rejected"}],
+  );
+  assert.equal(partialRejectedWithActiveSibling.status, "needs_provider_replacement");
+});

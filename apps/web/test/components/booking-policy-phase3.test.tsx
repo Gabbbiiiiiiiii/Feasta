@@ -2,6 +2,7 @@ import {fireEvent, render, screen} from "@testing-library/react";
 import {describe, expect, it, vi} from "vitest";
 vi.mock("@/lib/firebase/client", () => ({auth: {}, functions: {}, initializeBrowserAppCheck: vi.fn()}));
 import {bookingPolicyV3Presentation} from "@/lib/payments/booking-policy-v3-presentation";
+import {balanceEnforcementBlocksActions} from "@/lib/payments/remaining-balance-enforcement";
 import {ENDED_REVIEW_MESSAGE} from "@/lib/presentation/booking-lifecycle";
 import {BookingPolicySummary} from "@/components/shared/booking-policy-summary";
 import {BookingPaymentAgreementReview} from "@/components/customer/bookings/booking-payment-agreement-review";
@@ -17,8 +18,20 @@ const raw = () => ({remainingBalanceTimingSchemaVersion: 3, balanceDueHoursBefor
     providerStartsManually: false, requiresFullPayment: true, autoStartAtScheduledTime: true, providerConfirmsCompletion: true},
   status: "confirmed", settlementStatus: "deposit_settled", outstandingAmountInCentavos: 500000});
 describe("v3 booking presentation", () => {
-  it.each([[48 * 3_600_000 + 1, "upcoming"], [48 * 3_600_000, "due"], [48 * 3_600_000 - 1, "grace_period"], [24 * 3_600_000, "review"]])(
+  it.each([[48 * 3_600_000 + 1, "upcoming"], [48 * 3_600_000, "due"], [48 * 3_600_000 - 1, "grace_period"], [24 * 3_600_000, "overdue"]])(
     "uses server read time at offset %s", (offset, state) => expect(bookingPolicyV3Presentation(raw(), new Date(event.getTime() - offset))?.state).toBe(state));
+  it("shows overdue banner without cancelling and keeps late online remaining-balance checkout open", () => {
+    const overdueTime = new Date(event.getTime() - 24 * 3_600_000);
+    const overdue = bookingPolicyV3Presentation(raw(), overdueTime);
+    expect(overdue).toMatchObject({state: "overdue", label: "Remaining balance overdue"});
+    expect(balanceEnforcementBlocksActions(raw(), overdueTime.getTime())).toBe(false);
+    expect(balanceEnforcementBlocksActions(raw(), event.getTime() + 60_000)).toBe(false);
+    expect(balanceEnforcementBlocksActions({...raw(), remainingBalanceEnforcement: {status: "on_hold"}}, overdueTime.getTime())).toBe(true);
+    expect(balanceEnforcementBlocksActions({...raw(), remainingBalanceEnforcement: {status: "reconciliation_required"}}, overdueTime.getTime())).toBe(true);
+    render(<BookingPolicySummary policy={overdue} audience="customer" />);
+    expect(screen.getByText("Remaining balance overdue")).toBeVisible();
+    expect(screen.getByText(/Your booking remains confirmed/u)).toBeVisible();
+  });
   it("holds and cancellation override time, and trusted payment clears preparation", () => {
     expect(bookingPolicyV3Presentation({...raw(), remainingBalanceEnforcement: {status: "on_hold"}}, event)?.state).toBe("hold");
     expect(bookingPolicyV3Presentation({...raw(), status: "cancelled"}, event)?.state).toBe("cancelled");
@@ -161,6 +174,20 @@ expect(
     }])).toThrow("Booking agreement allocation is invalid.");
   });
 
+  it("accepts simplified agreements without 72h cutoff or auto-cancel default allocation", () => {
+    const basis = bookingAgreementFixture("provider_simplified");
+    const simplified = {
+      ...basis,
+      depositEligibilityCutoffAt: null,
+      paymentDefaultAllocation: null,
+    };
+    expect(parseBookingPaymentAgreements([simplified])).toHaveLength(1);
+    render(<BookingPaymentAgreementReview agreements={[simplified]} acknowledged={{}} onChange={vi.fn()} error={null} onReload={vi.fn()} />);
+    expect(screen.queryByText("Deposit eligibility cutoff")).not.toBeInTheDocument();
+    expect(screen.queryByText("Failure to Pay Remaining Balance")).not.toBeInTheDocument();
+    expect(screen.getByText(/Remaining balance is due 24 hours before the scheduled event start/u)).toBeVisible();
+    expect(screen.getByText(/Late balances remain payable online and are not automatically cancelled/u)).toBeVisible();
+  });
   it("preserves valid full-payment agreement behavior", () => {
     const basis = bookingAgreementFixture("provider_test");
     const agreement = {

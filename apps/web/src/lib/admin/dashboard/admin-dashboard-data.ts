@@ -34,6 +34,38 @@ type DateRange = {
   label: string;
 };
 
+export type AdminDashboardBookingSummary = {
+  totalBookings: number;
+  /** Currently active bookings (confirmed or in progress with eventDate today or upcoming in Asia/Manila) */
+  activeBookings: number;
+  /** Unconfirmed requests awaiting provider approval or initial payment */
+  pendingBookings: number;
+  /** Confirmed or in-progress bookings whose scheduled eventDate has already passed (Asia/Manila) */
+  pastDateBookings: number;
+  /** Paid and confirmed bookings (all dates) */
+  confirmedBookings: number;
+  /** Events marked in progress (all dates) */
+  inProgressBookings: number;
+  completedBookings: number;
+  /** Bookings rejected by their provider(s) (rejected + legacy needs_provider_replacement) */
+  rejectedBookings: number;
+  closedBookings: number;
+  draftBookings: number;
+  bookingsThisMonth: number;
+  currentMonthLabel: string;
+  byStatus: {
+    pending_provider_approval: number;
+    needs_provider_replacement: number;
+    waiting_for_down_payment: number;
+    confirmed: number;
+    in_progress: number;
+    completed: number;
+    rejected: number;
+    cancelled: number;
+    expired: number;
+  };
+};
+
 export type AdminDashboardData = {
   settings: {
     title: string;
@@ -56,6 +88,8 @@ export type AdminDashboardData = {
     submittedApprovals: number;
     underReviewApprovals: number;
   };
+
+  bookingSummary: AdminDashboardBookingSummary;
 
   revenueByRange: Record<
     RevenueRange,
@@ -125,6 +159,13 @@ const monthlyLabelFormatter =
   new Intl.DateTimeFormat("en-PH", {
     month: "short",
     year: "2-digit",
+    timeZone: "Asia/Manila",
+  });
+
+const fullMonthLabelFormatter =
+  new Intl.DateTimeFormat("en-PH", {
+    month: "short",
+    year: "numeric",
     timeZone: "Asia/Manila",
   });
 
@@ -672,17 +713,136 @@ const NON_DRAFT_BOOKING_STATUSES = [
   "confirmed",
   "in_progress",
   "completed",
+  "rejected",
   "cancelled",
   "expired",
-];
+] as const;
 
-const ACTIVE_BOOKING_STATUSES = [
-  "pending_provider_approval",
-  "needs_provider_replacement",
-  "waiting_for_down_payment",
-  "confirmed",
-  "in_progress",
-];
+const NON_DRAFT_BOOKING_STATUS_SET = new Set<string>(NON_DRAFT_BOOKING_STATUSES);
+
+/**
+ * Counts submitted (non-draft) bookings by exact status and current Asia/Manila
+ * calendar month using single-field indexes only (no composite index required).
+ * Active bookings include only confirmed and in_progress events scheduled for
+ * today or upcoming dates in Asia/Manila; past-dated records are split out into
+ * pastDateBookings so totals always reconcile.
+ */
+async function getAdminBookingSummary(
+  now = new Date(),
+): Promise<AdminDashboardBookingSummary> {
+  const mainEvents = adminDb.collection(FIRESTORE_COLLECTIONS.mainEvents);
+  const currentDate = getManilaDateParts(now);
+  const todayManilaStart = createManilaDate(
+    currentDate.year,
+    currentDate.month,
+    currentDate.day,
+  );
+  const currentMonthStart = createManilaDate(currentDate.year, currentDate.month, 1);
+  const nextMonthStart = createManilaDate(currentDate.year, currentDate.month + 1, 1);
+
+  const [
+    pendingProviderApproval,
+    needsProviderReplacement,
+    waitingForDownPayment,
+    confirmedOrInProgressSnapshot,
+    completed,
+    rejected,
+    cancelled,
+    expired,
+    draft,
+    thisMonthSnapshot,
+  ] = await Promise.all([
+    mainEvents.where("status", "==", "pending_provider_approval").count().get(),
+    mainEvents.where("status", "==", "needs_provider_replacement").count().get(),
+    mainEvents.where("status", "==", "waiting_for_down_payment").count().get(),
+    mainEvents
+      .where("status", "in", ["confirmed", "in_progress"])
+      .select("status", "eventDate")
+      .get(),
+    mainEvents.where("status", "==", "completed").count().get(),
+    mainEvents.where("status", "==", "rejected").count().get(),
+    mainEvents.where("status", "==", "cancelled").count().get(),
+    mainEvents.where("status", "==", "expired").count().get(),
+    mainEvents.where("status", "==", "draft").count().get(),
+    mainEvents
+      .where("createdAt", ">=", Timestamp.fromDate(currentMonthStart))
+      .where("createdAt", "<", Timestamp.fromDate(nextMonthStart))
+      .select("status")
+      .get(),
+  ]);
+
+  let confirmedBookings = 0;
+  let inProgressBookings = 0;
+  let activeBookings = 0;
+  let pastDateBookings = 0;
+
+  for (const document of confirmedOrInProgressSnapshot.docs) {
+    const data = document.data();
+    const status = stringValue(data.status, "");
+    if (status === "confirmed") {
+      confirmedBookings += 1;
+    } else if (status === "in_progress") {
+      inProgressBookings += 1;
+    } else {
+      continue;
+    }
+
+    const eventDate = timestampToDate(data.eventDate);
+    if (eventDate !== null && eventDate.getTime() >= todayManilaStart.getTime()) {
+      activeBookings += 1;
+    } else {
+      pastDateBookings += 1;
+    }
+  }
+
+  const byStatus = {
+    pending_provider_approval: pendingProviderApproval.data().count,
+    needs_provider_replacement: needsProviderReplacement.data().count,
+    waiting_for_down_payment: waitingForDownPayment.data().count,
+    confirmed: confirmedBookings,
+    in_progress: inProgressBookings,
+    completed: completed.data().count,
+    rejected: rejected.data().count,
+    cancelled: cancelled.data().count,
+    expired: expired.data().count,
+  };
+
+  const pendingBookings =
+    byStatus.pending_provider_approval +
+    byStatus.waiting_for_down_payment;
+  const completedBookings = byStatus.completed;
+  const rejectedBookings =
+    byStatus.rejected + byStatus.needs_provider_replacement;
+  const closedBookings = byStatus.cancelled + byStatus.expired;
+  const totalBookings =
+    activeBookings +
+    pastDateBookings +
+    pendingBookings +
+    completedBookings +
+    rejectedBookings +
+    closedBookings;
+  const draftBookings = draft.data().count;
+
+  const bookingsThisMonth = thisMonthSnapshot.docs.filter((document) =>
+    NON_DRAFT_BOOKING_STATUS_SET.has(stringValue(document.data().status, "")),
+  ).length;
+
+  return {
+    totalBookings,
+    activeBookings,
+    pendingBookings,
+    pastDateBookings,
+    confirmedBookings,
+    inProgressBookings,
+    completedBookings,
+    rejectedBookings,
+    closedBookings,
+    draftBookings,
+    bookingsThisMonth,
+    currentMonthLabel: fullMonthLabelFormatter.format(currentMonthStart),
+    byStatus,
+  };
+}
 
 function formatActorNameFromUserDoc(data: Record<string, unknown> | undefined): string {
   if (!data) return "";
@@ -697,9 +857,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
   const [
     settingsSnapshot,
     feastaRevenueInCentavos,
-    totalBookingsSnapshot,
-    activeBookingsSnapshot,
-    completedBookingsSnapshot,
+    bookingSummary,
     customersSnapshot,
     providersSnapshot,
     submittedApprovalsSnapshot,
@@ -720,18 +878,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       .get(),
 
     getAdminFeastaRevenueInCentavos(),
-    adminDb.collection(FIRESTORE_COLLECTIONS.mainEvents)
-      .where("status", "in", NON_DRAFT_BOOKING_STATUSES)
-      .count()
-      .get(),
-    adminDb.collection(FIRESTORE_COLLECTIONS.mainEvents)
-      .where("status", "in", ACTIVE_BOOKING_STATUSES)
-      .count()
-      .get(),
-    adminDb.collection(FIRESTORE_COLLECTIONS.mainEvents)
-      .where("status", "==", "completed")
-      .count()
-      .get(),
+    getAdminBookingSummary(),
 
     // customersSnapshot
     adminDb
@@ -898,9 +1045,9 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     statistics: {
       feastaRevenueInCentavos,
       totalUsers: customerAccounts + providerAccounts,
-      totalBookings: totalBookingsSnapshot.data().count,
-      activeBookings: activeBookingsSnapshot.data().count,
-      completedBookings: completedBookingsSnapshot.data().count,
+      totalBookings: bookingSummary.totalBookings,
+      activeBookings: bookingSummary.activeBookings,
+      completedBookings: bookingSummary.completedBookings,
       verificationQueue:
         submittedApprovalsSnapshot.data().count + underReviewApprovalsSnapshot.data().count,
       revenueLast30DaysInCentavos: revenueByRange["1M"].reduce(
@@ -911,6 +1058,8 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       submittedApprovals: submittedApprovalsSnapshot.data().count,
       underReviewApprovals: underReviewApprovalsSnapshot.data().count,
     },
+
+    bookingSummary,
 
     revenueByRange,
 

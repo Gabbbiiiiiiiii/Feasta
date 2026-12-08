@@ -187,9 +187,9 @@ export function remainingBalanceLifecyclePlan(
     const changed = nextStatus !== currentStatus;
     const dueNotification = changed && currentStatus === "not_due" && input.now >= timing.remainingBalanceDueAt &&
       input.now < timing.hardPaymentDeadlineAt && outstandingAmountInCentavos > 0;
-    const reminder: RemainingBalanceReminder | null = dueNotification ? {stage: "due", title: "Remaining balance now due",
-      message: "Your remaining balance is now due. " + balanceDeadlineMessage(outstandingAmountInCentavos,
-        timing.hardPaymentDeadlineAt).replace("is due on", "must be paid by") + " Pay by this deadline to keep your booking confirmed."} : null;
+    const reminder: RemainingBalanceReminder | null = dueNotification ? {stage: "due", title: "Remaining balance due tomorrow",
+      message: "Reminder: " + balanceDeadlineMessage(outstandingAmountInCentavos,
+        timing.hardPaymentDeadlineAt) + " You can pay online anytime from your FEASTA booking."} : null;
     return {currentStatus, nextStatus, changed, reminder,
       notificationId: reminder ? remainingBalanceNotificationId(input.providerRequestId, "due") : null,
       dueAt: timing.remainingBalanceDueAt, graceEndsAt: timing.hardPaymentDeadlineAt};

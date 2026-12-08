@@ -1,5 +1,5 @@
 import {isProviderOwnerAccountActive} from "../shared/constants.js";
-import {trustedScheduledEventEnd, automaticCompletionAt} from "../bookings/booking-completion-policy.js";
+import {isHistoricalDropOffWithoutEndTime, trustedScheduledEventEnd, automaticCompletionAt} from "../bookings/booking-completion-policy.js";
 import {assertCompletionEvidenceClear, assertCompletionSafetyInTransaction} from "../bookings/booking-completion-safety.js";
 import {Timestamp} from "firebase-admin/firestore";
 import {assertBalanceEnforcementAllowsProgress} from "../payments/remaining-balance-enforcement-domain.js";
@@ -464,10 +464,22 @@ export async function executeProviderBookingLifecycle(
             throw new HttpsError("failed-precondition", "The booking must be fully settled before progression.");
           }
           if (targetStatus === "completed") {
-            if (!paymentSet.payments.length || paymentSet.payments.some(payment => payment.data.status !== "paid")) {
+            const settledPayments = paymentSet.settlement.directRemainingBalanceSettled
+              ? paymentSet.payments.filter((payment) =>
+                  paymentSet.settlement.settledPaymentIds.includes(payment.id),
+                )
+              : paymentSet.payments;
+            const hasBlockingPayment = paymentSet.payments.some((payment) =>
+              ["refunded", "partially_refunded", "pending", "processing"]
+                .includes(String(payment.data.status)),
+            );
+            if (!settledPayments.length ||
+              settledPayments.some((payment) => payment.data.status !== "paid") ||
+              hasBlockingPayment ||
+              (paymentSet.settlement.unresolvedPaymentIds?.length ?? 0) > 0) {
               throw new HttpsError("failed-precondition", "Refunded or unresolved payments cannot authorize completion.");
             }
-            for (const payment of paymentSet.payments) assertCompletionEvidenceClear(payment.data);
+            for (const payment of settledPayments) assertCompletionEvidenceClear(payment.data);
           }
         }
         if (targetStatus === "completed") {
@@ -485,7 +497,7 @@ export async function executeProviderBookingLifecycle(
                 ? {reason: LIFECYCLE_RECONCILIATION_REASONS.providerDisbursementEnrollmentMissing} : undefined);
           }
           await assertCompletionSafetyInTransaction(transaction,
-            historical ? withoutMissingEnrollmentHold(authorized.requestData) : authorized.requestData,
+            withoutRecoverableLifecycleHold(authorized.requestData, historical),
             mainEvent, {providerRequestId, mainEventId});
         }
         assertLifecycleTransition(
@@ -523,6 +535,8 @@ export async function executeProviderBookingLifecycle(
 
         const timestamp = serverTimestamp();
 
+        let companyAdvanceSettledInFull = false;
+
         /*
          * Provider completion is the P10 clearing boundary.
          *
@@ -543,49 +557,58 @@ export async function executeProviderBookingLifecycle(
                 .doc("platform"),
             );
 
-          await releaseProviderRequestEarningsForSettlementInTransaction({
-            transaction,
+          const settlementRelease =
+            await releaseProviderRequestEarningsForSettlementInTransaction({
+              transaction,
 
-            providerRequestId,
+              providerRequestId,
 
-            providerRequest:
-              authorized.requestData,
+              providerRequest:
+                authorized.requestData,
 
-            mainEventId,
+              mainEventId,
 
-            providerId,
+              providerId,
 
-            customerId:
-              authorized.customerId,
+              customerId:
+                authorized.customerId,
 
-            timestamp,
-          });
+              timestamp,
+            });
 
-          if (platformSettingsSnapshot) scheduleCompletedProviderRequestDisbursementInTransaction({
-            transaction,
+          companyAdvanceSettledInFull =
+            settlementRelease.companyAdvanceSettledInFull;
 
-            providerRequestId,
+          if (
+            platformSettingsSnapshot &&
+            !companyAdvanceSettledInFull
+          ) {
+            scheduleCompletedProviderRequestDisbursementInTransaction({
+              transaction,
 
-            providerRequest:
-              authorized.requestData,
+              providerRequestId,
 
-            mainEventId,
+              providerRequest:
+                authorized.requestData,
 
-            providerId,
+              mainEventId,
 
-            customerId:
-              authorized.customerId,
+              providerId,
 
-            completedAt:
-              completionInstant,
+              customerId:
+                authorized.customerId,
 
-            platformSettings:
-              platformSettingsSnapshot.exists
-                ? platformSettingsSnapshot.data() ?? {}
-                : null,
+              completedAt:
+                completionInstant,
 
-            timestamp,
-          });
+              platformSettings:
+                platformSettingsSnapshot.exists
+                  ? platformSettingsSnapshot.data() ?? {}
+                  : null,
+
+              timestamp,
+            });
+          }
         }
 
         const requestUpdate: Record<
@@ -614,6 +637,9 @@ export async function executeProviderBookingLifecycle(
           if (v3) {
             requestUpdate.lifecycleNextTransitionAt = null;
             requestUpdate.lifecycleReconciliationRequired = false;
+            if (isRecoverableUnclassifiedHold(authorized.requestData)) {
+              requestUpdate.lifecycleReconciliationReason = null;
+            }
             if (authorized.status === "confirmed") requestUpdate.startedAt = authorized.requestData.eventStartAt;
             if (eligibilityState) requestUpdate.refundEligibilityState = eligibilityState;
           }
@@ -737,6 +763,10 @@ export async function executeProviderBookingLifecycle(
               completionSource,
               ...(serverActor ? {scheduledEventEndAt: trustedScheduledEventEnd(authorized.requestData).toISOString(),
                 fallbackEligibleAt: automaticCompletionAt(authorized.requestData).toISOString()} : {}),
+              ...(companyAdvanceSettledInFull ? {
+                companyAdvanceSettledInFull: true,
+                providerDisbursementScheduled: false,
+              } : {}),
               ...(actor.kind === "historical_reconciliation" ? {
                 decisionReason: actor.reason,
                 resolvedLifecycleReconciliationReason: isMissingEnrollmentLifecycleHold(authorized.requestData)
@@ -1013,8 +1043,47 @@ async function assertHistoricalCompletionReconcilable(
   }
 }
 
-function withoutMissingEnrollmentHold(request: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
-  if (!isMissingEnrollmentLifecycleHold(request)) return request;
+function isHistoricalDropOffUnclassifiedHold(
+  request: Readonly<Record<string, unknown>>,
+): boolean {
+  return (
+    isHistoricalDropOffWithoutEndTime(request) &&
+    request.lifecycleReconciliationRequired === true &&
+    (request.lifecycleReconciliationReason == null ||
+      request.lifecycleReconciliationReason === LIFECYCLE_RECONCILIATION_REASONS.unclassified)
+  );
+}
+
+function isCompanyAdvanceUnclassifiedHold(
+  request: Readonly<Record<string, unknown>>,
+): boolean {
+  return (
+    request.companyAdvanceRequestStatus === "approved" &&
+    typeof request.companyAdvanceId === "string" &&
+    request.companyAdvanceId.trim().length > 0 &&
+    request.lifecycleReconciliationRequired === true &&
+    (request.lifecycleReconciliationReason == null ||
+      request.lifecycleReconciliationReason === LIFECYCLE_RECONCILIATION_REASONS.unclassified)
+  );
+}
+
+function isRecoverableUnclassifiedHold(
+  request: Readonly<Record<string, unknown>>,
+): boolean {
+  return (
+    isHistoricalDropOffUnclassifiedHold(request) ||
+    isCompanyAdvanceUnclassifiedHold(request)
+  );
+}
+
+function withoutRecoverableLifecycleHold(
+  request: Readonly<Record<string, unknown>>,
+  historical: boolean,
+): Readonly<Record<string, unknown>> {
+  const canStrip =
+    (historical && isMissingEnrollmentLifecycleHold(request)) ||
+    isRecoverableUnclassifiedHold(request);
+  if (!canStrip) return request;
   const rest = {...request};
   delete rest.lifecycleReconciliationRequired;
   return rest;

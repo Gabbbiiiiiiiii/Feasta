@@ -5,8 +5,12 @@ import type {AdminBooking, AdminBookingFilters, AdminBookingPage} from "@/lib/ad
 import {adminBookingStatusLabels, adminBookingPaymentLabels} from "@/lib/admin/bookings/admin-booking-labels";
 import {BookingMonitoringClient} from "@/components/admin/bookings/booking-monitoring-client";
 
-const mocks = vi.hoisted(() => ({load: vi.fn()}));
+const mocks = vi.hoisted(() => ({load: vi.fn(), reconcile: vi.fn()}));
 vi.mock("@/app/admin/bookings/actions", () => ({loadAdminBookingsAction: mocks.load}));
+vi.mock("@/lib/admin/bookings/admin-booking-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/admin/bookings/admin-booking-client")>()),
+  reconcileHistoricalBookingCompletion: mocks.reconcile,
+}));
 const page: AdminBookingPage = {
   bookings: [], hasMore: false, nextCursor: null,
   statistics: {
@@ -19,7 +23,16 @@ const page: AdminBookingPage = {
     totalPaidAmount: 26000, totalRefundedAmount: 0,
   },
 };
-beforeEach(() => {mocks.load.mockReset().mockResolvedValue(page);});
+beforeEach(() => {
+  mocks.load.mockReset().mockResolvedValue(page);
+  mocks.reconcile.mockReset().mockResolvedValue({
+    providerRequestId: "request-historical-1",
+    mainEventId: "event-one",
+    status: "completed",
+    mainEventStatus: "completed",
+    changed: true,
+  });
+});
 afterEach(() => vi.useRealTimers());
 const show = () => render(<BookingMonitoringClient initialPage={page} />);
 const booking: AdminBooking = {
@@ -391,7 +404,7 @@ it("renders booking status badges as compact single-line rounded badges with con
   );
 
   const badgeText = within(screen.getByRole("table")).getByText(
-    "Needs replacement",
+    "Provider rejected",
   );
   const badge = badgeText.parentElement;
   expect(badge?.className).toContain("rounded-md");
@@ -399,7 +412,7 @@ it("renders booking status badges as compact single-line rounded badges with con
   expect(badge?.className).not.toContain("rounded-pill");
   expect(badge).toHaveAttribute(
     "title",
-    "Provider replacement needed — at least one provider request was rejected or expired.",
+    "Provider rejected — at least one provider request was rejected or expired.",
   );
 });
 
@@ -465,4 +478,146 @@ it("provides direct wayfinding to /admin/reports?tab=bookings in the page header
   });
   expect(reportsLink).toBeVisible();
   expect(reportsLink).toHaveAttribute("href", "/admin/reports?tab=bookings");
+});
+
+it("displays historical completion hold details and reconciles eligible pre-enrollment bookings", async () => {
+  const heldRequest: AdminBooking["providerRequests"][number] = {
+    id: "request-historical-1",
+    mainEventId: booking.id,
+    providerId: "provider-one",
+    providerOwnerId: "owner-one",
+    providerName: "Ormoc Catering",
+    requestType: "catering",
+    status: "in_progress",
+    packageId: "pkg-1",
+    packageName: "Birthday Feast",
+    subtotal: 13500,
+    downPaymentPercentage: 50,
+    downPaymentAmount: 6750,
+    paymentId: "pay-1",
+    paymentStatus: "paid",
+    acceptedAt: "2026-11-20T00:00:00Z",
+    confirmedAt: "2026-11-20T01:00:00Z",
+    completedAt: null,
+    rejectedAt: null,
+    cancelledAt: null,
+    createdAt: "2026-11-20T00:00:00Z",
+    updatedAt: "2026-11-25T04:30:00Z",
+    completionHold: {
+      lifecycleReconciliationRequired: true,
+      lifecycleReconciliationReason: "provider_disbursement_enrollment_missing",
+      reconciliationRequired: false,
+      hasRefundExecutionLock: false,
+      balanceEnforcementStatus: "clear",
+      remainingBalanceCheckPending: false,
+      hasProviderDisbursementEnrollment: false,
+      hasActiveCancellation: false,
+      canReconcileHistoricalCompletion: true,
+    },
+  };
+
+  render(
+    <BookingMonitoringClient
+      initialPage={{
+        ...page,
+        bookings: [{...booking, status: "in_progress", providerRequests: [heldRequest]}],
+      }}
+    />,
+  );
+
+  fireEvent.click(screen.getAllByRole("button", {name: "View booking BK-001"})[0]);
+  const drawer = screen.getByRole("dialog", {name: "Booking BK-001"});
+  const holdSection = within(drawer).getByRole("region", {name: "Completion hold details"});
+  expect(within(holdSection).getByText(/Missing provider disbursement enrollment/)).toBeVisible();
+
+  const submitButton = within(holdSection).getByRole("button", {
+    name: "Complete historical booking",
+  });
+  expect(submitButton).toBeDisabled();
+
+  fireEvent.click(
+    within(holdSection).getByLabelText(/I confirm this historical booking should be marked Completed/),
+  );
+  expect(submitButton).toBeDisabled();
+
+  const reasonBox = within(holdSection).getByLabelText("Reconciliation decision reason");
+  fireEvent.change(reasonBox, {target: {value: "Too short"}});
+  expect(submitButton).toBeDisabled();
+
+  const validReason = "Verified full payment and completed event delivery for this historical pre-v1 booking.";
+  fireEvent.change(reasonBox, {target: {value: validReason}});
+  expect(submitButton).toBeEnabled();
+
+  await act(async () => {
+    fireEvent.click(submitButton);
+  });
+
+  expect(mocks.reconcile).toHaveBeenCalledWith({
+    providerRequestId: "request-historical-1",
+    mainEventId: "event-one",
+    reason: validReason,
+  });
+  expect(
+    within(holdSection).getByText(
+      "Historical booking marked completed under its original settlement contract.",
+    ),
+  ).toBeVisible();
+  expect(mocks.load).toHaveBeenLastCalledWith(
+    expect.any(Object),
+    {freshStatistics: true},
+  );
+});
+
+it("explains non-reconcilable completion holds without showing the historical reconciliation button", () => {
+  const blockedRequest: AdminBooking["providerRequests"][number] = {
+    id: "request-unclassified-1",
+    mainEventId: booking.id,
+    providerId: "provider-one",
+    providerOwnerId: "owner-one",
+    providerName: "Ormoc Catering",
+    requestType: "catering",
+    status: "in_progress",
+    packageId: "pkg-1",
+    packageName: "Birthday Feast",
+    subtotal: 13500,
+    downPaymentPercentage: 50,
+    downPaymentAmount: 6750,
+    paymentId: "pay-1",
+    paymentStatus: "paid",
+    acceptedAt: "2026-11-20T00:00:00Z",
+    confirmedAt: "2026-11-20T01:00:00Z",
+    completedAt: null,
+    rejectedAt: null,
+    cancelledAt: null,
+    createdAt: "2026-11-20T00:00:00Z",
+    updatedAt: "2026-11-25T04:30:00Z",
+    completionHold: {
+      lifecycleReconciliationRequired: true,
+      lifecycleReconciliationReason: "unclassified",
+      reconciliationRequired: false,
+      hasRefundExecutionLock: false,
+      balanceEnforcementStatus: "clear",
+      remainingBalanceCheckPending: false,
+      hasProviderDisbursementEnrollment: true,
+      hasActiveCancellation: false,
+      canReconcileHistoricalCompletion: false,
+    },
+  };
+
+  render(
+    <BookingMonitoringClient
+      initialPage={{
+        ...page,
+        bookings: [{...booking, status: "in_progress", providerRequests: [blockedRequest]}],
+      }}
+    />,
+  );
+
+  fireEvent.click(screen.getAllByRole("button", {name: "View booking BK-001"})[0]);
+  const drawer = screen.getByRole("dialog", {name: "Booking BK-001"});
+  const holdSection = within(drawer).getByRole("region", {name: "Completion hold details"});
+  expect(within(holdSection).getByText("Unclassified lifecycle hold")).toBeVisible();
+  expect(
+    within(holdSection).queryByRole("button", {name: "Complete historical booking"}),
+  ).not.toBeInTheDocument();
 });

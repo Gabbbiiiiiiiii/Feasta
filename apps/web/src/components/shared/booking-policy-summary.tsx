@@ -15,8 +15,14 @@ export function BookingPolicySummary({policy, audience = "customer"}: {policy?: 
     {endedReview && <p>{policy.completionHold ? ENDED_REVIEW_MESSAGE : BOOKING_REVIEW_MESSAGE}</p>}
     {policy.state === "hold" && <p>Your payment was started before the deadline. We’re waiting for final payment confirmation.</p>}
     {["due", "grace_period", "upcoming"].includes(policy.state) && policy.remainingAmountInCentavos != null && policy.remainingAmountInCentavos > 0 && <>
-      <p>Remaining balance: {money(policy.remainingAmountInCentavos)}</p><p>Becomes due: {time(policy.dueAt)}</p>
-      <p>Pay by {time(policy.deadlineAt)} to keep your booking confirmed.</p></>}
+      <p>Remaining balance: {money(policy.remainingAmountInCentavos)}</p>
+      <p>Due by {time(policy.deadlineAt)} (24 hours before the event).</p></>}
+    {policy.state === "overdue" && policy.remainingAmountInCentavos != null && policy.remainingAmountInCentavos > 0 && <>
+      <p>Remaining balance: {money(policy.remainingAmountInCentavos)}</p>
+      <p>Was due: {time(policy.deadlineAt)}</p>
+      <p>{audience === "customer"
+        ? "The remaining balance is past its 24-hour due time. Your booking remains confirmed — you can still pay the remaining balance online to finalize this booking."
+        : "The customer’s remaining balance is past its 24-hour due time. The booking remains confirmed and online payment is still open."}</p></>}
     {policy.allocation && <><p>Remaining balance was not paid by the final payment deadline.</p>
       <p>Payment deadline: {time(policy.deadlineAt)}</p>
       {audience !== "provider" && <><p>Paid deposit: {money(policy.allocation.deposit)}</p>

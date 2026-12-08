@@ -23,7 +23,7 @@ export declare const PACKAGE_STATUSES: readonly ["draft", "published", "archived
 export type PackageStatus = (typeof PACKAGE_STATUSES)[number];
 export declare const ADDON_PRICING_TYPES: readonly ["fixed", "per_guest", "per_hour", "per_unit", "custom_quote"];
 export type AddonPricingType = (typeof ADDON_PRICING_TYPES)[number];
-export declare const MAIN_EVENT_STATUSES: readonly ["draft", "pending_provider_approval", "needs_provider_replacement", "waiting_for_down_payment", "confirmed", "in_progress", "completed", "cancelled", "expired"];
+export declare const MAIN_EVENT_STATUSES: readonly ["draft", "pending_provider_approval", "needs_provider_replacement", "waiting_for_down_payment", "confirmed", "in_progress", "completed", "rejected", "cancelled", "expired"];
 export type MainEventStatus = (typeof MAIN_EVENT_STATUSES)[number];
 export declare const PROVIDER_REQUEST_STATUSES: readonly ["pending", "accepted", "rejected", "waiting_for_down_payment", "payment_processing", "confirmed", "in_progress", "completed", "cancelled", "expired"];
 export type ProviderRequestStatus = (typeof PROVIDER_REQUEST_STATUSES)[number];
@@ -32,12 +32,13 @@ export type ProviderRequestType = (typeof PROVIDER_REQUEST_TYPES)[number];
 export declare const PAYMENT_STATUSES: readonly ["pending", "processing", "paid", "partially_refunded", "failed", "expired", "refunded"];
 export declare const MAIN_EVENT_STATUS_TRANSITIONS: {
     readonly draft: readonly ["pending_provider_approval", "cancelled"];
-    readonly pending_provider_approval: readonly ["needs_provider_replacement", "waiting_for_down_payment", "confirmed", "cancelled", "expired"];
-    readonly needs_provider_replacement: readonly ["pending_provider_approval", "waiting_for_down_payment", "cancelled", "expired"];
-    readonly waiting_for_down_payment: readonly ["needs_provider_replacement", "confirmed", "cancelled", "expired"];
+    readonly pending_provider_approval: readonly ["needs_provider_replacement", "waiting_for_down_payment", "confirmed", "rejected", "cancelled", "expired"];
+    readonly needs_provider_replacement: readonly ["pending_provider_approval", "waiting_for_down_payment", "rejected", "cancelled", "expired"];
+    readonly waiting_for_down_payment: readonly ["needs_provider_replacement", "confirmed", "rejected", "cancelled", "expired"];
     readonly confirmed: readonly ["in_progress", "cancelled"];
     readonly in_progress: readonly ["completed", "cancelled"];
     readonly completed: readonly [];
+    readonly rejected: readonly [];
     readonly cancelled: readonly [];
     readonly expired: readonly [];
 };

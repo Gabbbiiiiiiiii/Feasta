@@ -871,7 +871,7 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
           const canonicalPolicyEvidence = {...bookingPolicyV3Evidence(submissionEligibility.eventStartAt, Timestamp.fromDate),
             lifecycleNextTransitionAt: null, remainingBalanceNextCheckAt: null};
           const initialPaymentEligibilityEvidence = {
-            initialPaymentEligibilitySchemaVersion: 2,
+            initialPaymentEligibilitySchemaVersion: 3,
             initialPaymentEligibility: {...submissionEligibility,
               evaluatedAt: Timestamp.fromDate(submissionTime), submittedAt: Timestamp.fromDate(submissionTime),
               eventStartAt: Timestamp.fromDate(submissionEligibility.eventStartAt)},

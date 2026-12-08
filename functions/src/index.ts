@@ -150,6 +150,10 @@ export {
   markProviderBookingInProgress,
 } from "./provider-requests/update-provider-booking-lifecycle.js";
 export {
+  cancelOverdueProviderBooking,
+  confirmDirectRemainingBalancePayment,
+} from "./provider-requests/provider-overdue-balance-resolution.js";
+export {
   advanceProviderRequestRefundEligibilityStage,
 } from "./cancellations/advance-refund-eligibility-stage.js";
 export {

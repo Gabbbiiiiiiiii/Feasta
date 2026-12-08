@@ -66,11 +66,6 @@ function PaymentTermsDetails({
           <span aria-hidden="true"> &middot; </span>
           <dd className="inline">Remaining balance is due {model.timing} before the event</dd>
         </div>
-        <div>
-          <dt className="inline font-semibold text-foreground">Short notice</dt>
-          <span aria-hidden="true"> &middot; </span>
-          <dd className="inline">Under 72 hours: full payment required</dd>
-        </div>
       </dl>
     );
   }
@@ -89,10 +84,6 @@ function PaymentTermsDetails({
       <div className="grid gap-0.5">
         <dt className="font-semibold text-foreground">Balance due</dt>
         <dd className="leading-5">Remaining balance is due {model.timing} before the event</dd>
-      </div>
-      <div className="grid gap-0.5">
-        <dt className="font-semibold text-foreground">Short notice</dt>
-        <dd className="leading-5">Under 72 hours: full payment required</dd>
       </div>
     </dl>
   );

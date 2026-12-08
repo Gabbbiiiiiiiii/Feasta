@@ -60,12 +60,14 @@ void main() {
       expect(find.textContaining('700.00'), findsOneWidget);
       expect(
         find.textContaining(
-          'Submit at least 72 hours before the event to keep the deposit option.',
+          'due 24 hours before the event. Eligibility is finalized on submission.',
         ),
         findsOneWidget,
       );
       expect(
-        find.text('The 72-hour deposit cutoff has passed for this event.'),
+        find.text(
+          "Full payment is required under this booking's saved payment policy.",
+        ),
         findsOneWidget,
       );
       expect(controller.allAcknowledged, isFalse);

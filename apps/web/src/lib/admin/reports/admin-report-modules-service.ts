@@ -956,7 +956,6 @@ async function queryBookingsReport(
 
   const activeBookingStatuses = new Set<MainEventStatus>([
     "pending_provider_approval",
-    "needs_provider_replacement",
     "waiting_for_down_payment",
     "confirmed",
     "in_progress",

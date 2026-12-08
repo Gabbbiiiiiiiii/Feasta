@@ -72,8 +72,15 @@ export default async function AdminPage() {
         >
           <SummaryCard
             label="Total bookings"
-            supportingMetric={`${numberFormatter.format(dashboard.statistics.activeBookings)} active · ${numberFormatter.format(dashboard.statistics.completedBookings)} completed`}
-            value={numberFormatter.format(dashboard.statistics.totalBookings)}
+            subtitle={
+              dashboard.bookingSummary.bookingsThisMonth > 0
+                ? `All time · +${numberFormatter.format(dashboard.bookingSummary.bookingsThisMonth)} this month`
+                : "All time"
+            }
+            supportingMetric={
+              <TotalBookingsBreakdown summary={dashboard.bookingSummary} />
+            }
+            value={numberFormatter.format(dashboard.bookingSummary.totalBookings)}
             icon={<CalendarDays aria-hidden="true" className="size-6" />}
           />
         </Link>
@@ -127,6 +134,64 @@ export default async function AdminPage() {
         </aside>
       </section>
     </div>
+  );
+}
+
+function TotalBookingsBreakdown({
+  summary,
+}: {
+  summary: AdminDashboardData["bookingSummary"];
+}) {
+  const openItems = [
+    summary.activeBookings > 0
+      ? `${numberFormatter.format(summary.activeBookings)} active`
+      : null,
+    summary.pendingBookings > 0
+      ? `${numberFormatter.format(summary.pendingBookings)} pending`
+      : null,
+    summary.pastDateBookings > 0
+      ? `${numberFormatter.format(summary.pastDateBookings)} past date`
+      : null,
+  ].filter((item): item is string => item !== null);
+
+  const outcomeItems = [
+    summary.completedBookings > 0
+      ? `${numberFormatter.format(summary.completedBookings)} completed`
+      : null,
+    summary.rejectedBookings > 0
+      ? `${numberFormatter.format(summary.rejectedBookings)} rejected`
+      : null,
+    summary.byStatus.cancelled > 0
+      ? `${numberFormatter.format(summary.byStatus.cancelled)} cancelled`
+      : null,
+    summary.byStatus.expired > 0
+      ? `${numberFormatter.format(summary.byStatus.expired)} expired`
+      : null,
+  ].filter((item): item is string => item !== null);
+
+  if (openItems.length === 0 && outcomeItems.length === 0) {
+    return <span className="text-xs leading-5">No bookings yet</span>;
+  }
+
+  const rows: string[][] = [];
+  if (openItems.length > 0) rows.push(openItems);
+  for (let index = 0; index < outcomeItems.length; index += 2) {
+    rows.push(outcomeItems.slice(index, index + 2));
+  }
+
+  return (
+    <span className="grid gap-0.5 text-xs leading-5">
+      {rows.map((row, rowIndex) => (
+        <span key={rowIndex}>
+          {row.map((item, itemIndex) => (
+            <span key={item} className="whitespace-nowrap">
+              {itemIndex > 0 ? " · " : null}
+              {item}
+            </span>
+          ))}
+        </span>
+      ))}
+    </span>
   );
 }
 

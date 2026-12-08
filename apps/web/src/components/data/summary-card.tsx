@@ -6,6 +6,7 @@ import {cn} from "@/lib/utils";
 
 type SummaryCardProps = {
   label: string;
+  subtitle?: ReactNode;
   value?: ReactNode;
   supportingMetric?: ReactNode;
   tooltip?: string;
@@ -17,6 +18,7 @@ type SummaryCardProps = {
 
 function SummaryCard({
   label,
+  subtitle,
   value,
   supportingMetric,
   tooltip,
@@ -35,11 +37,18 @@ function SummaryCard({
       aria-label={label}
     >
       <div className="relative flex min-w-0 items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <p className="min-w-0 break-words text-sm font-semibold text-muted-foreground">
-            {label}
-          </p>
-          {tooltip ? <InfoTooltip label={label} text={tooltip} /> : null}
+        <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <p className="min-w-0 break-words text-sm font-semibold text-muted-foreground">
+              {label}
+            </p>
+            {tooltip ? <InfoTooltip label={label} text={tooltip} /> : null}
+          </div>
+          {subtitle != null ? (
+            <p className="mt-0.5 text-xs font-medium text-muted-foreground">
+              {subtitle}
+            </p>
+          ) : null}
         </div>
         {icon ? (
           <span

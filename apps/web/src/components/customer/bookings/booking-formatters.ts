@@ -180,6 +180,8 @@ function bookingNextStep(
       return "Your event is currently in progress.";
     case "completed":
       return "Review this completed booking.";
+    case "rejected":
+      return "Your booking request was declined by the provider. Open details to view the reason.";
     case "cancelled":
     case "expired":
       return "Review this booking record for details.";

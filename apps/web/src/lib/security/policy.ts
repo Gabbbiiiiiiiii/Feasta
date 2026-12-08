@@ -85,3 +85,18 @@ export function isRoleAllowed(
 ): boolean {
   return allowedRoles.includes(actualRole);
 }
+
+export const RECENT_SIGN_IN_MAX_AGE_SECONDS = 5 * 60;
+export const AUTH_TIME_FUTURE_SKEW_SECONDS = 60;
+
+export function isRecentAuthTime(
+  authTimeSeconds: unknown,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): boolean {
+  if (typeof authTimeSeconds !== "number" || !Number.isFinite(authTimeSeconds)) {
+    return false;
+  }
+  const ageSeconds = nowSeconds - authTimeSeconds;
+  return ageSeconds >= -AUTH_TIME_FUTURE_SKEW_SECONDS &&
+    ageSeconds <= RECENT_SIGN_IN_MAX_AGE_SECONDS;
+}

@@ -195,7 +195,7 @@ int? customerSpecialOfferProviderFeeInCentavos(Map<String, dynamic> offer) {
 String? customerInitialPaymentExplanation(Map<String, dynamic> request) {
   final version = request['initialPaymentEligibilitySchemaVersion'];
   final value = request['initialPaymentEligibility'];
-  if (value is! Map || (version != 1 && version != 2)) {
+  if (value is! Map || (version != 1 && version != 2 && version != 3)) {
     return null;
   }
 
@@ -529,7 +529,8 @@ _InitialEligibility _initialPaymentEligibility(Map<String, dynamic> request) {
     return _InitialEligibility.minimumOrFull;
   }
   final data = _map(request['initialPaymentEligibility']);
-  if ((version != 1 && version != 2) || data == null) {
+  final submissionBased = version == 2 || version == 3;
+  if ((!submissionBased && version != 1) || data == null) {
     return _InitialEligibility.invalid;
   }
   final mode = data['mode'];
@@ -549,20 +550,24 @@ _InitialEligibility _initialPaymentEligibility(Map<String, dynamic> request) {
       ((reason == 'deposit_eligible' || reason == 'short_notice') &&
           data['depositAllowed'] != true) ||
       (reason == 'deposit_disabled' && data['depositAllowed'] != false) ||
-      (reason != 'package_full_payment' &&
+      (version != 3 &&
+          reason != 'package_full_payment' &&
           (hours == null || hours <= 0 || hours > 24 * 365)) ||
-      (version == 2 &&
+      (submissionBased &&
           (data['authorityTimeSource'] != 'booking_submission' ||
-              data['depositMinimumNoticeHours'] != 72 ||
               data['submittedAt'] == null ||
-              data['evaluatedAt'] == null))) {
+              data['evaluatedAt'] == null)) ||
+      (version == 2 && data['depositMinimumNoticeHours'] != 72) ||
+      (version == 3 &&
+          (data['depositMinimumNoticeHours'] != null ||
+              reason == 'short_notice'))) {
     return _InitialEligibility.invalid;
   }
   final arrangement = CustomerArrangedPayment.fromRecord(request['arrangedPaymentOffer']);
   if (arrangement?.status == 'accepted') {
     final terms = arrangement!;
     final snapshot = _map(request['financialSnapshot']);
-    if (version != 2 || data['depositAllowed'] != true || snapshot == null ||
+    if (!submissionBased || data['depositAllowed'] != true || snapshot == null ||
         snapshot['requiredUpfrontAmountInCentavos'] != terms.upfront ||
         snapshot['remainingBalanceInCentavos'] != terms.balance ||
         snapshot['grossAmountInCentavos'] != terms.upfront + terms.balance) {
@@ -615,10 +620,13 @@ bool _balanceEnforcementBlocksActions(
         const {
           'on_hold',
           'reconciliation_required',
+          'cancellation_pending',
+          'refund_processing',
+          'refunded',
         }.contains(enforcement?['status'])) {
       return true;
     }
-    return !now.isBefore(hard);
+    return false;
   }
   if (version != 2) return false;
   if (request['remainingBalanceEnforcementSchemaVersion'] != null &&
@@ -626,8 +634,7 @@ bool _balanceEnforcementBlocksActions(
           enforcement?['status'] != 'clear')) {
     return true;
   }
-  final due = _timestampDate(request['remainingBalanceDueAt']);
-  return due == null || !now.isBefore(due);
+  return false;
 }
 
 List<CustomerPaymentOption> _checkoutOptions(

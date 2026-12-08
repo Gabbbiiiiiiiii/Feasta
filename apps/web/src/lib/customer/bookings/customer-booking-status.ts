@@ -34,7 +34,7 @@ ReadonlyArray<{
   {value: "completed", label: "Completed"},
   {
     value: "cancelled_or_expired",
-    label: "Cancelled or expired",
+    label: "Cancelled, rejected, or expired",
   },
 ];
 
@@ -54,6 +54,7 @@ const STATUS_GROUPS: Record<
   completed: ["completed"],
   cancelled_or_expired: [
     "cancelled",
+    "rejected",
     "expired",
   ],
 };

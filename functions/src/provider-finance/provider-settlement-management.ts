@@ -26,6 +26,9 @@ import {
 import {
   isDirectProviderSplitRouting,
 } from "../payments/platform-commission-policy.js";
+import {
+  parseDirectRemainingBalanceSettlement,
+} from "../payments/payment-settlement.js";
 
 type UnknownRecord =
   Readonly<Record<string, unknown>>;
@@ -77,6 +80,7 @@ export async function releaseProviderRequestEarningsForSettlementInTransaction(
   },
 ): Promise<{
   releasedEarningCount: number;
+  companyAdvanceSettledInFull: boolean;
 }> {
   if (
     input.providerRequest
@@ -91,6 +95,7 @@ export async function releaseProviderRequestEarningsForSettlementInTransaction(
      */
     return {
       releasedEarningCount: 0,
+      companyAdvanceSettledInFull: false,
     };
   }
 
@@ -188,6 +193,18 @@ export async function releaseProviderRequestEarningsForSettlementInTransaction(
     });
   }
 
+  const verifiedAdvance = await loadVerifiedCompanyAdvanceForCompletion({
+    transaction: input.transaction,
+    providerRequestId: input.providerRequestId,
+    providerRequest: input.providerRequest,
+    providerId: input.providerId,
+    records,
+  });
+
+  const companyAdvanceSettledInFull =
+    verifiedAdvance?.status === "repaid" &&
+    verifiedAdvance.coversAllRecords;
+
   let releasedEarningCount = 0;
 
   for (const record of records) {
@@ -239,6 +256,21 @@ export async function releaseProviderRequestEarningsForSettlementInTransaction(
           "Direct-split provider settlement requires reconciliation.",
         );
       }
+
+      continue;
+    }
+
+    if (
+      verifiedAdvance &&
+      record.earning.companyAdvanceId === verifiedAdvance.advanceId &&
+      record.earning.companyAdvanceAvailabilityReleasedAt != null
+    ) {
+      reconcileCompanyAdvanceReleasedEarningInTransaction({
+        transaction: input.transaction,
+        record,
+        advance: verifiedAdvance,
+        timestamp: input.timestamp,
+      });
 
       continue;
     }
@@ -311,7 +343,346 @@ export async function releaseProviderRequestEarningsForSettlementInTransaction(
 
   return {
     releasedEarningCount,
+    companyAdvanceSettledInFull,
   };
+}
+
+type CompletionSettlementRecord = {
+  paymentId: string;
+  earningReference: FirebaseFirestore.DocumentReference;
+  earning: Record<string, unknown>;
+  settlementReference: FirebaseFirestore.DocumentReference;
+  settlement: Record<string, unknown> | null;
+};
+
+type VerifiedCompanyAdvanceCompletionContext = {
+  advanceId: string;
+  advancePayoutId: string;
+  status: "repaid" | "outstanding";
+  amountInCentavos: number;
+  issuedAt: unknown;
+  coversAllRecords: boolean;
+};
+
+async function loadVerifiedCompanyAdvanceForCompletion(input: {
+  transaction: Transaction;
+  providerRequestId: string;
+  providerRequest: UnknownRecord;
+  providerId: string;
+  records: readonly CompletionSettlementRecord[];
+}): Promise<VerifiedCompanyAdvanceCompletionContext | null> {
+  const rawAdvanceId =
+    typeof input.providerRequest.companyAdvanceId === "string"
+      ? input.providerRequest.companyAdvanceId.trim()
+      : "";
+
+  if (
+    input.providerRequest.companyAdvanceRequestStatus !== "approved" ||
+    !rawAdvanceId
+  ) {
+    return null;
+  }
+
+  const advanceReleasedRecords = input.records.filter(
+    (record) =>
+      record.earning.companyAdvanceId === rawAdvanceId &&
+      record.earning.companyAdvanceAvailabilityReleasedAt != null,
+  );
+
+  if (advanceReleasedRecords.length === 0) {
+    return null;
+  }
+
+  const advanceSnapshot = await input.transaction.get(
+    db.collection("companyProviderAdvances").doc(rawAdvanceId),
+  );
+
+  if (!advanceSnapshot.exists) {
+    throw settlementPrecondition(
+      "Company advance record is missing for completion.",
+    );
+  }
+
+  const advance = advanceSnapshot.data() ?? {};
+  const advanceStatus = advance.status;
+  const advancePayoutId =
+    typeof advance.advancePayoutId === "string"
+      ? advance.advancePayoutId.trim()
+      : "";
+
+  if (
+    advance.advanceId !== rawAdvanceId ||
+    advance.providerRequestId !== input.providerRequestId ||
+    advance.providerId !== input.providerId ||
+    advance.currency !== "PHP" ||
+    (advanceStatus !== "repaid" && advanceStatus !== "outstanding") ||
+    !advancePayoutId
+  ) {
+    throw settlementPrecondition(
+      "Company advance linkage is invalid for completion.",
+    );
+  }
+
+  const amountInCentavos = nonNegativeMoney(advance.amountInCentavos);
+  if (amountInCentavos <= 0) {
+    throw settlementPrecondition(
+      "Company advance amount is invalid for completion.",
+    );
+  }
+
+  if (advanceStatus === "repaid") {
+    const repaidAmount = nonNegativeMoney(advance.repaidAmountInCentavos);
+    const outstandingAmount = nonNegativeMoney(
+      advance.outstandingAmountInCentavos,
+    );
+    if (outstandingAmount !== 0 || repaidAmount !== amountInCentavos) {
+      throw settlementPrecondition(
+        "Repaid company advance balances do not reconcile.",
+      );
+    }
+  }
+
+  const payoutSnapshot = await input.transaction.get(
+    db.collection("companyAdvancePayouts").doc(advancePayoutId),
+  );
+
+  if (!payoutSnapshot.exists) {
+    throw settlementPrecondition(
+      "Company advance payout evidence is missing for completion.",
+    );
+  }
+
+  const payout = payoutSnapshot.data() ?? {};
+  if (
+    payout.advancePayoutId !== advancePayoutId ||
+    payout.advanceId !== rawAdvanceId ||
+    payout.providerRequestId !== input.providerRequestId ||
+    payout.providerId !== input.providerId ||
+    payout.status !== "succeeded" ||
+    payout.amountInCentavos !== amountInCentavos
+  ) {
+    throw settlementPrecondition(
+      "Company advance payout evidence does not reconcile.",
+    );
+  }
+
+  let advanceReleasedNetTotal = 0;
+  for (const record of advanceReleasedRecords) {
+    const earningAmount = nonNegativeMoney(
+      record.earning.earningAmountInCentavos,
+    );
+    const reversed = nonNegativeMoney(record.earning.reversedAmountInCentavos);
+    const pending = nonNegativeMoney(record.earning.pendingAmountInCentavos);
+    const available = nonNegativeMoney(
+      record.earning.availableAmountInCentavos,
+    );
+    const paid = nonNegativeMoney(record.earning.paidAmountInCentavos);
+    const netEarning = earningAmount - reversed;
+
+    if (
+      netEarning < 0 ||
+      pending !== 0 ||
+      available + paid !== netEarning
+    ) {
+      throw settlementPrecondition(
+        "Company advance provider earning buckets require reconciliation.",
+      );
+    }
+
+    advanceReleasedNetTotal += netEarning;
+  }
+
+  const coversAllRecords =
+    advanceReleasedRecords.length === input.records.length;
+
+  if (
+    advanceStatus === "repaid" &&
+    (!coversAllRecords || advanceReleasedNetTotal !== amountInCentavos)
+  ) {
+    throw settlementPrecondition(
+      "Repaid company advance does not match booking provider earnings.",
+    );
+  }
+
+  return {
+    advanceId: rawAdvanceId,
+    advancePayoutId,
+    status: advanceStatus,
+    amountInCentavos,
+    issuedAt: advance.issuedAt ?? null,
+    coversAllRecords,
+  };
+}
+
+function reconcileCompanyAdvanceReleasedEarningInTransaction(input: {
+  transaction: Transaction;
+  record: CompletionSettlementRecord;
+  advance: VerifiedCompanyAdvanceCompletionContext;
+  timestamp: unknown;
+}): void {
+  const {record, advance} = input;
+  const earningAmount = nonNegativeMoney(
+    record.earning.earningAmountInCentavos,
+  );
+  const reversed = nonNegativeMoney(record.earning.reversedAmountInCentavos);
+  const pending = nonNegativeMoney(record.earning.pendingAmountInCentavos);
+  const available = nonNegativeMoney(record.earning.availableAmountInCentavos);
+  const paid = nonNegativeMoney(record.earning.paidAmountInCentavos);
+  const netEarning = earningAmount - reversed;
+
+  if (pending !== 0 || netEarning < 0 || available + paid !== netEarning) {
+    throw settlementPrecondition(
+      "Company advance provider earning requires reconciliation.",
+    );
+  }
+
+  if (advance.status === "repaid") {
+    /*
+     * Legacy company advance already paid the provider's full net share out of
+     * company float and marked the advance repaid. Close the earning and
+     * settlement as paid without exposing a duplicate withdrawal or payout.
+     */
+    const paidAt = advance.issuedAt ?? input.timestamp;
+    const expectedEarningStatus = netEarning === 0 ? "reversed" : "paid";
+
+    if (
+      available > 0 ||
+      paid !== netEarning ||
+      record.earning.status !== expectedEarningStatus
+    ) {
+      input.transaction.update(record.earningReference, {
+        status: expectedEarningStatus,
+        pendingAmountInCentavos: 0,
+        availableAmountInCentavos: 0,
+        paidAmountInCentavos: netEarning,
+        paidAt,
+        updatedAt: input.timestamp,
+      });
+    }
+
+    const expectedSettlementStatus = netEarning === 0 ? "cancelled" : "paid";
+
+    if (!record.settlement) {
+      const backfill = buildProviderSettlementPlan({
+        earningId: record.paymentId,
+        earning: record.earning,
+        timestamp: input.timestamp,
+      });
+
+      input.transaction.create(record.settlementReference, {
+        ...backfill.settlementRecord,
+        status: expectedSettlementStatus,
+        reservedAmountInCentavos: 0,
+        paidOutAmountInCentavos: netEarning,
+        activePayoutAttemptId: null,
+        reconciliationRequired: false,
+        reconciliationReason: null,
+        paidOutAt: expectedSettlementStatus === "paid" ? paidAt : null,
+        companyAdvanceId: advance.advanceId,
+        companyAdvancePayoutId: advance.advancePayoutId,
+        updatedAt: input.timestamp,
+      });
+      return;
+    }
+
+    if (
+      record.settlement.reconciliationRequired === true ||
+      Number(record.settlement.reservedAmountInCentavos ?? 0) !== 0 ||
+      record.settlement.activePayoutAttemptId != null
+    ) {
+      throw settlementPrecondition(
+        "Company advance provider settlement requires reconciliation.",
+      );
+    }
+
+    if (
+      record.settlement.status === expectedSettlementStatus &&
+      Number(record.settlement.paidOutAmountInCentavos ?? 0) === netEarning
+    ) {
+      return;
+    }
+
+    if (
+      record.settlement.status === "ready" ||
+      record.settlement.status === "awaiting_availability"
+    ) {
+      input.transaction.update(record.settlementReference, {
+        status: expectedSettlementStatus,
+        paidOutAmountInCentavos: netEarning,
+        paidOutAt: expectedSettlementStatus === "paid" ? paidAt : null,
+        companyAdvanceId: advance.advanceId,
+        companyAdvancePayoutId: advance.advancePayoutId,
+        updatedAt: input.timestamp,
+      });
+      return;
+    }
+
+    throw settlementPrecondition(
+      "Company advance provider settlement requires reconciliation.",
+    );
+  }
+
+  /*
+   * Outstanding advance: earnings remain available and settlement must be
+   * ready so disbursement reconciliation can divert repayment to company float.
+   */
+  if (paid !== 0 || available !== netEarning) {
+    throw settlementPrecondition(
+      "Outstanding company advance earning requires reconciliation.",
+    );
+  }
+
+  const expectedStatus = netEarning === 0 ? "cancelled" : "ready";
+
+  if (!record.settlement) {
+    const backfill = buildProviderSettlementPlan({
+      earningId: record.paymentId,
+      earning: record.earning,
+      timestamp: input.timestamp,
+    });
+
+    if (backfill.settlementRecord.reconciliationRequired) {
+      throw settlementPrecondition(
+        "Outstanding company advance settlement requires reconciliation.",
+      );
+    }
+
+    input.transaction.create(
+      record.settlementReference,
+      backfill.settlementRecord,
+    );
+    return;
+  }
+
+  if (
+    record.settlement.reconciliationRequired === true ||
+    Number(record.settlement.reservedAmountInCentavos ?? 0) !== 0 ||
+    Number(record.settlement.paidOutAmountInCentavos ?? 0) !== 0 ||
+    record.settlement.activePayoutAttemptId != null
+  ) {
+    throw settlementPrecondition(
+      "Outstanding company advance settlement requires reconciliation.",
+    );
+  }
+
+  if (record.settlement.status === expectedStatus) {
+    return;
+  }
+
+  if (record.settlement.status === "awaiting_availability") {
+    input.transaction.update(record.settlementReference, {
+      status: expectedStatus,
+      netSettlementAmountInCentavos: netEarning,
+      availableAt:
+        record.earning.companyAdvanceAvailabilityReleasedAt ?? input.timestamp,
+      updatedAt: input.timestamp,
+    });
+    return;
+  }
+
+  throw settlementPrecondition(
+    "Outstanding company advance settlement requires reconciliation.",
+  );
 }
 
 /*
@@ -706,12 +1077,23 @@ export function fullySettledPaymentIds(
   }
 
   if (remainingBalance > 0) {
-    ids.push(
-      requireId(
-        storedBalanceId,
-        "Remaining-balance payment",
-      ),
-    );
+    const directSettlement =
+      providerRequest.directRemainingBalanceSettlement !== undefined &&
+      providerRequest.directRemainingBalanceSettlement !== null
+        ? parseDirectRemainingBalanceSettlement(
+            providerRequest.directRemainingBalanceSettlement,
+            remainingBalance,
+          )
+        : null;
+
+    if (!directSettlement) {
+      ids.push(
+        requireId(
+          storedBalanceId,
+          "Remaining-balance payment",
+        ),
+      );
+    }
   } else if (
     storedBalanceId !== undefined &&
     storedBalanceId !== null

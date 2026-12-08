@@ -38,11 +38,11 @@ class BookingPaymentRequirement extends StatelessWidget {
               Text(FeastaPriceFormatter.format(agreement.upfront / 100)),
               if (agreement.depositEligible)
                 Text(
-                  'Remaining balance: ${FeastaPriceFormatter.format(agreement.remaining / 100)}. Submit at least 72 hours before the event to keep the deposit option. Eligibility is finalized on submission.',
+                  'Remaining balance: ${FeastaPriceFormatter.format(agreement.remaining / 100)}, due 24 hours before the event. Eligibility is finalized on submission.',
                 )
               else if (agreement.eligibilityReason == 'short_notice')
                 const Text(
-                  'The 72-hour deposit cutoff has passed for this event.',
+                  "Full payment is required under this booking's saved payment policy.",
                 ),
               const SizedBox(height: 12),
             ]

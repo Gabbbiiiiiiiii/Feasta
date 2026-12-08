@@ -10,11 +10,30 @@ import {
   initializeBrowserAppCheck,
 } from "@/lib/firebase/client";
 
+import type {DirectBalancePaymentMethod} from "./provider-booking-types";
+
 type ProviderBookingLifecycleResult = {
   providerRequestId: string;
   mainEventId: string;
   status: "in_progress" | "completed";
   mainEventStatus: string;
+  changed: boolean;
+};
+
+type CancelOverdueBookingResult = {
+  providerRequestId: string;
+  mainEventId: string;
+  status: "cancelled";
+  mainEventStatus: string;
+  changed: boolean;
+};
+
+type ConfirmDirectBalanceResult = {
+  providerRequestId: string;
+  mainEventId: string;
+  status: string;
+  mainEventStatus: string;
+  settlementStatus: "fully_settled";
   changed: boolean;
 };
 
@@ -79,6 +98,67 @@ export async function completeProviderBooking(
     providerRequestId,
     "Unable to complete this booking right now.",
   );
+}
+
+export async function cancelOverdueProviderBooking(input: {
+  providerRequestId: string;
+  note?: string;
+}): Promise<CancelOverdueBookingResult> {
+  if (!auth.currentUser) {
+    throw new WebAuthenticationError("Your provider session has expired. Sign in again.");
+  }
+  const providerRequestId = input.providerRequestId.trim();
+  const note = input.note?.trim().replace(/\s+/gu, " ") ?? "";
+  if (!/^[A-Za-z0-9_-]{1,160}$/u.test(providerRequestId) || note.length > 500) {
+    throw new Error("The cancellation details are invalid.");
+  }
+  initializeBrowserAppCheck();
+  const callable = httpsCallable<
+    {providerRequestId: string; note?: string},
+    CancelOverdueBookingResult
+  >(functions, "cancelOverdueProviderBooking", {timeout: 30_000});
+  try {
+    const response = await callable({
+      providerRequestId,
+      ...(note ? {note} : {}),
+    });
+    return response.data;
+  } catch (error) {
+    throw normalizeProviderBookingError(error, "Unable to cancel this booking right now.");
+  }
+}
+
+export async function confirmDirectRemainingBalancePayment(input: {
+  providerRequestId: string;
+  paymentMethod: DirectBalancePaymentMethod;
+  note?: string;
+}): Promise<ConfirmDirectBalanceResult> {
+  if (!auth.currentUser) {
+    throw new WebAuthenticationError("Your provider session has expired. Sign in again.");
+  }
+  const providerRequestId = input.providerRequestId.trim();
+  const note = input.note?.trim().replace(/\s+/gu, " ") ?? "";
+  if (!/^[A-Za-z0-9_-]{1,160}$/u.test(providerRequestId) || note.length > 500) {
+    throw new Error("The direct payment details are invalid.");
+  }
+  initializeBrowserAppCheck();
+  const callable = httpsCallable<
+    {providerRequestId: string; paymentMethod: DirectBalancePaymentMethod; note?: string},
+    ConfirmDirectBalanceResult
+  >(functions, "confirmDirectRemainingBalancePayment", {timeout: 30_000});
+  try {
+    const response = await callable({
+      providerRequestId,
+      paymentMethod: input.paymentMethod,
+      ...(note ? {note} : {}),
+    });
+    return response.data;
+  } catch (error) {
+    throw normalizeProviderBookingError(
+      error,
+      "Unable to confirm the direct remaining-balance payment right now.",
+    );
+  }
 }
 
 async function callProviderBookingLifecycle(
@@ -155,4 +235,9 @@ function normalizeProviderBookingError(
   return error instanceof Error ? error : new Error(fallbackMessage);
 }
 
-export type {ProviderBookingLifecycleResult, ProviderPreparationStageResult};
+export type {
+  CancelOverdueBookingResult,
+  ConfirmDirectBalanceResult,
+  ProviderBookingLifecycleResult,
+  ProviderPreparationStageResult,
+};

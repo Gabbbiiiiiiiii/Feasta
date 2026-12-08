@@ -20,11 +20,14 @@ import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {StatusBadge} from "@/components/shared/status-badge";
 import {Button} from "@/components/ui/button";
 import {
+  cancelOverdueProviderBooking,
   completeProviderBooking,
+  confirmDirectRemainingBalancePayment,
   markProviderBookingInProgress,
   markProviderPreparationStarted,
 } from "@/lib/provider/bookings/provider-booking-client";
 import type {
+  DirectBalancePaymentMethod,
   ProviderBooking,
   ProviderBookingFilter,
   ProviderBookingFilters,
@@ -44,7 +47,12 @@ type ProviderBookingsClientProps = {
   initialFilters: ProviderBookingFilters;
 };
 
-type LifecycleAction = "prepare" | "start" | "complete";
+type LifecycleAction =
+  | "prepare"
+  | "start"
+  | "complete"
+  | "confirm_direct_balance"
+  | "cancel_overdue";
 
 const FIRST_PAGE_CURSOR = "__first_provider_booking_page__";
 
@@ -84,6 +92,9 @@ export function ProviderBookingsClient({
   const [actionPending, setActionPending] = useState(false);
   const [preparationEvidence, setPreparationEvidence] = useState("");
   const [preparationKey, setPreparationKey] = useState<string | null>(null);
+  const [directPaymentMethod, setDirectPaymentMethod] =
+    useState<DirectBalancePaymentMethod>("cash");
+  const [resolutionNote, setResolutionNote] = useState("");
   useEffect(() => {
     if (!initialRequestId) return;
     let active = true;
@@ -191,6 +202,8 @@ export function ProviderBookingsClient({
     const generation = ++detailGeneration.current;
     setPreparationKey(null);
     setPreparationEvidence("");
+    setDirectPaymentMethod("cash");
+    setResolutionNote("");
     setLifecycleAction(null);
     setSelectedRequestId(providerRequestId);
     setSelectedBooking(null);
@@ -244,6 +257,17 @@ export function ProviderBookingsClient({
         });
       } else if (lifecycleAction === "start") {
         await markProviderBookingInProgress(selectedRequestId);
+      } else if (lifecycleAction === "confirm_direct_balance") {
+        await confirmDirectRemainingBalancePayment({
+          providerRequestId: selectedRequestId,
+          paymentMethod: directPaymentMethod,
+          note: resolutionNote,
+        });
+      } else if (lifecycleAction === "cancel_overdue") {
+        await cancelOverdueProviderBooking({
+          providerRequestId: selectedRequestId,
+          note: resolutionNote,
+        });
       } else {
         await completeProviderBooking(selectedRequestId);
       }
@@ -252,10 +276,16 @@ export function ProviderBookingsClient({
         ? "Preparation has been recorded."
         : lifecycleAction === "start"
           ? "The event is now in progress."
-          : "The booking has been marked completed.";
+          : lifecycleAction === "confirm_direct_balance"
+            ? "Remaining balance marked as received directly."
+            : lifecycleAction === "cancel_overdue"
+              ? "Booking cancelled due to unpaid remaining balance."
+              : "The booking has been marked completed.";
       setLifecycleAction(null);
       setPreparationEvidence("");
       setPreparationKey(null);
+      setDirectPaymentMethod("cash");
+      setResolutionNote("");
       await Promise.all([
         loadPage(filters, cursorHistory, pageNumber),
         refreshSelectedBooking(),
@@ -400,6 +430,15 @@ export function ProviderBookingsClient({
         onStart={() => setLifecycleAction("start")}
         onComplete={() => setLifecycleAction("complete")}
         onPreparationStarted={() => setLifecycleAction("prepare")}
+        onConfirmDirectBalance={() => {
+          setDirectPaymentMethod("cash");
+          setResolutionNote("");
+          setLifecycleAction("confirm_direct_balance");
+        }}
+        onCancelOverdue={() => {
+          setResolutionNote("");
+          setLifecycleAction("cancel_overdue");
+        }}
       />
 
       <ConfirmationDialog
@@ -409,20 +448,61 @@ export function ProviderBookingsClient({
             setLifecycleAction(null);
             setPreparationEvidence("");
             setPreparationKey(null);
+            setDirectPaymentMethod("cash");
+            setResolutionNote("");
           }
         }}
-        title={lifecycleAction === "prepare"
-          ? "Record preparation started?"
-          : lifecycleAction === "start" ? "Start this event?" : "Mark this event as completed?"}
-        description={lifecycleAction === "prepare"
-          ? "Record that you have started preparing for this event? This information may be considered if the customer later requests a cancellation or refund. It does not automatically approve or determine a refund."
-          : lifecycleAction === "start"
-            ? "This booking will be marked as in progress and the customer will be notified."
-            : "This confirms that your service for this booking has been completed."}
-        confirmLabel={lifecycleAction === "prepare" ? "Record preparation" : lifecycleAction === "start" ? "Start Event" : "Mark Completed"}
-        loadingLabel={lifecycleAction === "prepare" ? "Recording preparation" : lifecycleAction === "start" ? "Starting event" : "Completing booking"}
+        destructive={lifecycleAction === "cancel_overdue"}
+        title={
+          lifecycleAction === "prepare"
+            ? "Record preparation started?"
+            : lifecycleAction === "start"
+              ? "Start this event?"
+              : lifecycleAction === "confirm_direct_balance"
+                ? "Confirm direct remaining balance?"
+                : lifecycleAction === "cancel_overdue"
+                  ? "Cancel booking for unpaid balance?"
+                  : "Mark this event as completed?"
+        }
+        description={
+          lifecycleAction === "prepare"
+            ? "Record that you have started preparing for this event? This information may be considered if the customer later requests a cancellation or refund. It does not automatically approve or determine a refund."
+            : lifecycleAction === "start"
+              ? "This booking will be marked as in progress and the customer will be notified."
+              : lifecycleAction === "confirm_direct_balance"
+                ? `Only confirm this if you already received the remaining balance${selectedBooking?.remainingBalance != null ? ` (${new Intl.NumberFormat("en-PH", {style: "currency", currency: "PHP"}).format(selectedBooking.remainingBalance)})` : ""} directly from the customer outside FEASTA. Online checkout for the balance will close and this booking will be marked fully settled.`
+                : lifecycleAction === "cancel_overdue"
+                  ? "This cancels the booking because the overdue remaining balance was not paid. No refund will be issued — the down payment already settled to you remains yours, your event date will be freed, and the customer will be notified. This cannot be undone."
+                  : "This confirms that your service for this booking has been completed."
+        }
+        confirmLabel={
+          lifecycleAction === "prepare"
+            ? "Record preparation"
+            : lifecycleAction === "start"
+              ? "Start Event"
+              : lifecycleAction === "confirm_direct_balance"
+                ? "Confirm balance received"
+                : lifecycleAction === "cancel_overdue"
+                  ? "Cancel booking"
+                  : "Mark Completed"
+        }
+        loadingLabel={
+          lifecycleAction === "prepare"
+            ? "Recording preparation"
+            : lifecycleAction === "start"
+              ? "Starting event"
+              : lifecycleAction === "confirm_direct_balance"
+                ? "Recording payment"
+                : lifecycleAction === "cancel_overdue"
+                  ? "Cancelling booking"
+                  : "Completing booking"
+        }
         loading={actionPending}
-        confirmDisabled={lifecycleAction === "prepare" && preparationEvidence.trim().length > 0 && preparationEvidence.trim().length < 3}
+        confirmDisabled={
+          lifecycleAction === "prepare" &&
+          preparationEvidence.trim().length > 0 &&
+          preparationEvidence.trim().length < 3
+        }
         onConfirm={runLifecycleAction}
       >
         {lifecycleAction === "prepare" ? (
@@ -440,6 +520,63 @@ export function ProviderBookingsClient({
             />
             <span className="text-sm text-muted-foreground">Facts only. This does not set or approve a refund.</span>
           </label>
+        ) : lifecycleAction === "confirm_direct_balance" ? (
+          <div className="grid gap-4">
+            <div className="grid gap-1.5">
+              <label className="text-sm font-bold" htmlFor="provider-direct-payment-method">
+                How was the remaining balance received?
+              </label>
+              <select
+                id="provider-direct-payment-method"
+                disabled={actionPending}
+                value={directPaymentMethod}
+                onChange={(event) =>
+                  setDirectPaymentMethod(event.target.value as DirectBalancePaymentMethod)
+                }
+                className="min-h-11 rounded-lg border border-input bg-card px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <option value="cash">Cash</option>
+                <option value="bank_transfer">Bank transfer</option>
+                <option value="e_wallet">E-wallet (GCash / Maya)</option>
+                <option value="other">Other direct payment</option>
+              </select>
+            </div>
+            <div className="grid gap-1.5">
+              <label className="text-sm font-bold" htmlFor="provider-direct-payment-note">
+                Note or reference (optional)
+              </label>
+              <textarea
+                id="provider-direct-payment-note"
+                aria-describedby="provider-direct-payment-note-hint"
+                rows={3}
+                maxLength={500}
+                disabled={actionPending}
+                value={resolutionNote}
+                placeholder="For example: Paid in cash upon setup arrival."
+                className="w-full resize-y rounded-lg border border-input bg-card px-3 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onChange={(event) => setResolutionNote(event.target.value)}
+              />
+              <p id="provider-direct-payment-note-hint" className="text-xs text-muted-foreground">
+                Recorded as an off-platform direct payment. No PayMongo transaction is created.
+              </p>
+            </div>
+          </div>
+        ) : lifecycleAction === "cancel_overdue" ? (
+          <div className="grid gap-1.5">
+            <label className="text-sm font-bold" htmlFor="provider-cancel-overdue-note">
+              Cancellation note (optional)
+            </label>
+            <textarea
+              id="provider-cancel-overdue-note"
+              rows={3}
+              maxLength={500}
+              disabled={actionPending}
+              value={resolutionNote}
+              placeholder="For example: Customer did not respond to remaining-balance reminders."
+              className="w-full resize-y rounded-lg border border-input bg-card px-3 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onChange={(event) => setResolutionNote(event.target.value)}
+            />
+          </div>
         ) : null}
       </ConfirmationDialog>
     </div>

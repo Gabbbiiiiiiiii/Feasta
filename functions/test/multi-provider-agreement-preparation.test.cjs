@@ -204,18 +204,20 @@ test("creates separate deposit and full-payment agreements", () => {
   assert.equal(second.depositEligible, false);
 });
 
-test("short notice forces full upfront payment", () => {
+test("bookings under 72 hours still honor package deposit policy", () => {
   const prepared = prepare(makeFixture({
     submissionTime: "2026-12-17T10:01:00+08:00",
   }));
 
   assert.equal(
     prepared.agreements[0].requiredUpfrontAmountInCentavos,
-    100005,
+    30002,
   );
 
-  assert.equal(prepared.agreements[0].depositEligible, false);
-  assert.equal(prepared.agreements[0].remainingBalanceInCentavos, 0);
+  assert.equal(prepared.agreements[0].depositEligible, true);
+  assert.equal(prepared.agreements[0].remainingBalanceInCentavos, 70003);
+  assert.equal(prepared.agreements[0].depositEligibilityCutoffAt, null);
+  assert.equal(prepared.agreements[0].paymentDefaultAllocation, null);
 });
 
 test("disabled deposits force full upfront payment", () => {

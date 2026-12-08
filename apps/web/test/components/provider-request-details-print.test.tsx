@@ -12,9 +12,6 @@ import type {ProviderBooking} from "@/lib/provider/bookings/provider-booking-typ
 vi.mock("@/lib/payments/arranged-payment-client", () => ({
   respondToArrangedPayment: vi.fn(),
 }));
-vi.mock("@/lib/provider/payments/company-advance-client", () => ({
-  requestCompanyAdvance: vi.fn(),
-}));
 
 const sampleRequest: ProviderRequestListItem = {
   id: "req-1",

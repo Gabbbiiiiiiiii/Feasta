@@ -217,9 +217,14 @@ test("v1 and pre-deadline bookings are untouched", async () => {
   assert.equal(writes.length, 0);
 });
 
-test("preparation is blocked on hold and at unpaid deadline before scheduler", async () => {
+test("preparation is blocked on active enforcement hold, not by standalone past-deadline clock", async () => {
   seed();
+  assert.doesNotThrow(() => assertBalanceEnforcementAllowsProgress(request()));
+  request().remainingBalanceEnforcementSchemaVersion = 1;
+  request().remainingBalanceEnforcement = {status: "on_hold"};
   await withClock(now, async () => assert.throws(() => assertBalanceEnforcementAllowsProgress(request()), {code: "failed-precondition"}));
+  request().remainingBalanceEnforcement = {status: "clear"};
+  assert.doesNotThrow(() => assertBalanceEnforcementAllowsProgress(request()));
   request().remainingBalanceTimingSchemaVersion = 1;
   assert.doesNotThrow(() => assertBalanceEnforcementAllowsProgress(request()));
 });
@@ -257,10 +262,23 @@ const checkout = () => createPaymentSessionForCustomer({customerId: "customer_te
   successUrl: "https://example.test/success", cancelUrl: "https://example.test/cancel",
   createCheckout: async () => {throw new Error("dispatch not expected");}});
 
-for (const offset of [0, 60000]) test(`actual checkout blocks a NEW payment at deadline + ${offset}ms`, async () => {
+for (const offset of [0, 60000]) test(`actual checkout allows an overdue remaining-balance payment at deadline + ${offset}ms`, async () => {
   seed();
-  await withClock(new Date(now.getTime() + offset), async () => {
-    await assert.rejects(checkout(), (error) => error.code === "failed-precondition" && error.details?.reason === "remaining_balance_deadline_passed");
+  const created = await withClock(new Date(now.getTime() + offset), async () => createPaymentSessionForCustomer({
+    customerId: "customer_test", providerRequestId: requestId,
+    paymentChoice: "remaining_balance", clientKey: `overdue_unit_${offset}`, secretKey: "unused",
+    successUrl: "https://example.test/success", cancelUrl: "https://example.test/cancel",
+    createCheckout: async () => ({id: `cs_overdue_${offset}`, checkoutUrl: `https://checkout.paymongo.com/overdue_${offset}`}),
+  }));
+  assert.equal(created.checkoutUrl, `https://checkout.paymongo.com/overdue_${offset}`);
+  assert.equal(read(collection(`payments/${balanceId}/checkoutAttempts`)).size, 1);
+});
+
+test("actual checkout still blocks remaining-balance payment when a legacy reconciliation hold is active", async () => {
+  seed();
+  request().remainingBalanceEnforcement = {status: "reconciliation_required"};
+  await withClock(new Date(now.getTime() + 60000), async () => {
+    await assert.rejects(checkout(), (error) => error.code === "failed-precondition" && error.details?.reason === "CHECKOUT_RECONCILIATION_REQUIRED");
   });
   assert.equal(writes.length, 0);
 });
@@ -294,14 +312,24 @@ test("existing pre-deadline checkout resumes without creating a second attempt",
   );
 });
 
-test("a paused invocation cannot create its first durable attempt after deadline", async () => {
+test("createDurableCheckout permits overdue remaining-balance dispatch when unheld, and still blocks legacy reconciliation holds", async () => {
   seed();
   Object.assign(request(), {paymentId: balanceId, remainingBalancePaymentId: balanceId, paymentStatus: "pending", settlementStatus: "balance_payment_processing"});
   records.set(`payments/${balanceId}`, {...payment("remaining_balance", "pending"), paymongoCheckoutId: null,
     attemptSchemaVersion: 1, attemptCount: 0, currentCheckoutAttemptId: null});
+  const ok = await withClock(now, async () => createDurableCheckout({paymentId: balanceId}, async () => ({
+    id: "cs_late_ok", checkoutUrl: "https://checkout.paymongo.com/late_ok",
+  })));
+  assert.equal(ok.checkoutUrl, "https://checkout.paymongo.com/late_ok");
+
+  seed();
+  Object.assign(request(), {paymentId: balanceId, remainingBalancePaymentId: balanceId, paymentStatus: "pending",
+    settlementStatus: "balance_payment_processing", remainingBalanceEnforcement: {status: "reconciliation_required"}});
+  records.set(`payments/${balanceId}`, {...payment("remaining_balance", "pending"), paymongoCheckoutId: null,
+    attemptSchemaVersion: 1, attemptCount: 0, currentCheckoutAttemptId: null});
   await withClock(now, async () => assert.rejects(createDurableCheckout({paymentId: balanceId}, async () => {
     throw new Error("gateway must not be dispatched");
-  }), (error) => error.details?.reason === "remaining_balance_deadline_passed"));
+  }), (error) => error.details?.reason === "CHECKOUT_RECONCILIATION_REQUIRED"));
   assert.equal(writes.length, 0);
 });
 
@@ -483,4 +511,37 @@ test("v3 T-48 due notification is once-only, grace ends at the separate T-24 har
   assert.equal(writes.filter((entry) => entry.path.startsWith("notifications/")).length, 1);
   await materializeBalanceLifecycleV3(requestId, new Date(now.getTime() - 1));
   assert.equal(request().remainingBalanceStatus, "grace_period");
+  // At T-24h, unpaid balance transitions to overdue without auto-cancelling, sends one-time customer+provider notices, and clears polling.
+  await materializeBalanceLifecycleV3(requestId, now);
+  assert.equal(request().remainingBalanceStatus, "overdue");
+  assert.equal(request().status, "confirmed");
+  assert.equal(request().remainingBalanceNextCheckAt, null);
+  assert.equal(writes.filter((entry) => entry.path.startsWith("notifications/")).length, 3);
+  await materializeBalanceLifecycleV3(requestId, new Date(now.getTime() + 60_000));
+  assert.equal(request().status, "confirmed");
+  assert.equal(writes.filter((entry) => entry.path.startsWith("notifications/")).length, 3);
+});
+
+test("late online payment outcome clears overdue status and wakes lifecycle, while failed late attempt does not lock booking", () => {
+  const {balanceEnforcementPaymentOutcomeUpdate} = require("../lib/payments/remaining-balance-enforcement-domain.js");
+  seedV3();
+  const ts = Timestamp.fromDate(now);
+  const failed = balanceEnforcementPaymentOutcomeUpdate({
+    request: request(),
+    settlementUpdate: {settlementStatus: "deposit_settled", outstandingAmountInCentavos: 500000},
+    status: "expired",
+    timestamp: ts,
+    now,
+  });
+  assert.deepEqual(failed, {});
+  const paid = balanceEnforcementPaymentOutcomeUpdate({
+    request: request(),
+    settlementUpdate: {settlementStatus: "fully_settled", outstandingAmountInCentavos: 0},
+    status: "paid",
+    timestamp: ts,
+    now,
+  });
+  assert.equal(paid.remainingBalanceStatus, "paid");
+  assert.equal(paid.remainingBalanceNextCheckAt, null);
+  assert.equal(paid.lifecycleNextTransitionAt, ts);
 });

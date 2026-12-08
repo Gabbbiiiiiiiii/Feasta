@@ -58,27 +58,43 @@ class BookingAgreementTerms extends StatelessWidget {
             row('Total service amount', agreementMoney(a.gross)),
           row('Required upfront payment', agreementMoney(a.upfront)),
           row('Remaining balance', agreementMoney(a.remaining)),
-          if (a.depositEligible || a.eligibilityReason == 'short_notice')
+          if (a.depositEligibilityCutoffAt != null &&
+              (a.depositEligible || a.eligibilityReason == 'short_notice'))
             row(
               'Deposit eligibility cutoff',
-              agreementTime(a.time('depositEligibilityCutoffAt')),
+              agreementTime(a.depositEligibilityCutoffAt!),
             ),
           Text(
             a.depositEligible
-                ? 'Submit at least 72 hours before the event to keep the deposit option. Deposit eligibility is finalized on submission. Review again if the cutoff passes.'
+                ? a.depositEligibilityCutoffAt != null
+                      ? 'Submit at least 72 hours before the event to keep the deposit option. Deposit eligibility is finalized on submission. Review again if the cutoff passes.'
+                      : 'The down payment option is available for this booking. Payment terms are finalized on submission.'
                 : a.eligibilityReason == 'short_notice'
                 ? 'Full payment is required because the 72-hour deposit eligibility cutoff has passed.'
                 : "Full payment is required under this service's saved payment policy.",
           ),
-          if (a.depositEligible)
+          if (a.depositEligible && a.allocation != null) ...[
             row(
               'Remaining balance becomes due',
               agreementTime(a.time('remainingBalanceDueAt')),
             ),
-          row(
-            'Final payment deadline',
-            agreementTime(a.time('hardPaymentDeadlineAt')),
-          ),
+            row(
+              'Final payment deadline',
+              agreementTime(a.time('hardPaymentDeadlineAt')),
+            ),
+          ] else if (a.depositEligible) ...[
+            row(
+              'Remaining balance due',
+              agreementTime(a.time('hardPaymentDeadlineAt')),
+            ),
+            const Text(
+              'Remaining balance is due 24 hours before the event. Late balances remain payable online and are not automatically cancelled. Full payment is required before preparation and service begin.',
+            ),
+          ] else
+            row(
+              'Final payment deadline',
+              agreementTime(a.time('hardPaymentDeadlineAt')),
+            ),
           row(
             'Preparation Period begins',
             agreementTime(a.time('preparationStartsAt')),

@@ -127,6 +127,35 @@ void main() {
     });
   }
 
+  test('V3 submission eligibility allows deposit without 72h minimum notice', () {
+    final v3 = {
+      ...stored(),
+      'initialPaymentEligibilitySchemaVersion': 3,
+      'bookingPaymentPolicySnapshot': <String, dynamic>{},
+      'initialPaymentEligibility': <String, dynamic>{
+        'mode': 'minimum_or_full',
+        'reason': 'deposit_eligible',
+        'depositEligible': true,
+        'depositAllowed': true,
+        'depositMinimumNoticeHours': null,
+        'authorityTimeSource': 'booking_submission',
+        'submittedAt': at(now),
+        'evaluatedAt': at(now),
+      },
+    };
+    expect(choices(v3), ['minimum', 'full']);
+    expect(
+      choices({
+        ...v3,
+        'initialPaymentEligibility': {
+          ...(v3['initialPaymentEligibility'] as Map<String, dynamic>),
+          'depositMinimumNoticeHours': 72,
+        },
+      }),
+      isEmpty,
+    );
+  });
+
   test('legacy requires all canonical evidence to be null or absent', () {
     expect(choices(stored()), ['minimum', 'full']);
     expect(
@@ -318,7 +347,7 @@ void main() {
   );
 
   test(
-    'V2 balance enforcement blocks overdue, held and malformed evidence',
+    'V2 balance enforcement keeps overdue payable and blocks held/malformed evidence',
     () {
       final values = {
         ...settled(),
@@ -326,10 +355,14 @@ void main() {
         'remainingBalanceDueAt': at(now.add(const Duration(hours: 1))),
       };
       expect(choices(values, eventStatus: 'confirmed'), ['remaining_balance']);
+      expect(
+        choices(
+          {...values, 'remainingBalanceDueAt': at(now)},
+          eventStatus: 'confirmed',
+        ),
+        ['remaining_balance'],
+      );
       for (final patch in <Map<String, dynamic>>[
-        {'remainingBalanceDueAt': at(now)},
-        {'remainingBalanceDueAt': null},
-        {'remainingBalanceDueAt': 'bad'},
         {'remainingBalanceEnforcementSchemaVersion': 2},
         {'remainingBalanceEnforcementSchemaVersion': 1},
         {
@@ -344,7 +377,7 @@ void main() {
       }
     },
   );
-  test('V3 balance permits grace period only before the hard deadline', () {
+  test('V3 balance keeps overdue checkout open past T-24h while blocking holds and invalid evidence', () {
     final event = now.add(const Duration(hours: 30));
     final values = {
       ...settled(),
@@ -368,8 +401,8 @@ void main() {
         values,
         eventStatus: 'confirmed',
         clock: event.subtract(const Duration(hours: 24)),
-      ).checkoutOptions,
-      isEmpty,
+      ).checkoutOptions.map((o) => o.choice.apiValue).toList(),
+      ['remaining_balance'],
     );
     for (final patch in <Map<String, dynamic>>[
       {'bookingLifecyclePolicySnapshot': null},

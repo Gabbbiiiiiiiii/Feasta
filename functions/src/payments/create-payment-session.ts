@@ -1,7 +1,5 @@
 import {requireInitialPaymentReservation} from "./initial-payment-reservation.js";
 import {enforceInitialPaymentEligibility} from "./initial-payment-eligibility.js";
-import {readBalanceDeadlineAttempt} from "./remaining-balance-enforcement-reader.js";
-import {remainingBalanceDeadlinePassed} from "./remaining-balance-enforcement-domain.js";
 import {remainingBalanceHardDeadline} from "./canonical-balance-timing.js";
 import {
   HttpsError,
@@ -565,15 +563,20 @@ export async function createPaymentSessionForCustomer(
           ? paymentSnapshot.data() ?? {}
           : null;
 
-      // Check recovery and new reservations. A logical pending payment alone
-      // cannot bypass the deadline while the hourly worker has not run.
+      // Overdue remaining balances remain payable online; only active legacy
+      // cancellation/refund/reconciliation holds or direct balance settlement block checkout.
       if (paymentChoice === "remaining_balance" &&
-        [2, 3].includes(Number(providerRequest.remainingBalanceTimingSchemaVersion)) &&
-        new Date(Date.now()) >= remainingBalanceHardDeadline(providerRequest)) {
-        const attempt = await readBalanceDeadlineAttempt({transaction, providerRequestId,
-          providerRequest, mainEvent: booking});
-        if (attempt.kind === "none" || attempt.kind === "terminal_unsuccessful") throw remainingBalanceDeadlinePassed();
-        if (attempt.kind !== "existing") throw new HttpsError("failed-precondition",
+        providerRequest.directRemainingBalanceSettlement != null) {
+        throw new HttpsError("failed-precondition",
+          "The remaining balance has already been marked as received directly by the provider.",
+          {reason: "direct_remaining_balance_already_settled"});
+      }
+      const enforcementStatus =
+        (providerRequest.remainingBalanceEnforcement as {status?: unknown} | null)?.status;
+      if (paymentChoice === "remaining_balance" &&
+        ["cancellation_pending", "refund_processing", "refunded", "reconciliation_required"]
+          .includes(String(enforcementStatus))) {
+        throw new HttpsError("failed-precondition",
           "Payment attempt requires reconciliation.", {reason: "CHECKOUT_RECONCILIATION_REQUIRED"});
       }
 

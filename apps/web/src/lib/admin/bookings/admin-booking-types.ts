@@ -44,8 +44,24 @@ export type AdminBookingCustomer = {
   phoneNumber: string;
 };
 
+export type AdminBookingCompletionHold = {
+  lifecycleReconciliationRequired: boolean;
+  lifecycleReconciliationReason: string | null;
+  reconciliationRequired: boolean;
+  hasRefundExecutionLock: boolean;
+  balanceEnforcementStatus: string | null;
+  remainingBalanceCheckPending: boolean;
+  hasProviderDisbursementEnrollment: boolean;
+  hasActiveCancellation: boolean;
+  /** Read-only list of concrete completion-safety blockers detected on live records. */
+  blockers?: string[];
+  /** Display guidance only — backend reconcileHistoricalBookingCompletion re-validates all checks. */
+  canReconcileHistoricalCompletion: boolean;
+};
+
 export type AdminBookingProviderRequest = {
   bookingPolicy?: import("@/lib/payments/booking-policy-v3-presentation").BookingPolicyPresentation | null;
+  completionHold?: AdminBookingCompletionHold | null;
   id: string;
   mainEventId: string;
   providerId: string;
@@ -161,6 +177,7 @@ export type AdminBookingStatistics = {
   confirmed: number;
   inProgress: number;
   completed: number;
+  rejected?: number;
   needsProviderReplacement: number;
   cancelledOrExpired: number;
 
