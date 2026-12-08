@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   loadDetails: vi.fn(),
   loadAttention: vi.fn(),
   loadBoard: vi.fn(),
+  loadSubscriptionsBoard: vi.fn(),
   repairSetup: vi.fn(),
   retryDisbursement: vi.fn(),
   releaseMock: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("@/app/admin/payments/actions", () => ({
   loadAdminPaymentDetailsAction: mocks.loadDetails,
   loadAdminFinanceAttentionQueueAction: mocks.loadAttention,
   loadAdminProviderPayoutBoardAction: mocks.loadBoard,
+  loadAdminSubscriptionsBoardAction: mocks.loadSubscriptionsBoard,
 }));
 
 vi.mock("@/lib/admin/payments/admin-payment-client", () => ({
@@ -138,6 +140,9 @@ describe("/admin/payments redesign contracts", () => {
     vi.clearAllMocks();
     mocks.loadPayments.mockResolvedValue(basePage);
     mocks.loadAttention.mockResolvedValue(emptyQueue);
+    mocks.loadSubscriptionsBoard.mockImplementation(
+      () => new Promise(() => {}),
+    );
     mocks.repairSetup.mockResolvedValue({
       providerId: "provider_12345678",
       setupStatus: "action_required",
@@ -146,7 +151,7 @@ describe("/admin/payments redesign contracts", () => {
     });
   });
 
-  it("provides direct wayfinding to /admin/reports and exposes KPI explanations via accessible tooltips", async () => {
+  it("provides direct wayfinding to /admin/reports and shows the uncredited subscription queue card", async () => {
     const user = userEvent.setup();
 
     render(
@@ -162,21 +167,23 @@ describe("/admin/payments redesign contracts", () => {
     });
     expect(reportsLink).toHaveAttribute("href", "/admin/reports");
 
-    const infoButton = screen.getByRole("button", {
-      name: "More information about FEASTA fees available",
-    });
-    const tooltip = screen.getByRole("tooltip", {
-      name: /Withdrawable FEASTA platform service fee balance/i,
-    });
-    expect(infoButton).toHaveAttribute("aria-describedby", tooltip.id);
-    expect(tooltip.className).toContain("opacity-0");
+    const statistics = screen.getByRole("region", {name: "Payment statistics"});
+    expect(within(statistics).getByRole("button", {name: "Uncredited subscription payments"}))
+      .toHaveTextContent("0");
+    expect(within(statistics).queryByText("Financial reconciliation cases")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("Failed provider payouts")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("FEASTA fees available")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("Pending payments")).not.toBeInTheDocument();
 
-    await user.click(infoButton);
-    expect(infoButton).toHaveAttribute("aria-expanded", "true");
-    expect(tooltip.className).toContain("opacity-100");
+    await user.click(
+      within(statistics).getByRole("button", {name: "Uncredited subscription payments"}),
+    );
+    expect(
+      screen.getByRole("tab", {name: /Provider subscriptions/i}),
+    ).toHaveAttribute("aria-selected", "true");
   });
 
-  it("toggles money visibility independently on FEASTA fee KPI cards and filters pending payments from the Pending card", async () => {
+  it("keeps fee wallet amounts on the FEASTA service fees tab instead of the KPI row", async () => {
     const user = userEvent.setup();
 
     render(
@@ -197,54 +204,25 @@ describe("/admin/payments redesign contracts", () => {
     );
 
     const statistics = screen.getByRole("region", {name: "Payment statistics"});
-    const feesCard = within(statistics).getByRole("region", {
-      name: "FEASTA fees available",
-    });
-    const withdrawnCard = within(statistics).getByRole("region", {
-      name: "FEASTA fees withdrawn",
-    });
-    const pendingCard = within(statistics).getByRole("region", {
-      name: "Pending payments",
-    });
+    expect(within(statistics).queryByText("₱432.20")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("₱1,200.00")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("Financial reconciliation cases")).not.toBeInTheDocument();
 
-    expect(within(feesCard).getByText("₱432.20")).toBeVisible();
-    expect(within(withdrawnCard).getByText("₱1,200.00")).toBeVisible();
-    expect(
-      within(pendingCard).queryByRole("button", {name: /Hide|Show/i}),
-    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", {name: /FEASTA service fees/i}));
 
-    const hideFeesButton = within(feesCard).getByRole("button", {
-      name: "Hide FEASTA fees available",
+    const feesPanel = screen.getByRole("tabpanel", {
+      name: /FEASTA service fees/i,
     });
-    expect(hideFeesButton).toHaveAttribute("aria-pressed", "false");
-    await user.click(hideFeesButton);
+    expect(within(feesPanel).getByText("₱432.20")).toBeVisible();
+    expect(within(feesPanel).getByText("₱1,200.00")).toBeVisible();
 
-    expect(within(feesCard).queryByText("₱432.20")).not.toBeInTheDocument();
-    expect(within(feesCard).getByText("₱••••••")).toBeVisible();
-    expect(within(withdrawnCard).getByText("₱1,200.00")).toBeVisible();
-
-    const showFeesButton = within(feesCard).getByRole("button", {
-      name: "Show FEASTA fees available",
+    const hideAvailable = within(feesPanel).getByRole("button", {
+      name: "Hide wallet available balance",
     });
-    expect(showFeesButton).toHaveAttribute("aria-pressed", "true");
-    await user.click(showFeesButton);
-    expect(within(feesCard).getByText("₱432.20")).toBeVisible();
-
-    const hideWithdrawnButton = within(withdrawnCard).getByRole("button", {
-      name: "Hide FEASTA fees withdrawn",
-    });
-    await user.click(hideWithdrawnButton);
-    expect(within(withdrawnCard).queryByText("₱1,200.00")).not.toBeInTheDocument();
-    expect(within(withdrawnCard).getByText("₱••••••")).toBeVisible();
-
-    await user.click(
-      within(pendingCard).getByRole("button", {name: "View pending payments"}),
-    );
-    await waitFor(() => {
-      expect(mocks.loadPayments).toHaveBeenCalledWith(
-        expect.objectContaining({status: "processing"}),
-      );
-    });
+    await user.click(hideAvailable);
+    expect(within(feesPanel).queryByText("₱432.20")).not.toBeInTheDocument();
+    expect(within(feesPanel).getByText("₱••••••")).toBeVisible();
+    expect(within(feesPanel).getByText("₱1,200.00")).toBeVisible();
   });
 
   it("omits static explainer and legacy payout issues while supporting keyboard-accessible workspace tabs", async () => {

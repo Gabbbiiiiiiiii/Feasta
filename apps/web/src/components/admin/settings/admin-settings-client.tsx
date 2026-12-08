@@ -144,7 +144,7 @@ function AdminSettingsClient({
     <div className="grid gap-6">
       <PageHeading
         eyebrow="Administration"
-        title="Settings"
+        title="Platform settings"
         description="Manage public FEASTA platform identity and service-area information."
       />
 

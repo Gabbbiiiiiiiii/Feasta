@@ -2,7 +2,7 @@
 
 import {ArrowUpRight, CheckCircle2, Crown} from "lucide-react";
 import Link from "next/link";
-import {type FormEvent, useMemo, useState, useTransition} from "react";
+import {type ChangeEvent, type FormEvent, useMemo, useState, useTransition} from "react";
 
 import {updateAdminProviderSubscriptionCatalogAction} from "@/app/admin/file-maintenance/actions";
 import {Button} from "@/components/ui/button";
@@ -14,13 +14,39 @@ function pesosFromCentavos(centavos: number): string {
   return (centavos / 100).toFixed(2).replace(/\.00$/u, "");
 }
 
+/** Digits only — blocks letters and special characters while typing. */
+function sanitizeWholeNumberInput(value: string): string {
+  return value.replace(/\D/gu, "");
+}
+
+/**
+ * Peso amount format: digits with at most one decimal point and up to 2
+ * centavo places. Blocks letters/symbols; keeps a trailing "." while typing.
+ */
+function sanitizePesosInput(value: string): string {
+  const cleaned = value.replace(/[^\d.]/gu, "");
+  const firstDot = cleaned.indexOf(".");
+  if (firstDot === -1) return cleaned;
+  const whole = cleaned.slice(0, firstDot);
+  const fraction = cleaned.slice(firstDot + 1).replace(/\./gu, "").slice(0, 2);
+  if (cleaned.endsWith(".") && fraction.length === 0) return `${whole}.`;
+  return fraction.length > 0 ? `${whole}.${fraction}` : whole;
+}
+
 function centavosFromPesosInput(value: string): number | null {
   const trimmed = value.trim();
-  if (!trimmed) return null;
+  if (!/^\d+(\.\d{1,2})?$/u.test(trimmed)) return null;
   const pesos = Number(trimmed);
   if (!Number.isFinite(pesos) || pesos < 0) return null;
   const centavos = Math.round(pesos * 100);
   return Number.isSafeInteger(centavos) ? centavos : null;
+}
+
+function parseWholeNumberInput(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^\d+$/u.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 export function ProviderSubscriptionManagementClient({
@@ -104,27 +130,35 @@ export function ProviderSubscriptionManagementClient({
     const basicPriceInCentavos = centavosFromPesosInput(basicPrice);
     const premiumPriceInCentavos = centavosFromPesosInput(premiumPrice);
     const premiumIntroPriceInCentavos = centavosFromPesosInput(introPrice);
-    const basicMaxPublishedPackages = Number(basicLimit);
+    const basicMaxPublishedPackages = parseWholeNumberInput(basicLimit);
     const basicMaxPublishedAddonServices = saved.basic.maxPublishedAddonServices ?? 5;
-    const basicMaxPackageGalleryImages = Number(basicGallery);
-    const premiumMaxPackageGalleryImages = Number(premiumGallery);
-    const premiumDiscoveryBoostWeight = Number(boostWeight);
-    const billingPeriodDays = Number(billingDays);
-    const gracePeriodDays = Number(graceDays);
+    const basicMaxPackageGalleryImages = parseWholeNumberInput(basicGallery);
+    const premiumMaxPackageGalleryImages = parseWholeNumberInput(premiumGallery);
+    const premiumDiscoveryBoostWeight = parseWholeNumberInput(boostWeight);
+    const billingPeriodDays = parseWholeNumberInput(billingDays);
+    const gracePeriodDays = parseWholeNumberInput(graceDays);
 
+    if (basicPriceInCentavos === null) {
+      setError("Basic monthly price must be a peso amount with up to 2 decimal places (example: 0 or 499.50).");
+      return;
+    }
+    if (premiumPriceInCentavos === null) {
+      setError("Premium monthly price must be a peso amount with up to 2 decimal places (example: 999 or 999.50).");
+      return;
+    }
+    if (premiumIntroPriceInCentavos === null) {
+      setError("Premium first-month intro must be a peso amount with up to 2 decimal places (example: 499 or 499.50).");
+      return;
+    }
     if (
-      basicPriceInCentavos === null ||
-      premiumPriceInCentavos === null ||
-      premiumIntroPriceInCentavos === null ||
-      !Number.isSafeInteger(basicMaxPublishedPackages) ||
-      !Number.isSafeInteger(basicMaxPublishedAddonServices) ||
-      !Number.isSafeInteger(basicMaxPackageGalleryImages) ||
-      !Number.isSafeInteger(premiumMaxPackageGalleryImages) ||
-      !Number.isSafeInteger(premiumDiscoveryBoostWeight) ||
-      !Number.isSafeInteger(billingPeriodDays) ||
-      !Number.isSafeInteger(gracePeriodDays)
+      basicMaxPublishedPackages === null ||
+      basicMaxPackageGalleryImages === null ||
+      premiumMaxPackageGalleryImages === null ||
+      premiumDiscoveryBoostWeight === null ||
+      billingPeriodDays === null ||
+      gracePeriodDays === null
     ) {
-      setError("Enter valid peso amounts and whole-number feature limits.");
+      setError("Limits, boost weight, and billing days must be whole numbers only.");
       return;
     }
 
@@ -154,6 +188,27 @@ export function ProviderSubscriptionManagementClient({
         setError(err instanceof Error ? err.message : "Could not save subscription catalog.");
       }
     });
+  }
+
+  function onPesosChange(setter: (value: string) => void) {
+    return (event: ChangeEvent<HTMLInputElement>) => {
+      setter(sanitizePesosInput(event.target.value));
+      setError(null);
+      setSuccess(null);
+    };
+  }
+
+  function onWholeNumberChange(setter: (value: string) => void) {
+    return (event: ChangeEvent<HTMLInputElement>) => {
+      setter(sanitizeWholeNumberInput(event.target.value));
+      setError(null);
+      setSuccess(null);
+    };
+  }
+
+  function onPesosBlur(value: string, setter: (value: string) => void) {
+    const centavos = centavosFromPesosInput(value);
+    if (centavos !== null) setter(pesosFromCentavos(centavos));
   }
 
   return (
@@ -193,44 +248,130 @@ export function ProviderSubscriptionManagementClient({
         }
         onSubmit={onSubmit}
       >
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1.5 text-sm font-semibold">
-            Basic monthly price (₱)
-            <Input inputMode="decimal" value={basicPrice} onChange={(e) => setBasicPrice(e.target.value)} disabled={isPending} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold">
-            Basic published package limit
-            <Input inputMode="numeric" value={basicLimit} onChange={(e) => setBasicLimit(e.target.value)} disabled={isPending} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold">
-            Basic package gallery images
-            <Input inputMode="numeric" value={basicGallery} onChange={(e) => setBasicGallery(e.target.value)} disabled={isPending} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold">
-            Premium monthly price (₱)
-            <Input inputMode="decimal" value={premiumPrice} onChange={(e) => setPremiumPrice(e.target.value)} disabled={isPending} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold">
-            Premium first-month intro (₱)
-            <Input inputMode="decimal" value={introPrice} onChange={(e) => setIntroPrice(e.target.value)} disabled={isPending} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold">
-            Premium package gallery images
-            <Input inputMode="numeric" value={premiumGallery} onChange={(e) => setPremiumGallery(e.target.value)} disabled={isPending} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold">
-            Premium discovery boost weight
-            <Input inputMode="numeric" value={boostWeight} onChange={(e) => setBoostWeight(e.target.value)} disabled={isPending} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold">
-            Billing period (days)
-            <Input inputMode="numeric" value={billingDays} onChange={(e) => setBillingDays(e.target.value)} disabled={isPending} />
-          </label>
-          <label className="grid gap-1.5 text-sm font-semibold">
-            Grace period (days)
-            <Input inputMode="numeric" value={graceDays} onChange={(e) => setGraceDays(e.target.value)} disabled={isPending} />
-          </label>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <fieldset className="grid content-start gap-3 rounded-xl border border-border bg-muted/20 p-4">
+            <legend className="px-1 text-sm font-bold text-foreground">Basic plan</legend>
+            <p className="text-xs leading-5 text-muted-foreground">
+              Free tier limits for published packages and gallery images.
+            </p>
+            <div className="grid gap-3">
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Basic monthly price (₱)
+                <Input
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0.00"
+                  value={basicPrice}
+                  onChange={onPesosChange(setBasicPrice)}
+                  onBlur={() => onPesosBlur(basicPrice, setBasicPrice)}
+                  disabled={isPending}
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Basic published package limit
+                <Input
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={basicLimit}
+                  onChange={onWholeNumberChange(setBasicLimit)}
+                  disabled={isPending}
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Basic package gallery images
+                <Input
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={basicGallery}
+                  onChange={onWholeNumberChange(setBasicGallery)}
+                  disabled={isPending}
+                />
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset className="grid content-start gap-3 rounded-xl border border-border bg-muted/20 p-4">
+            <legend className="px-1 text-sm font-bold text-foreground">Premium plan</legend>
+            <p className="text-xs leading-5 text-muted-foreground">
+              Paid tier pricing, intro offer, gallery cap, and discovery boost.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Premium monthly price (₱)
+                <Input
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0.00"
+                  value={premiumPrice}
+                  onChange={onPesosChange(setPremiumPrice)}
+                  onBlur={() => onPesosBlur(premiumPrice, setPremiumPrice)}
+                  disabled={isPending}
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Premium first-month intro (₱)
+                <Input
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0.00"
+                  value={introPrice}
+                  onChange={onPesosChange(setIntroPrice)}
+                  onBlur={() => onPesosBlur(introPrice, setIntroPrice)}
+                  disabled={isPending}
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Premium package gallery images
+                <Input
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={premiumGallery}
+                  onChange={onWholeNumberChange(setPremiumGallery)}
+                  disabled={isPending}
+                />
+              </label>
+              <label className="grid gap-1.5 text-sm font-semibold">
+                Premium discovery boost weight
+                <Input
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={boostWeight}
+                  onChange={onWholeNumberChange(setBoostWeight)}
+                  disabled={isPending}
+                />
+              </label>
+            </div>
+          </fieldset>
         </div>
+
+        <fieldset className="grid content-start gap-3 rounded-xl border border-border bg-muted/20 p-4">
+          <legend className="px-1 text-sm font-bold text-foreground">Billing defaults</legend>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Shared period settings that apply across subscription plans.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid gap-1.5 text-sm font-semibold">
+              Billing period (days)
+              <Input
+                inputMode="numeric"
+                autoComplete="off"
+                value={billingDays}
+                onChange={onWholeNumberChange(setBillingDays)}
+                disabled={isPending}
+              />
+            </label>
+            <label className="grid gap-1.5 text-sm font-semibold">
+              Grace period (days)
+              <Input
+                inputMode="numeric"
+                autoComplete="off"
+                value={graceDays}
+                onChange={onWholeNumberChange(setGraceDays)}
+                disabled={isPending}
+              />
+            </label>
+          </div>
+        </fieldset>
 
         <label className="grid gap-1.5 text-sm font-semibold">
           Internal reason

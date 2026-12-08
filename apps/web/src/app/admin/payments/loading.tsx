@@ -21,12 +21,10 @@ export default function AdminPaymentsLoading() {
       />
 
       <section
-        className="grid gap-4 sm:grid-cols-3"
+        className="grid gap-4 sm:grid-cols-1 lg:max-w-md"
         aria-label="Loading payment statistics"
       >
-        <SummaryCard label="FEASTA fees available" loading />
-        <SummaryCard label="FEASTA fees withdrawn" loading />
-        <SummaryCard label="Pending payments" loading />
+        <SummaryCard label="Uncredited subscription payments" loading />
       </section>
 
       <div className="overflow-hidden rounded-card border border-border bg-card shadow-card">

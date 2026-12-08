@@ -2,11 +2,11 @@
 
 import {
   Ban,
+  ClipboardList,
   Eye,
   ShieldCheck,
-  UserRoundCheck,
-  Users,
 } from "lucide-react";
+import {useRouter} from "next/navigation";
 import {
   useCallback,
   useMemo,
@@ -59,6 +59,7 @@ import { cn } from "@/lib/utils";
 type UserManagementClientProps = {
   initialPage: AdminUserPage;
   serviceCategoryOptions: readonly ServiceCategoryOption[];
+  initialAccountStatus?: AdminUserFilters["accountStatus"];
 };
 
 type PendingAccountAction = {
@@ -122,12 +123,21 @@ function accountStatusBadgeClass(
 function UserManagementClient({
   initialPage,
   serviceCategoryOptions,
+  initialAccountStatus = "all",
 }: UserManagementClientProps) {
+  const router = useRouter();
   const [page, setPage] =
     useState<AdminUserPage>(initialPage);
 
   const [filters, setFilters] =
-    useState<AdminUserFilters>(defaultFilters);
+    useState<AdminUserFilters>(() => ({
+      ...defaultFilters,
+      accountStatus:
+        initialAccountStatus === "active" ||
+        initialAccountStatus === "restricted"
+          ? initialAccountStatus
+          : "all",
+    }));
 
   const [searchValue, setSearchValue] =
     useState("");
@@ -589,13 +599,6 @@ const confirmAccountAction =
 
   const statistics = page.statistics;
 
-  const restrictedPercentage =
-    statistics.totalAccounts === 0
-      ? 0
-      : (statistics.restrictedAccounts /
-          statistics.totalAccounts) *
-        100;
-
   const activeFilters = [
     filters.role !== "all"
       ? `Role: ${filters.role}`
@@ -614,27 +617,27 @@ const confirmAccountAction =
     />
 
       <section
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-4 sm:grid-cols-2"
         aria-label="User account statistics"
       >
         <SummaryCard
-          label="Total accounts"
-          value={statistics.totalAccounts.toLocaleString()}
-          icon={<Users className="size-6" />}
-
+          label="Restricted accounts"
+          subtitle="Open blocked or disabled accounts"
+          value={statistics.restrictedAccounts.toLocaleString("en-PH")}
+          icon={<Ban className="size-5" />}
+          loading={isPending}
+          disabled={isPending}
+          onClick={() => updateAccountStatus("restricted")}
         />
 
-        <SummaryCard label="Customers" value={statistics.customers.toLocaleString()} icon={<Users className="size-6" />} />
-        <SummaryCard label="Providers" value={statistics.providers.toLocaleString()} icon={<UserRoundCheck className="size-6" />} />
-
         <SummaryCard
-          label="Restricted accounts"
-          value={statistics.restrictedAccounts.toLocaleString()}
-          icon={<Ban className="size-6 text-red-500" />}
-          trend={{
-            direction: "neutral",
-            label: `${restrictedPercentage.toFixed(1)}% of accounts`,
-          }}
+          label="Providers pending verification"
+          subtitle="Open provider verification queue"
+          value={statistics.pendingProviders.toLocaleString("en-PH")}
+          icon={<ClipboardList className="size-5" />}
+          loading={isPending}
+          disabled={isPending}
+          onClick={() => router.push("/admin/providers")}
         />
       </section>
 

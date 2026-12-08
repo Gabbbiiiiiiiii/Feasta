@@ -18,7 +18,7 @@ const page: AdminBookingPage = {
     availableStatuses: [...MAIN_EVENT_STATUSES],
     availablePaymentStatuses: ["unpaid", "pending", "processing", "partially_paid", "paid", "failed", "expired", "refunded"],
     pendingApproval: 0, waitingForPayment: 0, confirmed: 0,
-    inProgress: 0, completed: 0, needsProviderReplacement: 0, cancelledOrExpired: 0,
+    inProgress: 0, completed: 0, rejected: 0, needsProviderReplacement: 0, cancelledOrExpired: 0,
     totalProviderRequests: 0, pendingProviderRequests: 0, confirmedProviderRequests: 0,
     totalPaidAmount: 26000, totalRefundedAmount: 0,
   },
@@ -168,8 +168,12 @@ it("keeps combined filters, unsent search text and current data through refresh 
   mocks.load.mockRejectedValueOnce(new Error("offline"));
   await act(async () => {await vi.advanceTimersByTimeAsync(5_000);});
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByText("Total bookings")).toBeInTheDocument();
-  expect(within(screen.getByRole("region", {name: "Booking statistics"})).queryByText("Net amount paid")).not.toBeInTheDocument();
+  const statistics = screen.getByRole("region", {name: "Booking statistics"});
+  expect(within(statistics).getByRole("button", {name: "Confirmed"})).toBeInTheDocument();
+  expect(within(statistics).getByRole("button", {name: "Rejected"})).toBeInTheDocument();
+  expect(within(statistics).getByText("Cancellations needing review")).toBeInTheDocument();
+  expect(within(statistics).queryByText("Net amount paid")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText("Total bookings")).not.toBeInTheDocument();
 });
 
 it("preserves pagination and the open drawer while polling and clears the cursor on filter changes", async () => {
@@ -225,7 +229,6 @@ it("handles missing linked provider details and net refunded payments", () => {
 
   expect(screen.getByText("1 provider request")).toBeInTheDocument();
   expect(screen.getByText("Status unavailable")).toBeInTheDocument();
-  expect(screen.getAllByText("Net amount paid").length).toBeGreaterThan(0);
   expect(screen.getAllByText("₱0.00").length).toBeGreaterThan(0);
 });
 it("does not present a rejected provider as confirmed or upcoming", () => {
@@ -288,16 +291,18 @@ it("does not present a rejected provider as confirmed or upcoming", () => {
   expect(within(drawer).queryByText("Confirmed / Upcoming"))
     .not.toBeInTheDocument();
 });
-it("uses Net amount paid consistently in bookings and financial details", () => {
+it("keeps Net amount paid in booking details without repeating the label in the table", () => {
   render(
     <BookingMonitoringClient
       initialPage={{...page, bookings: [booking]}}
     />,
   );
 
+  const table = screen.getByRole("table");
+  expect(within(table).getByText("₱26,000.00")).toBeInTheDocument();
   expect(
-    screen.getAllByText("Net amount paid").length,
-  ).toBeGreaterThan(0);
+    within(table).queryByText("Net amount paid", {exact: true}),
+  ).not.toBeInTheDocument();
 
   fireEvent.click(
     screen.getAllByRole("button", {
@@ -317,6 +322,53 @@ it("uses Net amount paid consistently in bookings and financial details", () => 
     screen.queryByText("Net paid after refunds"),
   ).not.toBeInTheDocument();
 });
+
+it("shows provider names and formats event type beside the event date", () => {
+  const request: AdminBooking["providerRequests"][number] = {
+    id: "request-one",
+    mainEventId: booking.id,
+    providerId: "provider-one",
+    providerOwnerId: null,
+    providerName: "Test Catering",
+    requestType: "catering",
+    status: "confirmed",
+    packageId: null,
+    packageName: null,
+    subtotal: 2000,
+    downPaymentPercentage: 50,
+    downPaymentAmount: 1000,
+    paymentId: null,
+    paymentStatus: null,
+    acceptedAt: null,
+    confirmedAt: null,
+    completedAt: null,
+    rejectedAt: null,
+    cancelledAt: null,
+    createdAt: null,
+    updatedAt: null,
+  };
+
+  render(
+    <BookingMonitoringClient
+      initialPage={{
+        ...page,
+        bookings: [{
+          ...booking,
+          eventType: "other",
+          providerRequestCount: 1,
+          providerRequests: [request],
+        }],
+      }}
+    />,
+  );
+
+  expect(screen.getByText("Test Catering")).toBeInTheDocument();
+  expect(screen.queryByText("1 provider")).not.toBeInTheDocument();
+  expect(screen.getByText(/12:00 PM · Other/)).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", {name: "Booking status"})).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", {name: "Provider(s)"})).toBeInTheDocument();
+});
+
 it.each([
   ["pending", "Awaiting response"],
   ["accepted", "Accepted"],
@@ -366,7 +418,7 @@ it.each([
     );
 
     const providerCell = screen
-      .getByText("1 provider")
+      .getByText("Test Catering")
       .closest("td");
 
     expect(providerCell).not.toBeNull();

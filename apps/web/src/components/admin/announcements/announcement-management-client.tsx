@@ -4,7 +4,6 @@ import {
   Archive,
   Eye,
   FilePenLine,
-  Megaphone,
   Plus,
   Radio,
 } from "lucide-react";
@@ -224,28 +223,17 @@ function AnnouncementManagementClient({
       />
 
       <section
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-4 sm:grid-cols-1 lg:max-w-md"
         aria-label="Announcement statistics"
       >
         <SummaryCard
-          label="All announcements"
-          value={page.statistics.totalCount}
-          icon={<Megaphone />}
-        />
-        <SummaryCard
           label="Drafts"
+          subtitle="Unpublished announcements waiting for review or publish"
           value={page.statistics.draftCount}
           icon={<FilePenLine />}
-        />
-        <SummaryCard
-          label="Published"
-          value={page.statistics.publishedCount}
-          icon={<Radio />}
-        />
-        <SummaryCard
-          label="Archived"
-          value={page.statistics.archivedCount}
-          icon={<Archive />}
+          loading={isPending}
+          disabled={isPending}
+          onClick={() => applyFilters({status: "draft"})}
         />
       </section>
 

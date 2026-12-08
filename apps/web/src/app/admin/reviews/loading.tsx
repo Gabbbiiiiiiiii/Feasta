@@ -15,13 +15,10 @@ export default function AdminReviewsLoading() {
       />
 
       <section
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-4 sm:grid-cols-1 lg:max-w-md"
         aria-label="Loading review statistics"
       >
-        <SummaryCard label="Total Reviews" loading />
-        <SummaryCard label="Published" loading />
-        <SummaryCard label="Hidden" loading />
-        <SummaryCard label="Average Rating" loading />
+        <SummaryCard label="Reported reviews" loading />
       </section>
 
       <LoadingSkeleton

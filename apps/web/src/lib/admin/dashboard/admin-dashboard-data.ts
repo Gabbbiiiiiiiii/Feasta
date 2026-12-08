@@ -131,6 +131,8 @@ export type AdminDashboardData = {
     failedExpiredPayments: number;
     reportedReviews: number;
     openComplaints: number;
+    restrictedAccounts: number;
+    cancellationsNeedingReview: number;
   };
 
   recentActivities: Array<{
@@ -863,6 +865,9 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     submittedApprovalsSnapshot,
     underReviewApprovalsSnapshot,
     openComplaintsSnapshot,
+    restrictedCustomerSnapshot,
+    restrictedProviderSnapshot,
+    cancellationsNeedingReviewSnapshot,
     pendingPaymentsSnapshot,
     failedExpiredPaymentsSnapshot,
     providerData,
@@ -917,6 +922,33 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         "awaiting_customer",
         "awaiting_provider",
         "escalated",
+      ])
+      .count()
+      .get(),
+
+    adminDb
+      .collection(FIRESTORE_COLLECTIONS.users)
+      .where("role", "==", "customer")
+      .where("accountStatus", "in", ["blocked", "disabled"])
+      .count()
+      .get(),
+
+    adminDb
+      .collection(FIRESTORE_COLLECTIONS.users)
+      .where("role", "==", "provider")
+      .where("accountStatus", "in", ["blocked", "disabled"])
+      .count()
+      .get(),
+
+    adminDb
+      .collection(FIRESTORE_COLLECTIONS.providerRequestCancellationRequests)
+      .where("status", "in", [
+        "submitted",
+        "awaiting_payment_resolution",
+        "under_review",
+        "approved",
+        "refund_processing",
+        "refund_failed",
       ])
       .count()
       .get(),
@@ -1071,6 +1103,11 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       failedExpiredPayments: failedExpiredPaymentsSnapshot.data().count,
       reportedReviews: reportedReviewsSnapshot.data().count,
       openComplaints: openComplaintsSnapshot.data().count,
+      restrictedAccounts:
+        restrictedCustomerSnapshot.data().count +
+        restrictedProviderSnapshot.data().count,
+      cancellationsNeedingReview:
+        cancellationsNeedingReviewSnapshot.data().count,
     },
 
     recentActivities: meaningfulActivityDocs.map((document) => {

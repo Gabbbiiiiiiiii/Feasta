@@ -6,6 +6,20 @@ export function adminBookingNumber(booking: {id: string; reference: string}): st
   return booking.reference && booking.reference !== booking.id ? booking.reference : null;
 }
 
+/** Display occasion/event type without raw slug casing. */
+export function adminBookingEventTypeLabel(value: string | null | undefined): string {
+  const cleaned = value?.trim();
+  if (!cleaned) {
+    return "Event type unavailable";
+  }
+
+  return cleaned
+    .split(/[_\s-]+/u)
+    .filter(Boolean)
+    .map((word) => word[0].toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
 export {bookingStatusLabels as adminBookingStatusLabels};
 
 export const adminBookingPaymentLabels: Record<AdminBookingOverallPaymentStatus | PaymentStatus, string> = {

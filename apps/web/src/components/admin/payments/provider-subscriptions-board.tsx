@@ -20,7 +20,10 @@ import {
 import {
   paginateBoardRows,
 } from "@/components/admin/payments/board-table-pagination";
-import {formatPaymentDate} from "@/components/admin/payments/payment-formatters";
+import {
+  formatPaymentTableDateParts,
+  paymentReferenceLabel,
+} from "@/components/admin/payments/payment-formatters";
 import {ProviderSubscriptionDetailsDrawer} from "@/components/admin/payments/provider-subscription-details-drawer";
 import {CursorPagination} from "@/components/data/cursor-pagination";
 import {Badge} from "@/components/ui/badge";
@@ -105,6 +108,24 @@ function paymentStatusBadge(status: string): {
     default:
       return {label: status, tone: "neutral"};
   }
+}
+
+function TableDateTime({value}: {value: string | null | undefined}) {
+  if (!value) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+
+  const parts = formatPaymentTableDateParts(value);
+  if (!parts) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+
+  return (
+    <time dateTime={value} className="block whitespace-nowrap text-sm tabular-nums">
+      <span className="block font-medium text-foreground">{parts.date}</span>
+      <span className="block text-xs text-muted-foreground">{parts.time}</span>
+    </time>
+  );
 }
 
 export function ProviderSubscriptionsBoard({
@@ -636,10 +657,8 @@ export function ProviderSubscriptionsBoard({
                           </p>
                         ) : null}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 text-muted-foreground">
-                        {row.currentPeriodEndAt
-                          ? formatPaymentDate(row.currentPeriodEndAt)
-                          : "—"}
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        <TableDateTime value={row.currentPeriodEndAt} />
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 tabular-nums text-foreground">
                         {row.maxPublishedPackages === null
@@ -655,8 +674,9 @@ export function ProviderSubscriptionsBoard({
                           size="compact"
                           variant="secondary"
                           onClick={() => openSubscriberDrawer(row)}
+                          aria-label={`View ${row.providerName}`}
                         >
-                          View details
+                          View
                         </Button>
                       </td>
                     </tr>
@@ -753,12 +773,10 @@ export function ProviderSubscriptionsBoard({
                         key={payment.paymentId}
                         className="hover:bg-table-hover"
                       >
-                        <td className="whitespace-nowrap px-4 py-3.5 text-muted-foreground">
-                          {payment.paidAt ?? payment.createdAt
-                            ? formatPaymentDate(
-                                payment.paidAt ?? payment.createdAt ?? "",
-                              )
-                            : "—"}
+                        <td className="whitespace-nowrap px-4 py-3.5">
+                          <TableDateTime
+                            value={payment.paidAt ?? payment.createdAt}
+                          />
                         </td>
                         <td className="px-4 py-3.5">
                           <p className="font-semibold text-foreground">
@@ -792,8 +810,11 @@ export function ProviderSubscriptionsBoard({
                             ) : null}
                           </div>
                         </td>
-                        <td className="break-all px-4 py-3.5 font-mono text-xs text-muted-foreground">
-                          {payment.paymentId}
+                        <td
+                          className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-muted-foreground"
+                          title={payment.paymentId}
+                        >
+                          {paymentReferenceLabel({paymentId: payment.paymentId})}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5 text-right">
                           <Button
@@ -803,8 +824,9 @@ export function ProviderSubscriptionsBoard({
                             onClick={() =>
                               openSubscriberById(payment.providerId)
                             }
+                            aria-label={`View ${payment.providerName}`}
                           >
-                            View details
+                            View
                           </Button>
                         </td>
                       </tr>
@@ -883,10 +905,8 @@ export function ProviderSubscriptionsBoard({
                           {item.destinationSummary}
                         </p>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 text-muted-foreground">
-                        {item.completedAt
-                          ? formatPaymentDate(item.completedAt)
-                          : "—"}
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        <TableDateTime value={item.completedAt} />
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5">
                         <Badge
@@ -898,8 +918,11 @@ export function ProviderSubscriptionsBoard({
                           {item.status}
                         </Badge>
                       </td>
-                      <td className="break-all px-4 py-3.5 font-mono text-xs text-muted-foreground">
-                        {item.withdrawalId}
+                      <td
+                        className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-muted-foreground"
+                        title={item.withdrawalId}
+                      >
+                        {paymentReferenceLabel({paymentId: item.withdrawalId})}
                       </td>
                     </tr>
                   ))}

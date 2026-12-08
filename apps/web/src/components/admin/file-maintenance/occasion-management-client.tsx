@@ -66,7 +66,6 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
   const readinessRequest = useRef(0);
   const [lifecycleReason, setLifecycleReason] = useState("");
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
-  const [lifecycleConfirm, setLifecycleConfirm] = useState(false);
   const [lifecycleError, setLifecycleError] = useState("");
   const lifecyclePending = useRef<{signature: string; key: string} | undefined>(undefined);
   const [previewItem, setPreviewItem] = useState<AdminOccasion>();
@@ -271,6 +270,17 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
       if (requestId === readinessRequest.current) setCheckingReadiness(false);
     }
   }
+  function closeLifecycle() {
+    if (lifecycleBusy) return;
+    readinessRequest.current++;
+    setReadinessItem(undefined);
+    setReadiness(undefined);
+    setCheckingReadiness(false);
+    setLifecycleReason("");
+    setLifecycleError("");
+    setReadinessError("");
+    lifecyclePending.current = undefined;
+  }
   async function executeLifecycle() {
     if (!catalog || !readinessItem || !readiness?.lifecycleAvailable ||
         readiness.status !== "ELIGIBLE_FOR_TRANSACTION" || lifecycleBusy) return;
@@ -292,12 +302,12 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
       await changeAdminOccasionState(action, {
         ...input, idempotencyKey: lifecyclePending.current.key,
       });
-      setLifecycleConfirm(false); setReadinessItem(undefined);
+      setReadinessItem(undefined);
       setReadiness(undefined); setLifecycleReason("");
       lifecyclePending.current = undefined;
       await load();
     } catch (error) {
-      setLifecycleError(message(error)); setLifecycleConfirm(false);
+      setLifecycleError(message(error));
     } finally {setLifecycleBusy(false);}
   }
   const items = (catalog?.items ?? []).filter((o) =>
@@ -305,6 +315,10 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
     (status === "all" || o.active === (status === "active")))
     .sort((a, b) => sort === "name" ? a.label.localeCompare(b.label) :
       a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+  const lifecycleEligible = !!readiness?.lifecycleAvailable &&
+    readiness.status === "ELIGIBLE_FOR_TRANSACTION";
+  const lifecycleAction = readinessItem?.active ? "deactivate" : "activate";
+  const blockedChecks = readiness?.checks.filter((check) => check.status === "BLOCKED") ?? [];
   return <section className="grid gap-5" aria-label="Event Types / Occasions">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-xl font-semibold">Event Types / Occasions</h2>
@@ -480,121 +494,83 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
         ))}
       </div>
     </>}
-    <Dialog open={!!readinessItem} onOpenChange={(open) => {if (!open && !lifecycleBusy && !lifecycleConfirm) {
-      readinessRequest.current++; setReadinessItem(undefined); setReadiness(undefined);
-      setCheckingReadiness(false);
-    }}}><DialogContent className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-2xl flex-col overflow-hidden p-5 sm:p-6">
-      <DialogHeader><DialogTitle>{readinessItem?.active ? "Deactivate Event Type" : "Activate Event Type"}: {readinessItem?.label}</DialogTitle>
-        <DialogDescription>{readinessItem?.active ? "This event type will become unavailable for new bookings. Existing bookings and provider records will remain unchanged." : "This read-only check does not change the occasion or grant provider approval."}</DialogDescription>      </DialogHeader>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1 text-sm">
-      {checkingReadiness && <p role="status">Checking event type availability…</p>}
-      {readinessError && <div role="alert">{readinessError}<p>Readiness could not be verified. No change was made.</p></div>}
-      {readiness && (readinessItem?.active ? (
-        <div className="grid gap-3 text-sm">
-          <p>
-            Existing bookings and payments remain unchanged.
-            Provider packages and gallery records are not modified.
+    <ConfirmationDialog
+      open={!!readinessItem}
+      stopEscapePropagation
+      onOpenChange={(open) => {if (!open) closeLifecycle();}}
+      title={`${readinessItem?.active ? "Deactivate" : "Activate"} Event Type: ${readinessItem?.label ?? ""}`}
+      description={readinessItem?.active
+        ? "This event type will become unavailable for new bookings. Existing bookings and payments remain unchanged. Provider content is not automatically withdrawn."
+        : "This event type will become active. Existing provider content will not be automatically published or withdrawn."}
+      confirmLabel={readinessItem?.active ? "Deactivate occasion" : "Activate occasion"}
+      confirmDisabled={
+        checkingReadiness ||
+        !!readinessError ||
+        !lifecycleEligible ||
+        lifecycleReason.trim().length < 10
+      }
+      loading={lifecycleBusy}
+      error={lifecycleError || null}
+      onConfirm={() => void executeLifecycle()}
+    >
+      {checkingReadiness ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Checking event type availability…
+        </p>
+      ) : null}
+      {readinessError ? (
+        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive-subtle p-3 text-sm">
+          <p className="font-medium text-destructive">{readinessError}</p>
+          <p className="mt-1 text-destructive">
+            Readiness could not be verified. No change was made.
           </p>
-          {readiness.lifecycleAvailable &&
-            readiness.status === "ELIGIBLE_FOR_TRANSACTION" ? (
-              <p role="status" className="font-medium text-foreground">
-                Safety checks passed. You can deactivate this event type.
-              </p>
-            ) : (
-              <div role="alert" className="rounded-lg border p-3">
-                <p className="font-medium">
-                  Deactivation is not available yet.
-                </p>
-                {readiness.checks.some((check) =>
-                  check.status === "BLOCKED") ? (
-                    <ul className="mt-2 list-disc space-y-1 pl-5">
-                      {readiness.checks
-                        .filter((check) => check.status === "BLOCKED")
-                        .map((check) => (
-                          <li key={check.code}>{check.message}</li>
-                        ))}
-                    </ul>
-                  ) : (
-                    <p className="mt-2">
-                      {readiness.blockers.join(", ") ||
-                        "Safety verification is incomplete."}
-                    </p>
-                  )}
-              </div>
-            )}
         </div>
-      ) : (
-        <div className="space-y-3">
-          {(readiness.affectedPackages ?? 0) > 0 ||
-          (readiness.affectedGallerySetups ?? 0) > 0 ? (
-            <p className="rounded-lg border p-3 text-sm">
-              Content requiring review:
-              {" "}{readiness.affectedPackages ?? "unknown"} packages,
-              {" "}{readiness.affectedGallerySetups ?? "unknown"} setup entries.
-            </p>
-          ) : null}
-
-          {readiness.lifecycleAvailable &&
-          readiness.status === "ELIGIBLE_FOR_TRANSACTION" ? (
-            <div role="status" className="rounded-lg border p-3">
-              <p className="font-semibold">Ready for activation</p>
-              <p className="mt-1 text-muted-foreground">
-                Safety checks passed. You can activate this event type.
-              </p>
-            </div>
+      ) : null}
+      {readiness && !lifecycleEligible ? (
+        <div role="alert" className="rounded-lg border p-3 text-sm">
+          <p className="font-semibold">
+            {lifecycleAction === "deactivate"
+              ? "Deactivation is not available yet"
+              : "Activation is not available yet"}
+          </p>
+          {blockedChecks.length > 0 ? (
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {blockedChecks.map((check) => (
+                <li key={check.code}>{check.message}</li>
+              ))}
+            </ul>
+          ) : (readiness.blockers?.length ?? 0) > 0 ? (
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {readiness.blockers.map((blocker) => (
+                <li key={blocker}>{blocker}</li>
+              ))}
+            </ul>
           ) : (
-            <div role="alert" className="rounded-lg border p-3">
-              <p className="font-semibold">Activation is not available yet</p>
-              {readiness.checks.some((check) =>
-                check.status === "BLOCKED") ? (
-                  <ul className="mt-2 list-disc space-y-1 pl-5">
-                    {readiness.checks
-                      .filter((check) => check.status === "BLOCKED")
-                      .map((check) => (
-                        <li key={check.code}>{check.message}</li>
-                      ))}
-                  </ul>
-                ) : (readiness.blockers?.length ?? 0) > 0 ? (
-                  <ul className="mt-2 list-disc space-y-1 pl-5">
-                    {readiness.blockers?.map((blocker) => (
-                      <li key={blocker}>{blocker}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-1 text-muted-foreground">
-                    The server has not confirmed activation readiness
-                    or provided a specific blocking reason.
-                    No change has been made.
-                  </p>
-                )}
-            </div>
+            <p className="mt-1 text-muted-foreground">
+              {lifecycleAction === "deactivate"
+                ? "Safety verification is incomplete."
+                : "The server has not confirmed activation readiness or provided a specific blocking reason. No change has been made."}
+            </p>
           )}
         </div>
-      ))}
-      </div>
-      <div className="shrink-0 space-y-3 border-t pt-3">
-      <Button variant="secondary" className="w-full"
-        disabled={checkingReadiness || !readinessItem}
-        onClick={() => {if (readinessItem) void checkReadiness(readinessItem);}}>Check again</Button>
-      {readiness?.lifecycleAvailable && <label className="grid gap-1 text-sm">{readinessItem?.active ? "Reason for deactivation" : "Reason for activation"}
-        <Input aria-label="Lifecycle reason" disabled={lifecycleBusy} value={lifecycleReason}
-          minLength={10} maxLength={500} onChange={(e) => {setLifecycleReason(e.target.value); setLifecycleError("");}} />
-      </label>}
-      {lifecycleError && <p role="alert">{lifecycleError}</p>}
-      <Button disabled={lifecycleBusy || !readiness?.lifecycleAvailable ||
-        readiness.status !== "ELIGIBLE_FOR_TRANSACTION" || lifecycleReason.trim().length < 10}        onClick={() => setLifecycleConfirm(true)}
-        className="w-full">
-        {readinessItem?.active ? "Deactivate" : "Activate"}
-      </Button>
-      </div>
-      <ConfirmationDialog open={lifecycleConfirm} stopEscapePropagation
-        onOpenChange={setLifecycleConfirm} title={`Confirm ${readinessItem?.active ? "deactivation" : "activation"}?`}
-        description={readinessItem?.active ?
-          `This event type will become unavailable for new bookings. Existing bookings and payments remain unchanged. Provider content is not automatically withdrawn. Reason: ${lifecycleReason}` :
-          `This event type will become active. Existing provider content will not be automatically published or withdrawn. Reason: ${lifecycleReason}`}
-        confirmLabel={readinessItem?.active ? "Deactivate occasion" : "Activate occasion"}
-        loading={lifecycleBusy} onConfirm={() => void executeLifecycle()} />
-    </DialogContent></Dialog>
+      ) : null}
+      {lifecycleEligible ? (
+        <label className="grid gap-1 text-sm">
+          {readinessItem?.active ? "Reason for deactivation" : "Reason for activation"}
+          <Input
+            aria-label="Lifecycle reason"
+            disabled={lifecycleBusy}
+            value={lifecycleReason}
+            minLength={10}
+            maxLength={500}
+            onChange={(e) => {
+              setLifecycleReason(e.target.value);
+              setLifecycleError("");
+            }}
+          />
+        </label>
+      ) : null}
+    </ConfirmationDialog>
     <Dialog open={!!editor} onOpenChange={(open) => {if (!open) close();}}><DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 [&>button]:z-10"
       onEscapeKeyDown={(e) => {if (busy || confirm || discard) e.preventDefault();}}
       onInteractOutside={(e) => {if (busy || confirm || discard) e.preventDefault();}}>

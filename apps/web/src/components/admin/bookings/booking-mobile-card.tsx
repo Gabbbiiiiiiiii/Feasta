@@ -1,6 +1,9 @@
 "use client";
 
-import {adminBookingNumber} from "@/lib/admin/bookings/admin-booking-labels";
+import {
+  adminBookingEventTypeLabel,
+  adminBookingNumber,
+} from "@/lib/admin/bookings/admin-booking-labels";
 
 import {formatEventTime} from "@/lib/presentation/event-time";
 
@@ -55,7 +58,7 @@ function BookingMobileCard({
           </h2>
 
           <p className="mt-1 truncate text-sm text-muted-foreground">
-            {booking.eventType}
+            {adminBookingEventTypeLabel(booking.eventType)}
           </p>
         </div>
 

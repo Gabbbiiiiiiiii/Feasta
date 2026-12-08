@@ -5,10 +5,9 @@ import {formatEventTime} from "@/lib/presentation/event-time";
 import {
   ArrowUpRight,
   CalendarCheck,
-  CalendarClock,
   Eye,
-  PhilippinePeso,
   RotateCcw,
+  XCircle,
 } from "lucide-react";
 import Link from "next/link";
 import {
@@ -58,7 +57,14 @@ import {
   countPendingCancellations,
 } from "@/components/admin/bookings/cancellation-management-client";
 import type {AdminCancellationQueue} from "@/lib/admin/cancellations/admin-cancellation-types";
-import {adminBookingNumber, adminBookingStatusLabels, adminBookingPaymentLabels, adminBookingStatusLabel, adminBookingPaymentLabel} from "@/lib/admin/bookings/admin-booking-labels";
+import {
+  adminBookingEventTypeLabel,
+  adminBookingNumber,
+  adminBookingStatusLabels,
+  adminBookingPaymentLabels,
+  adminBookingStatusLabel,
+  adminBookingPaymentLabel,
+} from "@/lib/admin/bookings/admin-booking-labels";
 import {
   formatPhilippineDate,
 } from "@/lib/dates/philippine-date";
@@ -73,6 +79,8 @@ import type {
   AdminBookingStatusFilter,
 } from "@/lib/admin/bookings/admin-booking-types";
 
+type BookingsWorkspaceTab = "bookings" | "cancellations";
+
 type BookingMonitoringClientProps = {
   initialPage: AdminBookingPage;
   initialSearch?: string;
@@ -80,6 +88,7 @@ type BookingMonitoringClientProps = {
   initialEventDateTo?: string;
   supplementalContent?: ReactNode;
   initialCancellationQueue?: AdminCancellationQueue;
+  initialTab?: BookingsWorkspaceTab;
 };
 
 const FIRST_PAGE_CURSOR = "__first_page__";
@@ -112,6 +121,14 @@ function describeAdminBookingProviders(booking: AdminBooking): {
       .filter((id) => id.trim().length > 0),
   );
 
+  const providerNames = Array.from(
+    new Set(
+      requests
+        .map((request) => request.providerName.trim())
+        .filter((name) => name.length > 0),
+    ),
+  );
+
   const hasResolvedProviders = providerIds.size > 0;
 
   const count = hasResolvedProviders
@@ -127,9 +144,16 @@ function describeAdminBookingProviders(booking: AdminBooking): {
     };
   }
 
-  const title = hasResolvedProviders
+  const countTitle = hasResolvedProviders
     ? `${count} provider${count === 1 ? "" : "s"}`
     : `${count} provider request${count === 1 ? "" : "s"}`;
+
+  const title =
+    providerNames.length === 0
+      ? countTitle
+      : providerNames.length <= 2
+        ? providerNames.join(", ")
+        : `${providerNames[0]} +${providerNames.length - 1}`;
 
   if (requests.length === 0) {
     return {
@@ -198,8 +222,6 @@ const dateFormatter =
     timeZone: "Asia/Manila",
   });
 
-type BookingsWorkspaceTab = "bookings" | "cancellations";
-
 const WORKSPACE_TABS: readonly {
   id: BookingsWorkspaceTab;
   label: string;
@@ -215,9 +237,14 @@ function BookingMonitoringClient({
   initialEventDateTo,
   supplementalContent,
   initialCancellationQueue,
+  initialTab = "bookings",
 }: BookingMonitoringClientProps) {
   const [activeTab, setActiveTab] =
-    useState<BookingsWorkspaceTab>("bookings");
+    useState<BookingsWorkspaceTab>(() =>
+      initialTab === "cancellations" && initialCancellationQueue
+        ? "cancellations"
+        : "bookings",
+    );
   const [pendingCancellationCount, setPendingCancellationCount] = useState(
     () => initialCancellationQueue
       ? countPendingCancellations(initialCancellationQueue.items)
@@ -317,10 +344,6 @@ function BookingMonitoringClient({
             <p className="font-bold text-primary-strong">
               {adminBookingNumber(booking) ?? "Booking number unavailable"}
             </p>
-
-            <p className="mt-1 text-muted-foreground">
-              {booking.eventType}
-            </p>
           </div>
         ),
       },
@@ -356,19 +379,21 @@ function BookingMonitoringClient({
             <p className="mt-1 text-muted-foreground">
               {formatEventTime(booking.eventTime) ||
                 "Time not provided"}
+              {" · "}
+              {adminBookingEventTypeLabel(booking.eventType)}
             </p>
           </div>
         ),
       },
       {
         id: "providers",
-        header: "Providers",
+        header: "Provider(s)",
         cell: (booking) => {
           const summary = describeAdminBookingProviders(booking);
 
           return (
-            <div className="min-w-[8rem]">
-              <p className="font-semibold">
+            <div className="min-w-[9rem]">
+              <p className="truncate font-semibold" title={summary.title}>
                 {summary.title}
               </p>
               <p className="mt-1 text-muted-foreground">
@@ -380,7 +405,7 @@ function BookingMonitoringClient({
       },
       {
         id: "status",
-        header: "Status",
+        header: "Booking status",
         cell: (booking) => (
           <BookingStatusBadge
             status={booking.status}
@@ -396,10 +421,7 @@ function BookingMonitoringClient({
               kind="payment" status={booking.paymentStatus}
             />
 
-            <p className="mt-1 text-xs text-muted-foreground">
-              Net amount paid
-            </p>
-            <p className="mt-1 font-semibold">
+            <p className="mt-1 font-semibold tabular-nums">
               {(booking.totalPaidAmount === null ? "Unavailable" : currencyFormatter.format(booking.totalPaidAmount))}
             </p>
           </div>
@@ -821,36 +843,47 @@ function BookingMonitoringClient({
         aria-label="Booking statistics"
       >
         <SummaryCard
-          label="Total bookings"
-          value={page.statistics.totalBookings.toLocaleString(
-            "en-PH",
-          )}
-          icon={
-            <CalendarCheck className="size-5" />
-          }
+          label={adminBookingStatusLabels.confirmed}
+          subtitle="Open confirmed bookings"
+          value={page.statistics.confirmed.toLocaleString("en-PH")}
+          icon={<CalendarCheck className="size-5" />}
           loading={isPending}
+          disabled={isPending}
+          onClick={() => {
+            setActiveTab("bookings");
+            updateFilters({status: "confirmed"});
+          }}
         />
 
         <SummaryCard
-          label={adminBookingStatusLabels.pending_provider_approval}
-          value={page.statistics.pendingApproval.toLocaleString(
-            "en-PH",
-          )}
-          icon={
-            <CalendarClock className="size-5" />
-          }
+          label={adminBookingStatusLabels.rejected}
+          subtitle="Open rejected bookings"
+          value={(page.statistics.rejected ?? 0).toLocaleString("en-PH")}
+          icon={<XCircle className="size-5" />}
           loading={isPending}
+          disabled={isPending}
+          onClick={() => {
+            setActiveTab("bookings");
+            updateFilters({status: "rejected"});
+          }}
         />
 
         <SummaryCard
-          label={adminBookingStatusLabels.waiting_for_down_payment}
-          value={page.statistics.waitingForPayment.toLocaleString(
-            "en-PH",
-          )}
-          icon={
-            <PhilippinePeso className="size-5" />
+          label="Cancellations needing review"
+          subtitle={
+            initialCancellationQueue
+              ? "Open cancellations & refunds queue"
+              : "Refund cases waiting on admin"
           }
+          value={pendingCancellationCount.toLocaleString("en-PH")}
+          icon={<RotateCcw className="size-5" />}
           loading={isPending}
+          disabled={isPending || !initialCancellationQueue}
+          onClick={
+            initialCancellationQueue
+              ? () => setActiveTab("cancellations")
+              : undefined
+          }
         />
       </section>
 

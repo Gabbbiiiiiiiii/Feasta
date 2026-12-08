@@ -160,7 +160,7 @@ const subscriptionsBoardFixture: AdminSubscriptionsBoard = {
       paymentCount: 2,
       totalPaidInCentavos: 229_800,
       formattedTotalPaid: "₱2,298.00",
-      lastPaymentId: "psub_002",
+      lastPaymentId: "psub_002_long_reference_abcdef0123456789",
       lastAdminOverrideAction: null,
       lastAdminOverrideReason: null,
       lastAdminOverrideAt: null,
@@ -199,7 +199,7 @@ const subscriptionsBoardFixture: AdminSubscriptionsBoard = {
   ],
   payments: [
     {
-      paymentId: "psub_002",
+      paymentId: "psub_002_long_reference_abcdef0123456789",
       providerId: "prov_emerald",
       providerName: "Emerald Catering",
       tier: "premium",
@@ -300,7 +300,7 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
     });
   });
 
-  it("renders Provider subscriptions as the 3rd tab in /admin/payments with live wallet KPI and dynamic catalog values", async () => {
+  it("renders Provider subscriptions as the 3rd tab in /admin/payments with wallet on the tab and dynamic catalog values", async () => {
     const user = userEvent.setup();
 
     render(
@@ -312,20 +312,29 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
     );
 
     const statistics = screen.getByRole("region", {name: "Payment statistics"});
-    const subCard = within(statistics).getByRole("region", {
-      name: "Subscription funds available",
-    });
-    expect(within(subCard).getByText("₱2,298.00")).toBeVisible();
-    expect(within(subCard).getByText("1 active Premium")).toBeVisible();
+    expect(within(statistics).queryByText("Subscription funds available")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("Failed provider payouts")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("Financial reconciliation cases")).not.toBeInTheDocument();
+    expect(within(statistics).getByRole("button", {name: "Uncredited subscription payments"}))
+      .toHaveTextContent("1");
 
-    const tablist = screen.getByRole("tablist", {
-      name: "Payments workspace views",
-    });
-    const subscriptionsTab = within(tablist).getByRole("tab", {
+    await user.click(
+      within(statistics).getByRole("button", {name: "Uncredited subscription payments"}),
+    );
+    const subscriptionsTab = screen.getByRole("tab", {
       name: /Provider subscriptions/i,
     });
-    await user.click(subscriptionsTab);
     expect(subscriptionsTab).toHaveAttribute("aria-selected", "true");
+
+    const subscriptionsPanel = screen.getByRole("tabpanel", {
+      name: /Provider subscriptions/i,
+    });
+    expect(within(subscriptionsPanel).getAllByText("₱2,298.00").length).toBeGreaterThan(0);
+    expect(
+      within(subscriptionsPanel).getByRole("button", {
+        name: "Hide subscription available balance",
+      }),
+    ).toBeInTheDocument();
 
     // Reads live admin-configured price & billing period (45 days, ₱1,499.00) with zero hardcoded defaults
     expect(screen.getByText(/₱1,499\.00/u)).toBeVisible();
@@ -337,6 +346,13 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
       screen.getByRole("link", {name: /Subscription reports/i}),
     ).toHaveAttribute("href", "/admin/reports?tab=subscriptions");
     expect(screen.getByText("Page 1 of 1 · Showing 1-2 of 2")).toBeVisible();
+    expect(within(subscriptionsPanel).getByText("Dec 16, 2026")).toBeVisible();
+    expect(
+      within(subscriptionsPanel).getByRole("button", {name: "View Emerald Catering"}),
+    ).toBeVisible();
+    expect(
+      within(subscriptionsPanel).queryByRole("button", {name: "View details"}),
+    ).not.toBeInTheDocument();
 
     // Switch to Subscription payments -> pagination always visible & no raw sandbox_mock label
     await user.click(
@@ -346,6 +362,10 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
     expect(screen.getByText("Sandbox checkout")).toBeVisible();
     expect(screen.queryByText("sandbox_mock")).not.toBeInTheDocument();
     expect(screen.getByText("Page 1 of 1 · Showing 1-2 of 2")).toBeVisible();
+    expect(
+      screen.queryByText("psub_002_long_reference_abcdef0123456789"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("psub_002_lon…456789")).toBeVisible();
   });
 
   it("supports Option B admin support overrides (custom complimentary days and immediate revoke) with audit reason and ₱0 treasury impact", async () => {
@@ -372,7 +392,7 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
 
     // Open subscriber drawer
     const emeraldRow = screen.getByText("Emerald Catering").closest("tr")!;
-    await user.click(within(emeraldRow).getByRole("button", {name: "View details"}));
+    await user.click(within(emeraldRow).getByRole("button", {name: "View Emerald Catering"}));
 
     await waitFor(() => {
       expect(mocks.loadSubscriberDetails).toHaveBeenCalledWith("prov_emerald");

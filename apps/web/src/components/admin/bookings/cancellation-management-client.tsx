@@ -7,7 +7,14 @@ import {refundCheckFeedback, refundInspectionFeedback, refundReviewFeedback, ref
 import {useAdminAutoRefresh} from "@/lib/admin/use-admin-auto-refresh";
 import {adminBookingPaymentLabel, adminProviderRequestLabel} from "@/lib/admin/bookings/admin-booking-labels";
 import {loadAdminCancellationQueueAction} from "@/app/admin/bookings/actions";
-import {CursorPagination, DataTable, DetailDrawer, type DataTableColumn} from "@/components/data";
+import {
+  CursorPagination,
+  DataTable,
+  DetailDrawer,
+  DetailFieldItem,
+  DetailFieldList,
+  type DataTableColumn,
+} from "@/components/data";
 import {feastaToast} from "@/components/feedback/toast";
 import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {StatusBadge} from "@/components/shared/status-badge";
@@ -127,24 +134,35 @@ export function CancellationManagementClient({
       id: "booking",
       header: "Booking",
       cell: (item) => (
-        <span>
-          <span className="block font-semibold">{item.bookingCode}</span>
+        <span className="block font-semibold">{item.bookingCode}</span>
+      ),
+    },
+    {
+      id: "provider",
+      header: "Provider",
+      cell: (item) => (
+        <span className="block max-w-[12rem] truncate font-medium" title={item.providerName}>
+          {item.providerName}
         </span>
       ),
     },
-    {id: "provider", header: "Provider / service", cell: (item) => item.providerName},
     {id: "customer", header: "Customer", cell: (item) => item.customerName},
-    {
-      id: "evidence",
-      header: "Refund policy",
-      cell: (item) => item.policyEvidenceStatus === "legacy"
-        ? <StatusBadge status="warning" label="Manual review required" />
-        : <StatusBadge status="verified" label="Policy recorded" />,
-    },
     {
       id: "status",
       header: "Cancellation",
-      cell: (item) => <StatusBadge status={item.cancellationStatus} label={cancellationLabel(item.cancellationStatus)} />,
+      cell: (item) => (
+        <div className="min-w-[8rem]">
+          <StatusBadge
+            status={item.cancellationStatus}
+            label={tableCancellationLabel(item.cancellationStatus)}
+          />
+          {item.policyEvidenceStatus === "legacy" ? (
+            <p className="mt-1 text-xs font-medium text-warning">
+              Manual policy review
+            </p>
+          ) : null}
+        </div>
+      ),
     },
     {
       id: "refund",
@@ -357,7 +375,7 @@ export function CancellationManagementClient({
         rows={visibleItems}
         getRowId={(item) => item.cancellationRequestId}
         caption="Provider-service cancellation queue"
-        className="[&_table]:min-w-[72rem] [&_th]:px-3 [&_td]:px-3"
+        className="[&_table]:min-w-[60rem] [&_th]:px-3 [&_td]:px-3"
         loading={loading}
         error={error}
         onRetry={() => void refresh(selected?.cancellationRequestId)}
@@ -375,17 +393,28 @@ export function CancellationManagementClient({
               : `Review cancellation for ${item.providerName}`}
           >
             <Eye aria-hidden="true" className="size-4" />
-            {isResolvedCancellation(item) ? "View details" : "Review"}
+            {isResolvedCancellation(item) ? "View" : "Review"}
           </Button>
         )}
         renderMobileRow={(item) => (
           <article className="grid gap-3 rounded-card border border-border bg-card p-4 shadow-card">
             <div className="flex items-start justify-between gap-3">
-              <div><p className="font-bold">{item.providerName}</p><p className="text-sm text-muted-foreground">{item.bookingCode}</p></div>
-              <StatusBadge status={item.cancellationStatus} label={cancellationLabel(item.cancellationStatus)} />
+              <div>
+                <p className="font-bold">{item.providerName}</p>
+                <p className="text-sm text-muted-foreground">{item.bookingCode}</p>
+                {item.policyEvidenceStatus === "legacy" ? (
+                  <p className="mt-1 text-xs font-medium text-warning">Manual policy review</p>
+                ) : null}
+              </div>
+              <StatusBadge
+                status={item.cancellationStatus}
+                label={tableCancellationLabel(item.cancellationStatus)}
+              />
             </div>
             <RefundSummary item={item} />
-            <Button variant="secondary" size="compact" onClick={() => openDetails(item)}>{isResolvedCancellation(item) ? "View details" : "Review cancellation"}</Button>
+            <Button variant="secondary" size="compact" onClick={() => openDetails(item)}>
+              {isResolvedCancellation(item) ? "View details" : "Review cancellation"}
+            </Button>
           </article>
         )}
       />
@@ -501,7 +530,7 @@ function CancellationDrawer({
           title: "Booking & Parties",
           rows: [
             {label: "Booking code", value: item.bookingCode, code: true},
-            {label: "Provider / service", value: item.providerName},
+            {label: "Provider", value: item.providerName},
             {label: "Customer", value: item.customerName},
             ...(item.customerEmail
               ? [{label: "Customer email", value: item.customerEmail}]
@@ -621,62 +650,158 @@ function CancellationDrawer({
       open={open}
       onOpenChange={onOpenChange}
       allowFullView
-      fullViewMaxWidth="narrow"
       printable={Boolean(item)}
       printEyebrow="FEASTA · Admin Cancellation Record"
       onPrint={item ? handlePrintCancellation : undefined}
       backLabel="Back to Cancellations"
       title="Cancellation details"
+      headerMeta={
+        item ? (
+          <>
+            <StatusBadge
+              status={item.cancellationStatus}
+              label={cancellationLabel(item.cancellationStatus)}
+            />
+            {item.policyEvidenceStatus === "legacy" ? (
+              <StatusBadge status="warning" label="Manual review required" />
+            ) : null}
+          </>
+        ) : undefined
+      }
       description="View the cancellation details and recorded refund outcome."
       footer={footer}
     >
       {item ? (
-        <div className="grid gap-5">
-          <DrawerSection title="Booking">
-            <DetailRow label="Booking code" value={item.bookingCode} />
-            <DetailRow label="Provider / service" value={item.providerName} />
-            <DetailRow label="Customer" value={item.customerEmail ? `${item.customerName} · ${item.customerEmail}` : item.customerName} />
-            <DetailRow label="Provider service status" value={adminProviderRequestLabel(item.providerRequestStatus)} />
-          </DrawerSection>
+        <div className="grid min-w-0 gap-5 @4xl:grid-cols-2 @4xl:items-start print:grid-cols-2 print:items-start">
+          <div className="grid min-w-0 gap-5">
+            <DetailsSection title="Booking">
+              <DetailsGrid>
+                <DetailField label="Booking code" value={item.bookingCode} code />
+                <DetailField label="Provider" value={item.providerName} />
+                <DetailField label="Customer" value={item.customerName} />
+                <DetailField
+                  label="Customer email"
+                  value={item.customerEmail ?? "Not available"}
+                />
+                <DetailField
+                  label="Provider service status"
+                  value={adminProviderRequestLabel(item.providerRequestStatus)}
+                  wide
+                />
+              </DetailsGrid>
+            </DetailsSection>
 
-          <DrawerSection title="Cancellation details">
-            <DetailRow label="Cancellation status" value={cancellationLabel(item.cancellationStatus)} />
-            <DetailRow label="Refund policy" value={item.policyEvidenceStatus === "legacy" ? "Manual review required" : "Policy recorded"} />
-            <DetailRow label="Service status when cancelled" value={serviceStageLabel(item.frozenStage)} />
-            <DetailRow label="Reason for cancellation" value={item.customerReason} />
-            {item.decisionReason ? <DetailRow label="Admin rejection reason" value={item.decisionReason} /> : null}
-          </DrawerSection>
+            <DetailsSection title="Cancellation details">
+              <DetailsGrid>
+                <DetailField
+                  label="Cancellation status"
+                  value={cancellationLabel(item.cancellationStatus)}
+                />
+                <DetailField
+                  label="Refund policy"
+                  value={
+                    item.policyEvidenceStatus === "legacy"
+                      ? "Manual review required"
+                      : "Policy recorded"
+                  }
+                />
+                <DetailField
+                  label="Service status when cancelled"
+                  value={serviceStageLabel(item.frozenStage)}
+                  wide
+                />
+                <DetailField
+                  label="Reason for cancellation"
+                  value={item.customerReason}
+                  wide
+                  preserveWhitespace
+                />
+                {item.decisionReason ? (
+                  <DetailField
+                    label="Admin rejection reason"
+                    value={item.decisionReason}
+                    wide
+                    preserveWhitespace
+                  />
+                ) : null}
+              </DetailsGrid>
+            </DetailsSection>
+          </div>
 
-          {item.policyEvidenceStatus === "legacy" ? (
-            <div className="rounded-lg border border-warning bg-warning-subtle p-4" role="note">
-              <p className="font-bold text-warning">Manual review required</p>
-              <p className="mt-1 text-sm text-muted-foreground">The refund policy is unavailable for this request. Automatic approval is unavailable; review the booking before deciding.</p>
-            </div>
-          ) : null}
-
-          <DrawerSection title="Refund summary">
-            <DetailRow label="Refund amount" value={item.refundAmountInCentavos === null ? "Available after approval" : formatCentavos(item.refundAmountInCentavos)} />
-            <DetailRow label="Refund status" value={refundStatusTitle(item)} />
-            <DetailRow label="Payment status" value={item.paymentStatus ? adminBookingPaymentLabel(item.paymentStatus) : "Payment status unavailable"} />
-            {refundStatusMessage(item, feedback) ? (
-              <p className="text-sm text-muted-foreground" role="status">{refundStatusMessage(item, feedback)}</p>
-            ) : null}
-            {manualRefundStatusCheckAvailable(item) ? (
-              <div data-print-hidden="" className="print:hidden">
-                <Button variant="ghost" size="compact" disabled={busy} loading={checkingRefund} loadingLabel="Checking refund status" onClick={onCheckRefund}>
-                  Try status check again
-                </Button>
+          <div className="grid min-w-0 gap-5">
+            {item.policyEvidenceStatus === "legacy" ? (
+              <div
+                className="rounded-2xl border border-warning bg-warning-subtle p-4"
+                role="note"
+              >
+                <p className="font-bold text-warning">Manual review required</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  The refund policy is unavailable for this request. Automatic
+                  approval is unavailable; review the booking before deciding.
+                </p>
               </div>
             ) : null}
-          </DrawerSection>
 
-          <details className="rounded-lg border border-border p-3">
-            <summary className="cursor-pointer text-sm font-semibold">Support references</summary>
-            <div className="mt-3 grid gap-2">
-              <DetailRow label="Cancellation reference" value={item.cancellationRequestId} />
-              <DetailRow label="Provider service reference" value={item.providerRequestId} />
-            </div>
-          </details>
+            <DetailsSection title="Refund summary">
+              <DetailsGrid>
+                <DetailField
+                  label="Refund amount"
+                  value={
+                    item.refundAmountInCentavos === null
+                      ? "Available after approval"
+                      : formatCentavos(item.refundAmountInCentavos)
+                  }
+                  numeric={item.refundAmountInCentavos !== null}
+                />
+                <DetailField label="Refund status" value={refundStatusTitle(item)} />
+                <DetailField
+                  label="Payment status"
+                  value={
+                    item.paymentStatus
+                      ? adminBookingPaymentLabel(item.paymentStatus)
+                      : "Payment status unavailable"
+                  }
+                  wide
+                />
+              </DetailsGrid>
+              {refundStatusMessage(item, feedback) ? (
+                <p className="border-t border-border/70 px-4 py-3 text-sm text-muted-foreground" role="status">
+                  {refundStatusMessage(item, feedback)}
+                </p>
+              ) : null}
+              {manualRefundStatusCheckAvailable(item) ? (
+                <div data-print-hidden="" className="border-t border-border/70 px-4 py-3 print:hidden">
+                  <Button
+                    variant="ghost"
+                    size="compact"
+                    disabled={busy}
+                    loading={checkingRefund}
+                    loadingLabel="Checking refund status"
+                    onClick={onCheckRefund}
+                  >
+                    Try status check again
+                  </Button>
+                </div>
+              ) : null}
+            </DetailsSection>
+
+            <DetailsSection title="Support references">
+              <DetailsGrid>
+                <DetailField
+                  label="Cancellation reference"
+                  value={item.cancellationRequestId}
+                  code
+                  wide
+                />
+                <DetailField
+                  label="Provider service reference"
+                  value={item.providerRequestId}
+                  code
+                  wide
+                />
+              </DetailsGrid>
+            </DetailsSection>
+          </div>
         </div>
       ) : null}
     </DetailDrawer>
@@ -689,13 +814,41 @@ function isResolvedCancellation(item: AdminCancellationQueueItem): boolean {
     item.cancellationStatus === "rejected";
 }
 function cancellationLabel(status: string): string {
-  const labels: Record<string, string> = {requested: "Cancellation requested", submitted: "Cancellation requested", awaiting_payment_resolution: "Waiting for payment result", under_review: "Under review", approved: "Cancellation approved", rejected: "Cancellation rejected", cancelled_no_refund: "Cancelled — no refund", refund_processing: "Cancelled", refund_completed: "Cancelled", refund_failed: "Cancelled"};
+  const labels: Record<string, string> = {
+    requested: "Cancellation requested",
+    submitted: "Cancellation requested",
+    awaiting_payment_resolution: "Waiting for payment result",
+    under_review: "Under review",
+    approved: "Cancellation approved",
+    rejected: "Cancellation rejected",
+    cancelled_no_refund: "Cancelled — no refund",
+    refund_processing: "Cancelled",
+    refund_completed: "Cancelled",
+    refund_failed: "Cancelled",
+  };
   return labels[status] ?? "Unknown cancellation status";
+}
+
+/** Table copy keeps refund outcomes in the Refund column. */
+function tableCancellationLabel(status: string): string {
+  if (status === "cancelled_no_refund") {
+    return "Cancelled";
+  }
+  return cancellationLabel(status);
 }
 
 function RefundSummary({item}: {item: AdminCancellationQueueItem}) {
   if (item.refundAmountInCentavos !== null) {
-    return <span><span className="block font-semibold">{formatCentavos(item.refundAmountInCentavos)}</span><span className="text-xs text-muted-foreground">{refundStatusTitle(item)}</span></span>;
+    return (
+      <span className="block min-w-[7rem]">
+        <span className="block font-semibold tabular-nums">
+          {formatCentavos(item.refundAmountInCentavos)}
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {refundStatusTitle(item)}
+        </span>
+      </span>
+    );
   }
   return <span className="text-muted-foreground">{refundStatusTitle(item)}</span>;
 }
@@ -709,20 +862,58 @@ function refundStatusMessage(item: AdminCancellationQueueItem, feedback: RefundC
   return savedRefundPresentation(item)?.message ?? "";
 }
 
-function DrawerSection({title, children}: {title: string; children: ReactNode}) {
-  return <section className="grid gap-3"><h3 className="text-sm font-semibold text-muted-foreground">{title}</h3>{children}</section>;
+function DetailsSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section data-print-card="" className="min-w-0">
+      <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {title}
+      </h2>
+      <div className="mt-2 overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+        {children}
+      </div>
+    </section>
+  );
 }
 
-function DetailRow({label, value}: {label: string; value: string}) {
+function DetailsGrid({children}: {children: ReactNode}) {
   return (
-    <div className="min-w-0 rounded-lg border border-border/70 bg-secondary/55 px-3.5 py-2.5">
-      <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">
-        {label}
-      </p>
-      <p className="mt-1 break-words text-sm font-semibold text-foreground">
-        {value}
-      </p>
-    </div>
+    <DetailFieldList layout="rows" className="rounded-none border-0 px-4 py-1.5 shadow-none">
+      {children}
+    </DetailFieldList>
+  );
+}
+
+function DetailField({
+  label,
+  value,
+  code = false,
+  numeric = false,
+  wide = false,
+  preserveWhitespace = false,
+}: {
+  label: string;
+  value: ReactNode;
+  code?: boolean;
+  numeric?: boolean;
+  wide?: boolean;
+  preserveWhitespace?: boolean;
+}) {
+  return (
+    <DetailFieldItem
+      variant="row"
+      label={label}
+      value={value}
+      code={code}
+      numeric={numeric}
+      wide={wide}
+      preserveWhitespace={preserveWhitespace}
+    />
   );
 }
 

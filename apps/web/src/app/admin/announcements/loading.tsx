@@ -12,13 +12,10 @@ export default function AdminAnnouncementsLoading() {
         description="Create, review, publish, and archive official FEASTA announcements."
       />
       <section
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-4 sm:grid-cols-1 lg:max-w-md"
         aria-label="Loading announcement statistics"
       >
-        <SummaryCard label="All announcements" loading />
         <SummaryCard label="Drafts" loading />
-        <SummaryCard label="Published" loading />
-        <SummaryCard label="Archived" loading />
       </section>
       <LoadingSkeleton
         className="h-44 w-full rounded-card"

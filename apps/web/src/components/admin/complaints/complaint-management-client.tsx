@@ -3,10 +3,8 @@
 import {
   AlertTriangle,
   ArrowUpRight,
-  CheckCircle2,
   Eye,
   Inbox,
-  SearchCheck,
   ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
@@ -504,14 +502,7 @@ function ComplaintManagementClient({
     );
 
   const pendingTriageCount = page.statistics.submitted;
-  const inProgressCount =
-    page.statistics.underReview +
-    page.statistics.awaitingResponse;
   const escalatedCount = page.statistics.escalated;
-  const resolvedClosedCount =
-    page.statistics.resolved +
-    page.statistics.dismissed +
-    page.statistics.closed;
 
   const availableStatuses =
     page.statistics.availableStatuses ??
@@ -544,65 +535,37 @@ function ComplaintManagementClient({
       />
 
       <section
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-4 sm:grid-cols-2"
         aria-label="Complaint statistics"
       >
         <SummaryCard
           label="Pending triage"
-          tooltip="New complaints waiting for an admin to start reviewing."
+          subtitle="New complaints waiting for an admin to start review"
           value={pendingTriageCount}
-          supportingMetric={
-            pendingTriageCount > 0 ? (
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => applyFilters({status: "submitted"})}
-                className="font-semibold text-primary underline underline-offset-4 hover:text-primary/80 disabled:opacity-60"
-              >
-                View pending triage
-              </button>
-            ) : (
-              "No unreviewed cases"
-            )
-          }
           icon={<Inbox />}
-        />
-
-        <SummaryCard
-          label="In progress"
-          tooltip="Complaints currently under review or awaiting a customer or provider response."
-          value={inProgressCount}
-          supportingMetric={`${page.statistics.underReview} under review · ${page.statistics.awaitingResponse} awaiting reply`}
-          icon={<SearchCheck />}
+          loading={isPending}
+          disabled={isPending}
+          onClick={() => applyFilters({status: "submitted"})}
+          className={
+            pendingTriageCount > 0
+              ? "border-amber-300 bg-amber-50/40"
+              : undefined
+          }
         />
 
         <SummaryCard
           label="Escalated"
-          tooltip="Disputes escalated for priority administrative review."
+          subtitle="Priority complaints needing admin attention"
           value={escalatedCount}
-          supportingMetric={
-            escalatedCount > 0 ? (
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => applyFilters({status: "escalated"})}
-                className="font-semibold text-primary underline underline-offset-4 hover:text-primary/80 disabled:opacity-60"
-              >
-                View escalated
-              </button>
-            ) : (
-              "No escalated cases"
-            )
-          }
           icon={<AlertTriangle />}
-        />
-
-        <SummaryCard
-          label="Resolved & closed"
-          tooltip="Complaints that have been resolved, dismissed, or closed."
-          value={resolvedClosedCount}
-          supportingMetric={`${page.statistics.totalComplaints} total recorded`}
-          icon={<CheckCircle2 />}
+          loading={isPending}
+          disabled={isPending}
+          onClick={() => applyFilters({status: "escalated"})}
+          className={
+            escalatedCount > 0
+              ? "border-amber-300 bg-amber-50/40"
+              : undefined
+          }
         />
       </section>
 

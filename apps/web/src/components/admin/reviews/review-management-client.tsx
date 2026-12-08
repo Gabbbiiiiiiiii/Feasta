@@ -294,59 +294,22 @@ function ReviewManagementClient({
       />
 
       <section
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-4 sm:grid-cols-1 lg:max-w-md"
         aria-label="Review statistics"
       >
         <SummaryCard
-          label="Total Reviews"
-          tooltip="All non-deleted customer reviews submitted for completed bookings."
-          value={page.statistics.totalCount}
-          icon={<MessageSquareText className="size-5" />}
+          label="Reported reviews"
+          subtitle="Customer reviews flagged for admin moderation"
+          value={page.statistics.reportedCount}
+          icon={<Flag className="size-5" />}
           loading={isPending}
-        />
-        <SummaryCard
-          label="Published"
-          tooltip="Reviews visible on provider profiles and counted in provider ratings."
-          value={page.statistics.publishedCount}
-          icon={<Eye className="size-5" />}
-          loading={isPending}
-        />
-        <SummaryCard
-          label="Hidden"
-          tooltip="Reviews hidden by admin moderation and excluded from provider ratings."
-          value={page.statistics.hiddenCount}
-          supportingMetric={
-            page.statistics.hiddenCount > 0 ? (
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={() => applyFilters({status: "hidden"})}
-                className="font-semibold text-primary underline underline-offset-4 hover:text-primary/80 disabled:opacity-60"
-              >
-                View hidden
-              </button>
-            ) : (
-              "No hidden reviews"
-            )
+          disabled={isPending}
+          onClick={() => applyFilters({report: "reported"})}
+          className={
+            page.statistics.reportedCount > 0
+              ? "border-amber-300 bg-amber-50/40"
+              : undefined
           }
-          icon={<EyeOff className="size-5" />}
-          loading={isPending}
-        />
-        <SummaryCard
-          label="Average Rating"
-          tooltip="Average star rating across all currently published reviews."
-          value={
-            page.statistics.publishedCount > 0
-              ? `${page.statistics.averageRating.toFixed(1)} / 5`
-              : "—"
-          }
-          supportingMetric={
-            page.statistics.publishedCount > 0
-              ? "Across published reviews"
-              : "No published reviews yet"
-          }
-          icon={<Star className="size-5" />}
-          loading={isPending}
         />
       </section>
 
@@ -964,6 +927,8 @@ function updateReviewPage(
 function filterLabels(filters: AdminReviewFilters): string[] {
   const labels: string[] = [];
   if (filters.status !== "all") labels.push(`Status: ${humanize(filters.status)}`);
+  if (filters.report === "reported") labels.push("Report: Reported");
+  if (filters.report === "not_reported") labels.push("Report: Not reported");
   if (filters.rating !== "all") labels.push(`Rating: ${formatStarCount(filters.rating)}`);
   if (filters.date !== "all") labels.push(`Date: ${humanize(filters.date)}`);
   return labels;

@@ -155,6 +155,10 @@ export type FeeWithdrawalsReportPayload = {
     totalWithdrawnFormatted: string;
     currentAvailableInCentavos: number;
     currentAvailableFormatted: string;
+    serviceFeesAvailableInCentavos: number;
+    serviceFeesAvailableFormatted: string;
+    subscriptionsAvailableInCentavos: number;
+    subscriptionsAvailableFormatted: string;
   };
   rows: FeeWithdrawalReportRow[];
 };
@@ -215,6 +219,7 @@ export type BookingsReportPayload = {
     completedBookings: number;
     cancelledBookings: number;
     expiredBookings: number;
+    rejectedBookings: number;
   };
   rows: BookingReportRow[];
 };
@@ -275,6 +280,8 @@ export type UsersDirectoryReportPayload = {
     customersCount: number;
     providersCount: number;
     activeCount: number;
+    inactiveCount: number;
+    blockedCount: number;
   };
   rows: UsersDirectoryReportRow[];
 };
@@ -295,15 +302,24 @@ export type PrintableReportSpec = StructuredReportSpec & {
   module: AdminReportModuleId;
 };
 
+/** Shared Firestore read cap for admin report module queries. */
+export const ADMIN_REPORT_RECORD_LIMIT = 5_000;
+
+export const ADMIN_REPORT_RECORD_LIMIT_HINT =
+  "This report reads at most 5,000 source records. Prefer a narrower date range; All time can hit the limit as volume grows.";
+
+export const ADMIN_REPORT_DIRECTORY_LIMIT_HINT =
+  "This directory reads at most 5,000 source records. Narrow by role, account status, or municipality if the export fails.";
+
 export const DEFAULT_SERVICE_FEES_FILTERS: ServiceFeesReportFilters = {
-  datePreset: "all_time",
+  datePreset: "last_30_days",
   startDate: null,
   endDate: null,
   status: "all",
 };
 
 export const DEFAULT_FEE_WITHDRAWALS_FILTERS: FeeWithdrawalsReportFilters = {
-  datePreset: "all_time",
+  datePreset: "last_30_days",
   startDate: null,
   endDate: null,
   method: "all",
@@ -312,14 +328,14 @@ export const DEFAULT_FEE_WITHDRAWALS_FILTERS: FeeWithdrawalsReportFilters = {
 
 export const DEFAULT_PROVIDER_SUBSCRIPTIONS_FILTERS: ProviderSubscriptionsReportFilters =
   {
-    datePreset: "all_time",
+    datePreset: "last_30_days",
     startDate: null,
     endDate: null,
     status: "all",
   };
 
 export const DEFAULT_BOOKINGS_REPORT_FILTERS: BookingsReportFilters = {
-  datePreset: "all_time",
+  datePreset: "last_30_days",
   startDate: null,
   endDate: null,
   status: "all",
@@ -327,7 +343,7 @@ export const DEFAULT_BOOKINGS_REPORT_FILTERS: BookingsReportFilters = {
 
 export const DEFAULT_PROVIDER_PERFORMANCE_FILTERS: ProviderPerformanceReportFilters =
   {
-    datePreset: "all_time",
+    datePreset: "last_30_days",
     startDate: null,
     endDate: null,
     serviceCategory: "",
@@ -431,6 +447,15 @@ function formatInteger(value: number): string {
   return new Intl.NumberFormat("en-PH").format(value);
 }
 
+/** Short display for long report references; full value remains on the row and in details. */
+export function shortenAdminReportReference(value: string): string {
+  const reference = value.trim();
+  if (!reference) return "Unavailable";
+  return reference.length > 20
+    ? `${reference.slice(0, 12)}…${reference.slice(-6)}`
+    : reference;
+}
+
 export function buildPrintableReportSpec(
   payload: AdminReportModulePayload,
 ): PrintableReportSpec {
@@ -445,25 +470,27 @@ export function buildPrintableReportSpec(
         filterSummary: `Status: ${FEE_STATUS_LABELS[payload.filters.status]}`,
         generatedAt: payload.generatedAt,
         summary: [
-          {label: "Transactions", value: formatInteger(payload.summary.recordCount)},
+          {label: "Fee payments", value: formatInteger(payload.summary.recordCount)},
           {label: "FEASTA fees earned", value: payload.summary.grossFeeEarnedFormatted},
           {label: "Refunded fees", value: payload.summary.feeRefundedFormatted},
           {label: "Net FEASTA fees", value: payload.summary.netFeeFormatted},
         ],
         columns: [
-          {key: "dateLabel", header: "Date", weight: 1.1},
-          {key: "bookingCode", header: "Booking", weight: 1.1},
-          {key: "customerName", header: "Customer", weight: 1.25},
-          {key: "providerName", header: "Provider", weight: 1.25},
-          {key: "paymentTypeLabel", header: "Type", weight: 1.0},
-          {key: "customerPaidFormatted", header: "Customer paid", weight: 1.05, align: "right"},
-          {key: "feeEarnedFormatted", header: "FEASTA fee", weight: 0.95, align: "right"},
-          {key: "feeRefundedFormatted", header: "Fee refunded", weight: 0.95, align: "right"},
-          {key: "netFeeFormatted", header: "Net fee", weight: 0.95, align: "right"},
-          {key: "statusLabel", header: "Status", weight: 0.95},
+          {key: "dateLabel", header: "Date", weight: 1.05},
+          {key: "paymentReference", header: "Payment", weight: 1.2},
+          {key: "bookingCode", header: "Booking", weight: 1.05},
+          {key: "customerName", header: "Customer", weight: 1.2},
+          {key: "providerName", header: "Provider", weight: 1.2},
+          {key: "paymentTypeLabel", header: "Type", weight: 0.95},
+          {key: "customerPaidFormatted", header: "Customer paid", weight: 1.0, align: "right"},
+          {key: "feeEarnedFormatted", header: "FEASTA fee", weight: 0.9, align: "right"},
+          {key: "feeRefundedFormatted", header: "Fee refunded", weight: 0.9, align: "right"},
+          {key: "netFeeFormatted", header: "Net fee", weight: 0.9, align: "right"},
+          {key: "statusLabel", header: "Status", weight: 0.9},
         ],
         rows: payload.rows.map((row) => ({
           dateLabel: row.dateLabel,
+          paymentReference: shortenAdminReportReference(row.id),
           bookingCode: row.bookingCode,
           customerName: row.customerName,
           providerName: row.providerName,
@@ -493,11 +520,27 @@ export function buildPrintableReportSpec(
         summary: [
           {label: "Withdrawals", value: formatInteger(payload.summary.withdrawalCount)},
           {label: "Total withdrawn", value: payload.summary.totalWithdrawnFormatted},
-          {label: "Current available balance", value: payload.summary.currentAvailableFormatted},
+          ...(sourceFilter === "all"
+            ? [
+                {
+                  label: "Available now · Service fees",
+                  value: payload.summary.serviceFeesAvailableFormatted,
+                },
+                {
+                  label: "Available now · Subscriptions",
+                  value: payload.summary.subscriptionsAvailableFormatted,
+                },
+              ]
+            : [
+                {
+                  label: "Available now",
+                  value: payload.summary.currentAvailableFormatted,
+                },
+              ]),
         ],
         columns: [
           {key: "dateLabel", header: "Date withdrawn", weight: 1.2},
-          {key: "reference", header: "Reference", weight: 1.55},
+          {key: "reference", header: "Reference", weight: 1.35},
           ...(hasSourceColumn
             ? [{key: "sourceLabel", header: "Wallet", weight: 1.05}]
             : []),
@@ -505,11 +548,10 @@ export function buildPrintableReportSpec(
           {key: "accountName", header: "Account name", weight: 1.25},
           {key: "destination", header: "Destination", weight: 1.35},
           {key: "amountFormatted", header: "Amount", weight: 1.0, align: "right" as const},
-          {key: "statusLabel", header: "Status", weight: 0.85},
         ],
         rows: payload.rows.map((row) => ({
           dateLabel: row.dateLabel,
-          reference: row.reference,
+          reference: shortenAdminReportReference(row.reference),
           ...(hasSourceColumn
             ? {sourceLabel: row.sourceLabel ?? "Service fees"}
             : {}),
@@ -517,7 +559,6 @@ export function buildPrintableReportSpec(
           accountName: row.accountName,
           destination: row.destination,
           amountFormatted: row.amountFormatted,
-          statusLabel: row.statusLabel,
         })),
       };
     }
@@ -538,7 +579,7 @@ export function buildPrintableReportSpec(
             value: formatInteger(payload.summary.paymentCount),
           },
           {
-            label: "Active Premium",
+            label: "Active Premium now",
             value: formatInteger(payload.summary.activePremiumCount),
           },
           {
@@ -546,13 +587,13 @@ export function buildPrintableReportSpec(
             value: payload.summary.subscriptionRevenueFormatted,
           },
           {
-            label: "Available to withdraw",
+            label: "Available now",
             value: payload.summary.availableToWithdrawFormatted,
           },
         ],
         columns: [
           {key: "dateLabel", header: "Date", weight: 1.15},
-          {key: "reference", header: "Reference", weight: 1.4},
+          {key: "reference", header: "Reference", weight: 1.25},
           {key: "providerName", header: "Provider", weight: 1.4},
           {key: "rateLabel", header: "Rate", weight: 0.85},
           {key: "methodLabel", header: "Method", weight: 0.85},
@@ -562,7 +603,7 @@ export function buildPrintableReportSpec(
         ],
         rows: payload.rows.map((row) => ({
           dateLabel: row.dateLabel,
-          reference: row.reference,
+          reference: shortenAdminReportReference(row.reference),
           providerName: row.providerName,
           rateLabel: row.rateLabel,
           methodLabel: row.methodLabel,
@@ -590,6 +631,7 @@ export function buildPrintableReportSpec(
           {label: "Completed", value: formatInteger(payload.summary.completedBookings)},
           {label: "Cancelled", value: formatInteger(payload.summary.cancelledBookings)},
           {label: "Expired", value: formatInteger(payload.summary.expiredBookings)},
+          {label: "Rejected", value: formatInteger(payload.summary.rejectedBookings)},
         ],
         columns: [
           {key: "bookingCode", header: "Booking", weight: 1.1},
@@ -630,9 +672,15 @@ export function buildPrintableReportSpec(
         filterSummary: `Category: ${categoryLabel} | Sorted by: ${SORT_LABELS[payload.filters.sortBy]}`,
         generatedAt: payload.generatedAt,
         summary: [
-          {label: "Providers listed", value: formatInteger(payload.summary.providerCount)},
+          {
+            label: "Providers with activity",
+            value: formatInteger(payload.summary.providerCount),
+          },
           {label: "Most bookings", value: payload.summary.topByBookingsLabel},
-          {label: "Highest rated", value: payload.summary.highestRatedLabel},
+          {
+            label: "Highest rated (all-time)",
+            value: payload.summary.highestRatedLabel,
+          },
           {label: "Completed events", value: formatInteger(payload.summary.totalCompletedEvents)},
         ],
         columns: [
@@ -678,6 +726,22 @@ export function buildPrintableReportSpec(
           {label: "Customers", value: formatInteger(payload.summary.customersCount)},
           {label: "Providers", value: formatInteger(payload.summary.providersCount)},
           {label: "Active accounts", value: formatInteger(payload.summary.activeCount)},
+          ...(payload.summary.inactiveCount > 0
+            ? [
+                {
+                  label: "Inactive accounts",
+                  value: formatInteger(payload.summary.inactiveCount),
+                },
+              ]
+            : []),
+          ...(payload.summary.blockedCount > 0
+            ? [
+                {
+                  label: "Blocked accounts",
+                  value: formatInteger(payload.summary.blockedCount),
+                },
+              ]
+            : []),
         ],
         columns: [
           {key: "fullName", header: "Full name", weight: 1.35},
@@ -685,7 +749,12 @@ export function buildPrintableReportSpec(
           {key: "email", header: "Email", weight: 1.55},
           {key: "phone", header: "Phone", weight: 1.0},
           {key: "municipality", header: "Municipality", weight: 1.1},
-          {key: "bookingsCount", header: "Bookings", weight: 0.7, align: "right"},
+          {
+            key: "bookingsCount",
+            header: "Bookings / requests",
+            weight: 0.95,
+            align: "right",
+          },
           {key: "dateJoinedLabel", header: "Date joined", weight: 0.95},
           {key: "status", header: "Status", weight: 0.85},
         ],

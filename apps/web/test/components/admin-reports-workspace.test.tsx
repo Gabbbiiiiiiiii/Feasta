@@ -66,7 +66,7 @@ vi.mock("@/lib/admin/reports/admin-report-print", async (importOriginal) => {
 const serviceFeesFixture: ServiceFeesReportPayload = {
   module: "service_fees",
   generatedAt: "2026-11-27T07:00:00.000Z",
-  periodLabel: "All time",
+  periodLabel: "Oct 29, 2026 - Nov 27, 2026",
   filters: DEFAULT_SERVICE_FEES_FILTERS,
   availableStatuses: ["paid", "partially_refunded"],
   summary: {
@@ -111,21 +111,27 @@ const serviceFeesFixture: ServiceFeesReportPayload = {
 const feeWithdrawalsFixture: FeeWithdrawalsReportPayload = {
   module: "fee_withdrawals",
   generatedAt: "2026-11-27T07:00:00.000Z",
-  periodLabel: "All time",
+  periodLabel: "Oct 29, 2026 - Nov 27, 2026",
   filters: DEFAULT_FEE_WITHDRAWALS_FILTERS,
   availableMethods: ["gcash"],
+  availableSources: ["service_fees"],
   summary: {
     withdrawalCount: 1,
     totalWithdrawnInCentavos: 25000,
     totalWithdrawnFormatted: "₱250.00",
     currentAvailableInCentavos: 43220,
     currentAvailableFormatted: "₱432.20",
+    serviceFeesAvailableInCentavos: 43220,
+    serviceFeesAvailableFormatted: "₱432.20",
+    subscriptionsAvailableInCentavos: 0,
+    subscriptionsAvailableFormatted: "₱0.00",
   },
   rows: [
     {
       id: "wd_1",
       dateLabel: "Nov 26, 2026, 2:00 PM",
       reference: "company_commission_wd_1",
+      sourceLabel: "Service fees",
       methodLabel: "GCash",
       accountName: "FEASTA Admin",
       destination: "09******21",
@@ -138,7 +144,7 @@ const feeWithdrawalsFixture: FeeWithdrawalsReportPayload = {
 const subscriptionsFixture: ProviderSubscriptionsReportPayload = {
   module: "subscriptions",
   generatedAt: "2026-11-27T07:00:00.000Z",
-  periodLabel: "All time",
+  periodLabel: "Oct 29, 2026 - Nov 27, 2026",
   filters: DEFAULT_PROVIDER_SUBSCRIPTIONS_FILTERS,
   availableStatuses: ["paid"],
   summary: {
@@ -169,7 +175,7 @@ const subscriptionsFixture: ProviderSubscriptionsReportPayload = {
 const bookingsFixture: BookingsReportPayload = {
   module: "bookings",
   generatedAt: "2026-11-27T07:00:00.000Z",
-  periodLabel: "All time",
+  periodLabel: "Oct 29, 2026 - Nov 27, 2026",
   filters: DEFAULT_BOOKINGS_REPORT_FILTERS,
   availableStatuses: ["completed", "cancelled"],
   summary: {
@@ -178,6 +184,7 @@ const bookingsFixture: BookingsReportPayload = {
     completedBookings: 1,
     cancelledBookings: 1,
     expiredBookings: 1,
+    rejectedBookings: 0,
   },
   rows: [
     {
@@ -198,7 +205,7 @@ const bookingsFixture: BookingsReportPayload = {
 const providersFixture: ProviderPerformanceReportPayload = {
   module: "providers",
   generatedAt: "2026-11-27T07:00:00.000Z",
-  periodLabel: "All time",
+  periodLabel: "Oct 29, 2026 - Nov 27, 2026",
   filters: DEFAULT_PROVIDER_PERFORMANCE_FILTERS,
   availableServiceCategories: [
     ["catering", "Catering"],
@@ -257,6 +264,8 @@ const usersFixture: UsersDirectoryReportPayload = {
     customersCount: 1,
     providersCount: 1,
     activeCount: 2,
+    inactiveCount: 0,
+    blockedCount: 0,
   },
   rows: [
     {
@@ -448,9 +457,21 @@ describe("admin reports sub-module workspace", () => {
     const table = screen.getByRole("table", {
       name: "FEASTA service fees report records",
     });
+    expect(within(table).getByText("pay_1")).toBeVisible();
+    expect(within(table).getByText("Full payment")).toBeVisible();
     expect(within(table).getByText("BK-1001")).toBeVisible();
     expect(within(table).getByText("Emerald Catering")).toBeVisible();
     expect(screen.getByText("Page 1 of 1")).toBeVisible();
+
+    const summary = screen.getByLabelText("FEASTA Service Fees summary");
+    expect(within(summary).getByText("Fee payments")).toBeVisible();
+    expect(within(summary).queryByText("Transactions")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", {name: "Date range"}),
+    ).toHaveValue("last_30_days");
+    expect(
+      screen.queryByText(/reads at most 5,000 source records/i),
+    ).not.toBeInTheDocument();
 
     const feeStatusSelect = screen.getByRole("combobox", {
       name: "Payment status",
@@ -474,8 +495,15 @@ describe("admin reports sub-module workspace", () => {
     });
     expect(withdrawalsTable).toBeVisible();
     expect(
-      within(withdrawalsTable).getByText("company_commission_wd_1"),
+      within(withdrawalsTable).getByText("company_comm…n_wd_1"),
     ).toBeVisible();
+    expect(within(withdrawalsTable).queryByText("Completed")).not.toBeInTheDocument();
+    const withdrawalsSummary = screen.getByLabelText("Fee Withdrawals summary");
+    expect(within(withdrawalsSummary).getByText("Available now · Service fees")).toBeVisible();
+    expect(within(withdrawalsSummary).getByText("Available now · Subscriptions")).toBeVisible();
+    expect(
+      within(withdrawalsSummary).queryByText("Current available balance"),
+    ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", {name: /Provider Performance/i}));
     await waitFor(() => {
@@ -485,8 +513,15 @@ describe("admin reports sub-module workspace", () => {
         }),
       ).toBeVisible();
     });
+    const providersSummary = screen.getByLabelText("Provider Performance summary");
+    expect(within(providersSummary).getByText("Providers with activity")).toBeVisible();
+    expect(within(providersSummary).getByText("Highest rated (all-time)")).toBeVisible();
+    expect(within(providersSummary).queryByText("Providers listed")).not.toBeInTheDocument();
     expect(screen.getByText("Emerald Catering (12)")).toBeVisible();
     expect(screen.getByText("Royal Feast (4.9)")).toBeVisible();
+    expect(
+      screen.getByRole("combobox", {name: "Date range"}),
+    ).toHaveValue("last_30_days");
     expect(
       within(screen.getByRole("combobox", {name: "Service category"}))
         .getAllByRole("option")
@@ -512,6 +547,15 @@ describe("admin reports sub-module workspace", () => {
     expect(usersTable).toBeVisible();
     expect(within(usersTable).getByText("sophia@example.test")).toBeVisible();
     expect(within(usersTable).getByText("emerald@example.test")).toBeVisible();
+    expect(within(usersTable).getByText("Bookings / requests")).toBeVisible();
+    const usersSummary = screen.getByLabelText("Users Directory summary");
+    expect(within(usersSummary).getByText("Total users")).toBeVisible();
+    expect(within(usersSummary).getByText("Active accounts")).toBeVisible();
+    expect(within(usersSummary).queryByText("Inactive accounts")).not.toBeInTheDocument();
+    expect(within(usersSummary).queryByText("Blocked accounts")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/directory reads at most 5,000 source records/i),
+    ).toBeVisible();
     expect(
       within(screen.getByRole("combobox", {name: "User role"}))
         .getAllByRole("option")
@@ -522,6 +566,53 @@ describe("admin reports sub-module workspace", () => {
         .getAllByRole("option")
         .map((option) => option.textContent?.trim()),
     ).toEqual(["All statuses", "Active"]);
+  });
+
+  it("shows the record-limit hint when Service Fees date range is All time", async () => {
+    const user = userEvent.setup();
+    render(
+      <AdminReportsWorkspaceClient initialServiceFees={serviceFeesFixture} />,
+    );
+
+    await user.selectOptions(
+      screen.getByRole("combobox", {name: "Date range"}),
+      "all_time",
+    );
+
+    expect(
+      screen.getByText(/reads at most 5,000 source records/i),
+    ).toBeVisible();
+
+    expect(
+      buildPrintableReportSpec(serviceFeesFixture).summary.map((item) => [
+        item.label,
+        item.value,
+      ]),
+    ).toEqual([
+      ["Fee payments", "2"],
+      ["FEASTA fees earned", "₱150.00"],
+      ["Refunded fees", "₱20.00"],
+      ["Net FEASTA fees", "₱130.00"],
+    ]);
+    expect(
+      buildPrintableReportSpec(serviceFeesFixture).columns.map(
+        (column) => column.header,
+      ),
+    ).toEqual([
+      "Date",
+      "Payment",
+      "Booking",
+      "Customer",
+      "Provider",
+      "Type",
+      "Customer paid",
+      "FEASTA fee",
+      "Fee refunded",
+      "Net fee",
+      "Status",
+    ]);
+    expect(buildPrintableReportSpec(serviceFeesFixture).rows[0]?.paymentReference)
+      .toBe("pay_1");
   });
 
   it("exports PDF and prints report values only (without calling window.print on the web page)", async () => {
@@ -578,9 +669,13 @@ describe("admin reports sub-module workspace", () => {
     expect(within(summary).getByText("Completed")).toBeVisible();
     expect(within(summary).getByText("Cancelled")).toBeVisible();
     expect(within(summary).getByText("Expired")).toBeVisible();
+    expect(within(summary).getByText("Rejected")).toBeVisible();
     expect(
       within(summary).queryByText("Cancellation rate"),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", {name: "Date range"}),
+    ).toHaveValue("last_30_days");
     expect(
       buildPrintableReportSpec(bookingsFixture).summary.map((item) => [
         item.label,
@@ -592,6 +687,7 @@ describe("admin reports sub-module workspace", () => {
       ["Completed", "1"],
       ["Cancelled", "1"],
       ["Expired", "1"],
+      ["Rejected", "0"],
     ]);
     expect(
       screen.getByRole("table", {
@@ -613,7 +709,7 @@ describe("admin reports sub-module workspace", () => {
       name: "FEASTA service fees report records",
     });
     await user.click(
-      within(feesTable).getByRole("button", {name: "View details for BK-1001"}),
+      within(feesTable).getByRole("button", {name: "View pay_1"}),
     );
     const paymentDialog = await screen.findByRole("dialog", {
       name: "Payment details",
@@ -641,7 +737,7 @@ describe("admin reports sub-module workspace", () => {
     });
     await user.click(
       within(withdrawalsTable).getByRole("button", {
-        name: "View details for company_commission_wd_1",
+        name: "View company_comm…n_wd_1",
       }),
     );
     const withdrawalDialog = await screen.findByRole("dialog", {
@@ -665,7 +761,7 @@ describe("admin reports sub-module workspace", () => {
     mocks.loadBookingDetails.mockRejectedValueOnce(new Error("Booking timeout"));
     await user.click(
       within(bookingsTable).getByRole("button", {
-        name: "View details for BK-1001",
+        name: "View BK-1001",
       }),
     );
     const bookingDialog = await screen.findByRole("dialog", {
@@ -695,7 +791,7 @@ describe("admin reports sub-module workspace", () => {
     });
     await user.click(
       within(providersTable).getByRole("button", {
-        name: "View details for Emerald Catering",
+        name: "View Emerald Catering",
       }),
     );
     const providerDialog = await screen.findByRole("dialog", {
@@ -716,7 +812,7 @@ describe("admin reports sub-module workspace", () => {
     });
     await user.click(
       within(usersTable).getByRole("button", {
-        name: "View details for Sophia Ranalan",
+        name: "View Sophia Ranalan",
       }),
     );
     const userDialog = await screen.findByRole("dialog", {
@@ -745,9 +841,16 @@ describe("admin reports sub-module workspace", () => {
 
     const summary = screen.getByLabelText("Provider Subscriptions summary");
     expect(within(summary).getByText("Subscription payments")).toBeVisible();
-    expect(within(summary).getByText("Active Premium")).toBeVisible();
+    expect(within(summary).getByText("Active Premium now")).toBeVisible();
     expect(within(summary).getByText("Subscription revenue")).toBeVisible();
-    expect(within(summary).getByText("Available to withdraw")).toBeVisible();
+    expect(within(summary).getByText("Available now")).toBeVisible();
+    expect(within(summary).queryByText("Available to withdraw")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", {name: "Date range"}),
+    ).toHaveValue("last_30_days");
+    expect(
+      screen.queryByText(/reads at most 5,000 source records/i),
+    ).not.toBeInTheDocument();
 
     const statusSelect = screen.getByRole("combobox", {
       name: "Subscription payment status",
@@ -762,14 +865,16 @@ describe("admin reports sub-module workspace", () => {
       name: "Provider subscriptions report records",
     });
     expect(within(table).getByText("Emerald Catering")).toBeVisible();
+    expect(within(table).getByText("psub_001")).toBeVisible();
 
     await user.click(
-      within(table).getByRole("button", {name: "View details for psub_001"}),
+      within(table).getByRole("button", {name: "View psub_001"}),
     );
     const dialog = await screen.findByRole("dialog", {
       name: "Subscription payment details",
     });
     expect(within(dialog).getByText("Credited to wallet")).toBeVisible();
+    expect(within(dialog).getByText("Available now")).toBeVisible();
     expect(
       within(dialog).getByRole("link", {name: /Open in Subscriptions/i}),
     ).toHaveAttribute("href", "/admin/payments?tab=subscriptions");

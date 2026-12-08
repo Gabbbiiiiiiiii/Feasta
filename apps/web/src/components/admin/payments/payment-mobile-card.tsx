@@ -139,9 +139,9 @@ function PaymentMobileCard({
         size="compact"
         className="mt-4 w-full"
         onClick={() => onViewDetails(payment)}
-        aria-label={`View payment ${paymentReferenceLabel(payment)} details`}
+        aria-label={`View payment ${paymentReferenceLabel(payment)}`}
       >
-        View details
+        View
       </Button>
     </article>
   );

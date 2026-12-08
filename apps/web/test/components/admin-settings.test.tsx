@@ -89,7 +89,7 @@ describe("Admin platform settings", () => {
 
     expect(
       screen.getByRole("heading", {
-        name: "Settings",
+        name: "Platform settings",
       }),
     ).toBeInTheDocument();
 

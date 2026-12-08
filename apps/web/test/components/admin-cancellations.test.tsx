@@ -46,10 +46,12 @@ it("separates cancellation from refund completion and removes the manual refresh
   const table = screen.getByRole("table", {name: "Provider-service cancellation queue"});
   const row = within(table).getAllByRole("row")[1];
   const cells = within(row).getAllByRole("cell");
-  expect(cells[4]).toHaveTextContent("Cancelled");
-  expect(cells[4]).not.toHaveTextContent(/refund/i);
-  expect(cells[5]).toHaveTextContent("Refund confirmed");
-  expect(cells[5]).toHaveTextContent("5,000.00");
+  expect(within(table).getByRole("columnheader", {name: "Provider"})).toBeVisible();
+  expect(within(table).queryByRole("columnheader", {name: "Refund policy"})).not.toBeInTheDocument();
+  expect(cells[3]).toHaveTextContent("Cancelled");
+  expect(cells[3]).not.toHaveTextContent(/refund/i);
+  expect(cells[4]).toHaveTextContent("Refund confirmed");
+  expect(cells[4]).toHaveTextContent("5,000.00");
   expect(screen.getByRole("heading", {name: "Cancellations & refunds"})).toBeVisible();
   expect(screen.getByRole("button", {name: "View details of cancellation for Maria's Catering"})).toBeVisible();
 });
@@ -183,10 +185,16 @@ describe("Admin Provider-service cancellation operations", () => {
     const user = userEvent.setup();
     renderQueue([item(), legacy]);
 
-    expect(screen.getAllByText("Policy recorded").length).toBeGreaterThan(0);
+    const table = screen.getByRole("table", {name: "Provider-service cancellation queue"});
+    expect(within(table).queryByText("Policy recorded")).not.toBeInTheDocument();
+    expect(within(table).getByText("Manual policy review")).toBeVisible();
     expect(screen.getAllByText("Manual review required").length).toBeGreaterThan(0);
     await openReview(user, "Photo Studio");
     expect(screen.getByText("The refund policy is unavailable for this request. Automatic approval is unavailable; review the booking before deciding.")).toBeVisible();
+    expect(
+      within(screen.getByRole("dialog", {name: "Cancellation details"}))
+        .getAllByText("Manual review required").length,
+    ).toBeGreaterThan(0);
     expect(screen.queryByRole("button", {name: "Approve cancellation"})).not.toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Reject cancellation"})).toBeVisible();
   });
@@ -417,7 +425,13 @@ it("keeps internal IDs only in Support references and presents plain cancellatio
   for (const label of ["System refund result", "Calculation", "Calculated", "Refund progress", "Refund status check"]) {
     expect(within(drawer).queryByText(label)).not.toBeInTheDocument();
   }
-  expect(within(drawer).getByText(record.providerRequestId).closest("details")).not.toHaveAttribute("open");
+  const supportSection = within(drawer).getByRole("heading", {
+    name: "Support references",
+  }).closest("section");
+  expect(supportSection).not.toBeNull();
+  expect(within(supportSection!).getByText(record.providerRequestId)).toBeVisible();
+  expect(within(supportSection!).getByText(record.cancellationRequestId)).toBeVisible();
+  expect(within(drawer).queryByText(record.providerRequestId)?.closest("details")).toBeNull();
 });
 
 it("shows a saved confirmed refund without asking Admin to check it", () => {

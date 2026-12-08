@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
@@ -106,16 +106,25 @@ describe("admin review management", () => {
     });
   });
 
-  it("renders relevant KPI cards, database-driven filters, and verified review context", () => {
-    render(<ReviewManagementClient initialPage={page} />);
+  it("renders the reported reviews queue card, database-driven filters, and verified review context", async () => {
+    const user = userEvent.setup();
+    render(<ReviewManagementClient initialPage={{
+      ...page,
+      statistics: {
+        ...page.statistics,
+        reportedCount: 2,
+      },
+    }} />);
 
     expect(screen.getByRole("heading", {name: "Review Management"}))
       .toBeInTheDocument();
-    expect(screen.getByLabelText("Total Reviews")).toHaveTextContent("2");
-    expect(screen.getByLabelText("Published")).toHaveTextContent("1");
-    expect(screen.getByLabelText("Hidden")).toHaveTextContent("1");
-    expect(screen.getByLabelText("Average Rating")).toHaveTextContent("5.0 / 5");
-    expect(screen.queryByLabelText("Reported")).not.toBeInTheDocument();
+    const statistics = screen.getByRole("region", {name: "Review statistics"});
+    expect(within(statistics).getByRole("button", {name: "Reported reviews"}))
+      .toHaveTextContent("2");
+    expect(within(statistics).queryByText("Total Reviews")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("Published")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("Hidden")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("Average Rating")).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", {name: "Report status"}))
       .not.toBeInTheDocument();
 
@@ -137,6 +146,15 @@ describe("admin review management", () => {
       ["5", "5 stars"],
       ["1", "1 star"],
     ]);
+
+    await user.click(within(statistics).getByRole("button", {name: "Reported reviews"}));
+    await waitFor(() => expect(mocks.loadReviews).toHaveBeenCalledWith(
+      expect.objectContaining({
+        report: "reported",
+        cursor: null,
+        pageSize: 10,
+      }),
+    ));
   });
 
   it("loads bounded server results when a moderation filter changes", async () => {
@@ -212,7 +230,8 @@ describe("admin review management", () => {
 
     expect(screen.getByText("No reviews found")).toBeInTheDocument();
     expect(screen.getByText(/No review records match/u)).toBeInTheDocument();
-    expect(screen.getByLabelText("Average Rating")).toHaveTextContent("—");
+    expect(screen.getByRole("button", {name: "Reported reviews"})).toHaveTextContent("0");
+    expect(screen.queryByLabelText("Average Rating")).not.toBeInTheDocument();
 
     const statusOptions = Array.from(
       (screen.getByRole("combobox", {name: "Moderation status"}) as HTMLSelectElement).options,

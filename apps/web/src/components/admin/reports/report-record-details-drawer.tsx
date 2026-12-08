@@ -26,6 +26,9 @@ export type SelectedReportRecordDetail =
       row: FeeWithdrawalReportRow;
       periodLabel: string;
       currentAvailableFormatted: string;
+      serviceFeesAvailableFormatted: string;
+      subscriptionsAvailableFormatted: string;
+      walletSource: "all" | "service_fees" | "subscriptions";
     }
   | {
       module: "subscriptions";
@@ -98,11 +101,39 @@ export function ReportRecordDetailsDrawer({
 
   switch (record.module) {
     case "fee_withdrawals": {
-      const {row, periodLabel, currentAvailableFormatted} = record;
+      const {
+        row,
+        periodLabel,
+        currentAvailableFormatted,
+        serviceFeesAvailableFormatted,
+        subscriptionsAvailableFormatted,
+        walletSource,
+      } = record;
       const paymentsHref =
         row.sourceLabel === "Provider subscriptions"
           ? "/admin/payments?tab=subscriptions"
           : "/admin/payments";
+      const availableNowRows =
+        walletSource === "all"
+          ? [
+              {
+                label: "Available now · Service fees",
+                value: serviceFeesAvailableFormatted,
+                numeric: true,
+              },
+              {
+                label: "Available now · Subscriptions",
+                value: subscriptionsAvailableFormatted,
+                numeric: true,
+              },
+            ]
+          : [
+              {
+                label: "Available now",
+                value: currentAvailableFormatted,
+                numeric: true,
+              },
+            ];
       const handlePrintWithdrawal = () => {
         printAdminSheet({
           documentTitle: "Fee Withdrawal Record",
@@ -118,10 +149,23 @@ export function ReportRecordDetailsDrawer({
             },
             {label: "Method", value: row.methodLabel},
             {label: "Date Withdrawn", value: row.dateLabel},
-            {
-              label: "Current Available Balance",
-              value: currentAvailableFormatted,
-            },
+            ...(walletSource === "all"
+              ? [
+                  {
+                    label: "Available Now · Service Fees",
+                    value: serviceFeesAvailableFormatted,
+                  },
+                  {
+                    label: "Available Now · Subscriptions",
+                    value: subscriptionsAvailableFormatted,
+                  },
+                ]
+              : [
+                  {
+                    label: "Available Now",
+                    value: currentAvailableFormatted,
+                  },
+                ]),
           ],
           sections: [
             {
@@ -138,11 +182,7 @@ export function ReportRecordDetailsDrawer({
                 {label: "Method", value: row.methodLabel},
                 {label: "Date withdrawn", value: row.dateLabel, numeric: true},
                 {label: "Report period", value: periodLabel},
-                {
-                  label: "Current available balance",
-                  value: currentAvailableFormatted,
-                  numeric: true,
-                },
+                ...availableNowRows,
               ],
             },
           ],
@@ -244,12 +284,29 @@ export function ReportRecordDetailsDrawer({
                     label="Report period"
                     value={periodLabel}
                   />
-                  <DetailFieldItem
-                    variant="row"
-                    label="Current available balance"
-                    value={currentAvailableFormatted}
-                    numeric
-                  />
+                  {walletSource === "all" ? (
+                    <>
+                      <DetailFieldItem
+                        variant="row"
+                        label="Available now · Service fees"
+                        value={serviceFeesAvailableFormatted}
+                        numeric
+                      />
+                      <DetailFieldItem
+                        variant="row"
+                        label="Available now · Subscriptions"
+                        value={subscriptionsAvailableFormatted}
+                        numeric
+                      />
+                    </>
+                  ) : (
+                    <DetailFieldItem
+                      variant="row"
+                      label="Available now"
+                      value={currentAvailableFormatted}
+                      numeric
+                    />
+                  )}
                 </DetailFieldList>
               </div>
             </section>
@@ -312,7 +369,7 @@ export function ReportRecordDetailsDrawer({
                 {label: "Wallet sync", value: row.walletSyncLabel},
                 {label: "Report period", value: periodLabel},
                 {
-                  label: "Subscription wallet available",
+                  label: "Available now",
                   value: availableToWithdrawFormatted,
                   numeric: true,
                 },
@@ -416,7 +473,7 @@ export function ReportRecordDetailsDrawer({
                   />
                   <DetailFieldItem
                     variant="row"
-                    label="Subscription wallet available"
+                    label="Available now"
                     value={availableToWithdrawFormatted}
                     numeric
                   />
@@ -673,7 +730,7 @@ export function ReportRecordDetailsDrawer({
             {label: "Role", value: row.roleLabel},
             {label: "Account Status", value: row.status},
             {
-              label: "Bookings",
+              label: "Bookings / requests",
               value: row.bookingsCount.toLocaleString("en-PH"),
             },
             {label: "Date Joined", value: row.dateJoinedLabel},
@@ -689,7 +746,7 @@ export function ReportRecordDetailsDrawer({
                 {label: "Phone", value: row.phone, numeric: true},
                 {label: "Municipality", value: row.municipality},
                 {
-                  label: "Bookings",
+                  label: "Bookings / requests",
                   value: row.bookingsCount.toLocaleString("en-PH"),
                   numeric: true,
                 },
@@ -793,7 +850,7 @@ export function ReportRecordDetailsDrawer({
                   />
                   <DetailFieldItem
                     variant="row"
-                    label="Bookings"
+                    label="Bookings / requests"
                     value={row.bookingsCount.toLocaleString("en-PH")}
                     numeric
                   />

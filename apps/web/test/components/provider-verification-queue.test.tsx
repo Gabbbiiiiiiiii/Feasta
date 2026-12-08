@@ -251,6 +251,13 @@ describe("provider verification queue", () => {
       level: 1,
       name: "Provider verification",
     })).toBeInTheDocument();
+    const queues = screen.getByRole("region", {
+      name: "Provider verification queues",
+    });
+    expect(within(queues).getByRole("button", {name: "Submitted"})).toHaveTextContent("2");
+    expect(within(queues).getByRole("button", {name: "Under review"})).toHaveTextContent("3");
+    expect(within(queues).queryByText("Approved today")).not.toBeInTheDocument();
+    expect(within(queues).queryByText("Updated documents needed")).not.toBeInTheDocument();
     expect(screen.getByRole("searchbox", {
       name: "Search provider verification applications",
     })).toBeInTheDocument();
@@ -275,6 +282,34 @@ describe("provider verification queue", () => {
     expect(screen.getByRole("navigation", {
       name: "Table pagination",
     })).toBeInTheDocument();
+  });
+
+  it("filters the queue from Submitted and Under review cards", () => {
+    render(
+      <ProviderVerificationQueue
+        page={page}
+        filters={filters}
+        summary={{
+          submitted: 2,
+          underReview: 3,
+          approvedToday: 1,
+          needsResubmission: 1,
+          availableStatuses: defaultAvailableStatuses,
+        }}
+        selected={null}
+        serviceCategoryOptions={TEST_SERVICE_CATEGORY_OPTIONS}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", {name: "Submitted"}));
+    expect(push).toHaveBeenCalledWith(
+      expect.stringContaining("status=submitted"),
+    );
+
+    fireEvent.click(screen.getByRole("button", {name: "Under review"}));
+    expect(push).toHaveBeenCalledWith(
+      expect.stringContaining("status=under_review"),
+    );
   });
 
   it("opens provider review without a route refresh", async () => {

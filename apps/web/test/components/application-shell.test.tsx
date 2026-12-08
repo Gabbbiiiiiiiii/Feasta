@@ -344,7 +344,7 @@ describe("ApplicationShell", () => {
       "Announcements",
       "Reports",
       "Activity logs",
-      "Settings",
+      "Platform settings",
     ]);
     const masterData = within(desktopNav).getByRole("region", {name: "Master Data"});
     expect(within(masterData).getByRole("link", {name: "File Maintenance"}))

@@ -31,6 +31,7 @@ import {
 } from "@/lib/admin/bookings/admin-booking-labels";
 import {bookingPaymentAccounting} from "@/lib/admin/bookings/booking-payment-accounting";
 import {
+  ADMIN_REPORT_RECORD_LIMIT,
   DEFAULT_BOOKINGS_REPORT_FILTERS,
   DEFAULT_FEE_WITHDRAWALS_FILTERS,
   DEFAULT_PROVIDER_PERFORMANCE_FILTERS,
@@ -67,7 +68,7 @@ import {formatPaymentPurpose} from "@/lib/payments/payment-purpose";
 import {getServiceCategoryOptions} from "@/lib/service-categories/service-category-service";
 import {serviceCategoryName} from "@/lib/service-categories/service-category-types";
 
-const MAX_RECORDS = 5_000;
+const MAX_RECORDS = ADMIN_REPORT_RECORD_LIMIT;
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_CUSTOM_DAYS = 366;
@@ -536,6 +537,10 @@ async function queryFeeWithdrawalsReport(
       totalWithdrawnFormatted: formatCentavos(totalWithdrawnInCentavos),
       currentAvailableInCentavos,
       currentAvailableFormatted: formatCentavos(currentAvailableInCentavos),
+      serviceFeesAvailableInCentavos: commissionAvailable,
+      serviceFeesAvailableFormatted: formatCentavos(commissionAvailable),
+      subscriptionsAvailableInCentavos: subscriptionAvailable,
+      subscriptionsAvailableFormatted: formatCentavos(subscriptionAvailable),
     },
     rows: collected.map((row) => ({
       id: row.id,
@@ -932,6 +937,7 @@ async function queryBookingsReport(
     const providers = [...(providersByBooking.get(doc.id) ?? [])];
     const bookingCode =
       text(data.bookingCode) || text(data.referenceCode) || doc.id;
+    const storedPaymentStatus = text(data.paymentStatus) || "unpaid";
 
     collected.push({
       id: doc.id,
@@ -944,8 +950,10 @@ async function queryBookingsReport(
         customerNames.get(text(data.customerId)) ?? "Unknown customer",
       providerNames: providers.length > 0 ? providers.join(", ") : "Unassigned",
       bookingStatusLabel: adminBookingStatusLabel(status),
-      paymentStatusLabel: adminBookingPaymentLabel(
-        text(data.paymentStatus) || "unpaid",
+      paymentStatusLabel: resolveBookingReportPaymentLabel(
+        storedPaymentStatus,
+        sums.paid,
+        sums.refunded,
       ),
       paidFormatted: formatCentavos(sums.paid),
       refundedFormatted: formatCentavos(sums.refunded),
@@ -956,6 +964,7 @@ async function queryBookingsReport(
 
   const activeBookingStatuses = new Set<MainEventStatus>([
     "pending_provider_approval",
+    "needs_provider_replacement",
     "waiting_for_down_payment",
     "confirmed",
     "in_progress",
@@ -967,6 +976,7 @@ async function queryBookingsReport(
   const completedBookings = collected.filter((row) => row.status === "completed").length;
   const cancelledBookings = collected.filter((row) => row.status === "cancelled").length;
   const expiredBookings = collected.filter((row) => row.status === "expired").length;
+  const rejectedBookings = collected.filter((row) => row.status === "rejected").length;
 
   const availableStatuses = MAIN_EVENT_STATUSES.filter(
     (status) => status !== "draft" && presentStatuses.has(status),
@@ -984,6 +994,7 @@ async function queryBookingsReport(
       completedBookings,
       cancelledBookings,
       expiredBookings,
+      rejectedBookings,
     },
     rows: collected.map((row) => ({
       id: row.id,
@@ -1161,7 +1172,10 @@ async function queryProviderPerformanceReport(
     }
   }
 
-  const list = [...providers.values()];
+  // Rank only providers with request or payment activity in the selected period.
+  const list = [...providers.values()].filter(
+    (item) => item.totalBookings > 0 || item.grossValueInCentavos > 0,
+  );
   list.sort((left, right) => {
     switch (filters.sortBy) {
       case "highest_rating": {
@@ -1421,6 +1435,8 @@ async function queryUsersDirectoryReport(
       customersCount: rows.filter((row) => row.roleLabel === "Customer").length,
       providersCount: rows.filter((row) => row.roleLabel === "Provider").length,
       activeCount: rows.filter((row) => row.status === "Active").length,
+      inactiveCount: rows.filter((row) => row.status === "Inactive").length,
+      blockedCount: rows.filter((row) => row.status === "Blocked").length,
     },
     rows,
   };
@@ -1597,6 +1613,36 @@ function canonicalCentavos(data: DocumentData): number {
 
 function formatCentavos(centavos: number): string {
   return phpFormatter.format(centavos / 100);
+}
+
+/**
+ * Prefer trusted payment rollups when the stored booking paymentStatus
+ * still reads unpaid/unavailable despite retained paid or refunded amounts.
+ */
+function resolveBookingReportPaymentLabel(
+  storedPaymentStatus: string,
+  paidInCentavos: number,
+  refundedInCentavos: number,
+): string {
+  const normalized = storedPaymentStatus.trim().toLowerCase() || "unpaid";
+  const looksUnsettled =
+    normalized === "unpaid" ||
+    normalized === "unavailable" ||
+    normalized === "pending" ||
+    normalized === "processing" ||
+    normalized === "failed" ||
+    normalized === "expired";
+
+  if (looksUnsettled && paidInCentavos > 0 && refundedInCentavos > 0) {
+    return adminBookingPaymentLabel("partially_refunded");
+  }
+  if (looksUnsettled && paidInCentavos > 0) {
+    return adminBookingPaymentLabel("partially_paid");
+  }
+  if (looksUnsettled && refundedInCentavos > 0 && paidInCentavos === 0) {
+    return adminBookingPaymentLabel("refunded");
+  }
+  return adminBookingPaymentLabel(normalized);
 }
 
 function personName(data: DocumentData): string {

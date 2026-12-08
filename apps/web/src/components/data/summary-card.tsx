@@ -14,6 +14,8 @@ type SummaryCardProps = {
   icon?: ReactNode;
   loading?: boolean;
   className?: string;
+  onClick?: () => void;
+  disabled?: boolean;
 };
 
 function SummaryCard({
@@ -26,16 +28,20 @@ function SummaryCard({
   icon,
   loading = false,
   className,
+  onClick,
+  disabled = false,
 }: SummaryCardProps) {
-  return (
-    <section
-      className={cn(
-        "min-w-0 max-w-full rounded-card border border-border bg-card p-4 shadow-card sm:p-5",
-        tooltip ? "overflow-visible" : "overflow-hidden",
-        className,
-      )}
-      aria-label={label}
-    >
+  const interactive = typeof onClick === "function";
+  const sharedClassName = cn(
+    "min-w-0 max-w-full rounded-card border border-border bg-card p-4 shadow-card sm:p-5",
+    tooltip ? "overflow-visible" : "overflow-hidden",
+    interactive &&
+      "w-full text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60",
+    className,
+  );
+
+  const content = (
+    <>
       <div className="relative flex min-w-0 items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1.5">
@@ -84,6 +90,26 @@ function SummaryCard({
           {trend.label}
         </p>
       ) : null}
+    </>
+  );
+
+  if (interactive) {
+    return (
+      <button
+        type="button"
+        className={sharedClassName}
+        aria-label={label}
+        onClick={onClick}
+        disabled={disabled || loading}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  return (
+    <section className={sharedClassName} aria-label={label}>
+      {content}
     </section>
   );
 }

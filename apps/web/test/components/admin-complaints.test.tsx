@@ -289,7 +289,7 @@ describe(
     );
 
     it(
-      "renders mutually exclusive KPI cards with quick-filter shortcuts",
+      "renders pending triage and escalated queue cards with quick-filter shortcuts",
       async () => {
         const user = userEvent.setup();
         const initial = pageFixture([complaintFixture()]);
@@ -308,21 +308,15 @@ describe(
 
         render(<ComplaintManagementClient initialPage={initial} />);
 
-        const pendingCard = screen.getByRole("region", {name: "Pending triage"});
+        const statistics = screen.getByRole("region", {name: "Complaint statistics"});
+        const pendingCard = within(statistics).getByRole("button", {name: "Pending triage"});
         expect(within(pendingCard).getByText("2")).toBeInTheDocument();
 
-        const inProgressCard = screen.getByRole("region", {name: "In progress"});
-        expect(within(inProgressCard).getByText("3")).toBeInTheDocument();
-        expect(
-          within(inProgressCard).getByText("1 under review · 2 awaiting reply"),
-        ).toBeInTheDocument();
-
-        const escalatedCard = screen.getByRole("region", {name: "Escalated"});
+        const escalatedCard = within(statistics).getByRole("button", {name: "Escalated"});
         expect(within(escalatedCard).getByText("1")).toBeInTheDocument();
 
-        const resolvedCard = screen.getByRole("region", {name: "Resolved & closed"});
-        expect(within(resolvedCard).getByText("3")).toBeInTheDocument();
-        expect(within(resolvedCard).getByText("9 total recorded")).toBeInTheDocument();
+        expect(within(statistics).queryByText("In progress")).not.toBeInTheDocument();
+        expect(within(statistics).queryByText("Resolved & closed")).not.toBeInTheDocument();
 
         const statusOptions = Array.from(
           (screen.getByLabelText("Status") as HTMLSelectElement).options,
@@ -340,14 +334,23 @@ describe(
         ).map((option) => option.value);
         expect(priorityOptions).toEqual(["all", "normal", "urgent"]);
 
-        await user.click(
-          within(escalatedCard).getByRole("button", {name: "View escalated"}),
-        );
+        await user.click(escalatedCard);
 
         await waitFor(() => {
           expect(mocks.load).toHaveBeenCalledWith(
             expect.objectContaining({
               status: "escalated",
+              cursor: null,
+            }),
+          );
+        });
+
+        await user.click(pendingCard);
+
+        await waitFor(() => {
+          expect(mocks.load).toHaveBeenCalledWith(
+            expect.objectContaining({
+              status: "submitted",
               cursor: null,
             }),
           );

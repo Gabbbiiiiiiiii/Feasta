@@ -7,7 +7,10 @@ import {
 import {getAdminCancellationQueue} from "@/lib/admin/cancellations/admin-cancellation-service";
 
 type AdminBookingsPageProps = {
-  searchParams?: Promise<{search?: string | string[]}>;
+  searchParams?: Promise<{
+    search?: string | string[];
+    tab?: string | string[];
+  }>;
 };
 
 export default async function AdminBookingsPage({
@@ -18,6 +21,10 @@ export default async function AdminBookingsPage({
     ? resolvedParams.search[0]
     : resolvedParams?.search;
   const initialSearch = typeof rawSearch === "string" ? rawSearch.trim() : "";
+  const rawTab = Array.isArray(resolvedParams?.tab)
+    ? resolvedParams.tab[0]
+    : resolvedParams?.tab;
+  const initialTab = rawTab === "cancellations" ? "cancellations" : "bookings";
 
   const [initialPage, initialCancellationQueue] = await Promise.all([
     getAdminBookingPage({
@@ -41,6 +48,7 @@ export default async function AdminBookingsPage({
       initialEventDateFrom=""
       initialEventDateTo=""
       initialCancellationQueue={initialCancellationQueue}
+      initialTab={initialTab}
     />
   );
 }

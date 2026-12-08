@@ -4,6 +4,7 @@ import {
   fireEvent,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -23,6 +24,11 @@ import type {
 const mocks = vi.hoisted(() => ({
   loadUsers: vi.fn(),
   manageAccess: vi.fn(),
+  push: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({push: mocks.push}),
 }));
 
 vi.mock(
@@ -58,11 +64,14 @@ it.each(restrictionReasons)("preserves the existing internal action for %s", rea
   expect(restrictionDecision(reason)).toBe(reason === "Temporary investigation" || reason === "Other" ? "disable" : "block");
 });
 
-it("focuses Users on account summaries and account filters", () => {
+it("focuses Users on actionable account queues and account filters", () => {
   render(<UserManagementClient initialPage={adminUserPage()} serviceCategoryOptions={TEST_SERVICE_CATEGORY_OPTIONS} />);
-  for (const label of ["Total accounts", "Customers", "Providers", "Restricted accounts"]) {
-    expect(screen.getByRole("region", {name: label})).toBeInTheDocument();
-  }
+  const statistics = screen.getByRole("region", {name: "User account statistics"});
+  expect(within(statistics).getByRole("button", {name: "Restricted accounts"})).toBeInTheDocument();
+  expect(within(statistics).getByRole("button", {name: "Providers pending verification"})).toBeInTheDocument();
+  expect(within(statistics).queryByText("Total accounts")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText("Customers")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText(/^Providers$/)).not.toBeInTheDocument();
   expect(screen.queryByRole("columnheader", {name: "Verification"})).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Verification")).not.toBeInTheDocument();
   expect(screen.getByRole("option", {name: "Restricted"})).toHaveValue("restricted");

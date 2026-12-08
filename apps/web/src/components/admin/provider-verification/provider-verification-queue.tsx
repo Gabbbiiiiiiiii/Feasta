@@ -2,10 +2,8 @@
 
 import {
   Building2,
-  CalendarCheck,
   ClipboardList,
   Eye,
-  RotateCcw,
 } from "lucide-react";
 import {usePathname, useRouter, useSearchParams} from "next/navigation";
 import {useMemo, useRef, useState, useTransition} from "react";
@@ -286,39 +284,30 @@ function ProviderVerificationQueue({
         description="View provider applications across all verification statuses and review those awaiting approval."
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section
+        className="grid gap-4 sm:grid-cols-2"
+        aria-label="Provider verification queues"
+      >
         <SummaryCard
           label="Submitted"
+          subtitle="Applications waiting to start review"
           value={summary.submitted}
-          icon={
-            <ClipboardList className="size-6" />
-          }
+          icon={<ClipboardList className="size-6" />}
+          loading={isPending}
+          disabled={isPending}
+          onClick={() => navigate({status: "submitted"})}
         />
 
         <SummaryCard
           label="Under review"
+          subtitle="Applications waiting on an admin decision"
           value={summary.underReview}
-          icon={
-            <Eye className="size-6" />
-          }
+          icon={<Eye className="size-6" />}
+          loading={isPending}
+          disabled={isPending}
+          onClick={() => navigate({status: "under_review"})}
         />
-
-        <SummaryCard
-          label="Approved today"
-          value={summary.approvedToday}
-          icon={
-            <CalendarCheck className="size-6" />
-          }
-        />
-
-        <SummaryCard
-          label="Updated documents needed"
-          value={summary.needsResubmission}
-          icon={
-            <RotateCcw className="size-6" />
-          }
-        />
-      </div>
+      </section>
 
       <FilterToolbar
         searchValue={search}

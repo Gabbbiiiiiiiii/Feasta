@@ -16,11 +16,11 @@ export default function AdminComplaintsLoading() {
       />
 
       <section
-        className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid gap-4 sm:grid-cols-2"
         aria-label="Loading complaint statistics"
       >
         {Array.from({
-          length: 4,
+          length: 2,
         }).map((_, index) => (
           <div
             key={index}

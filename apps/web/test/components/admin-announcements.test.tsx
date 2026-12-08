@@ -1,7 +1,7 @@
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 
-import {render, screen, waitFor} from "@testing-library/react";
+import {render, screen, waitFor, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
@@ -97,6 +97,38 @@ describe("Admin announcements management", () => {
     expect(screen.getByRole("heading", {name: "Announcements"})).toBeVisible();
     expect(screen.getByText("No announcements yet")).toBeVisible();
     expect(screen.getByRole("button", {name: "Create announcement"})).toBeEnabled();
+  });
+
+  it("renders drafts queue card with a quick-filter shortcut", async () => {
+    const user = userEvent.setup();
+    const initial = pageWith(draft);
+    initial.statistics = {
+      totalCount: 4,
+      draftCount: 2,
+      publishedCount: 1,
+      archivedCount: 1,
+    };
+
+    render(<AnnouncementManagementClient initialPage={initial} />);
+
+    const statistics = screen.getByRole("region", {name: "Announcement statistics"});
+    const draftsCard = within(statistics).getByRole("button", {name: "Drafts"});
+    expect(within(draftsCard).getByText("2")).toBeInTheDocument();
+
+    expect(within(statistics).queryByText("All announcements")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("Published")).not.toBeInTheDocument();
+    expect(within(statistics).queryByText("Archived")).not.toBeInTheDocument();
+
+    await user.click(draftsCard);
+
+    await waitFor(() => {
+      expect(actions.load).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: "draft",
+          cursor: null,
+        }),
+      );
+    });
   });
 
   it("requires a confirmation before publishing", async () => {

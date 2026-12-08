@@ -187,27 +187,37 @@ describe("Admin dashboard financial and population metrics", () => {
     await expect(getAdminDashboardData()).rejects.toThrow("invalid financial ledger entry");
   });
 
-  it("renders four linked cards without the FEASTA revenue chart or operations overview", async () => {
+  it("renders four actionable linked queue cards without the FEASTA revenue chart or operations overview", async () => {
     database.rows.financialLedgerEntries.push(entry("earlier-fee", "2026-09-01T00:00:00Z", 625025));
+    database.rows.users = [
+      { role: "customer", accountStatus: "active" },
+      { role: "customer", accountStatus: "blocked" },
+      { role: "provider", accountStatus: "disabled" },
+      { role: "provider", accountStatus: "active" },
+    ];
+    database.rows.providerRequestCancellationRequests = [
+      { status: "under_review" },
+      { status: "refund_completed" },
+    ];
     render(await AdminPage());
     const summary = screen.getByRole("region", { name: "Platform summary" });
     expect(within(summary).getAllByRole("region")).toHaveLength(4);
-    expect(within(summary).getByText("2 customers · 2 providers")).toBeInTheDocument();
-    const bookings = within(summary).getByRole("link", { name: /Total bookings/ });
-    expect(within(bookings).getByText("3")).toBeInTheDocument();
-    expect(bookings).toHaveTextContent("All time");
-    expect(bookings).not.toHaveTextContent(/this month/i);
-    expect(bookings).toHaveTextContent("1 active");
-    expect(bookings).not.toHaveTextContent(/pending/i);
-    expect(bookings).toHaveTextContent("1 completed · 1 cancelled");
-    expect(bookings).not.toHaveTextContent(/expired/i);
-    expect(within(summary).queryByRole("button", { name: /How it works/i })).not.toBeInTheDocument();
     expect(within(summary).getByText("1 submitted · 1 under review")).toBeInTheDocument();
     expect(within(summary).queryByRole("link", { name: /FEASTA Revenue/i })).not.toBeInTheDocument();
-    expect(within(summary).getByRole("link", { name: /Total users/ })).toHaveAttribute("href", "/admin/users");
-    expect(bookings).toHaveAttribute("href", "/admin/bookings");
+    expect(within(summary).queryByRole("link", { name: /Total users/ })).not.toBeInTheDocument();
+    expect(within(summary).queryByRole("link", { name: /Total bookings/ })).not.toBeInTheDocument();
     expect(within(summary).getByRole("link", { name: /Pending provider verifications/ })).toHaveAttribute("href", "/admin/providers");
     expect(within(summary).getByRole("link", { name: /Open complaints/i })).toHaveAttribute("href", "/admin/complaints");
+    expect(within(summary).getByRole("link", { name: /Restricted accounts/i })).toHaveAttribute(
+      "href",
+      "/admin/users?accountStatus=restricted",
+    );
+    expect(within(summary).getByRole("link", { name: /Cancellations needing review/i })).toHaveAttribute(
+      "href",
+      "/admin/bookings?tab=cancellations",
+    );
+    expect(within(summary).getByRole("link", { name: /Restricted accounts/i })).toHaveTextContent("2");
+    expect(within(summary).getByRole("link", { name: /Cancellations needing review/i })).toHaveTextContent("1");
     expect(screen.queryByText("FEASTA Revenue")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Operations Overview" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "1M" })).not.toBeInTheDocument();
@@ -298,7 +308,7 @@ describe("Admin dashboard financial and population metrics", () => {
     expect(within(activityPanel).getByText("Gabby Admin · Providers")).toBeInTheDocument();
     expect(within(activityPanel).queryByText(/service start automatic/i)).not.toBeInTheDocument();
 
-    for (let i = 0; i < 4; i++) await user.tab();
+    for (let i = 0; i < 2; i++) await user.tab();
     expect(complaintLink).toHaveFocus();
   });
 
@@ -374,49 +384,43 @@ describe("Admin dashboard financial and population metrics", () => {
       { status: "draft", createdAt: Timestamp.fromDate(new Date("2026-09-20T00:00:00.000Z")) },
     ];
 
-    render(await AdminPage());
-
-    const summary = screen.getByRole("region", { name: "Platform summary" });
-    const bookingsLink = within(summary).getByRole("link", { name: /Total bookings/ });
-    expect(within(bookingsLink).getByText("10")).toBeInTheDocument();
-    expect(bookingsLink).toHaveTextContent("All time · +3 this month");
-    expect(bookingsLink).toHaveTextContent("2 active · 2 pending · 1 past date");
-    expect(bookingsLink).toHaveTextContent("1 completed · 2 rejected");
-    expect(bookingsLink).toHaveTextContent("1 cancelled · 1 expired");
-    expect(within(summary).queryByRole("button", { name: /How it works/i })).not.toBeInTheDocument();
+    const dashboard = await getAdminDashboardData();
+    expect(dashboard.bookingSummary.totalBookings).toBe(10);
+    expect(dashboard.bookingSummary.bookingsThisMonth).toBe(3);
+    expect(dashboard.bookingSummary.activeBookings).toBe(2);
+    expect(dashboard.bookingSummary.pendingBookings).toBe(2);
+    expect(dashboard.bookingSummary.pastDateBookings).toBe(1);
+    expect(dashboard.bookingSummary.completedBookings).toBe(1);
+    expect(dashboard.bookingSummary.rejectedBookings).toBe(2);
+    expect(dashboard.bookingSummary.byStatus.cancelled).toBe(1);
+    expect(dashboard.bookingSummary.byStatus.expired).toBe(1);
   });
 
-  it("omits zero-count status segments dynamically when they have no bookings", async () => {
+  it("omits zero-count booking statuses from the computed summary when they have no bookings", async () => {
     database.rows.mainEvents = [
       { status: "confirmed", eventDate: Timestamp.fromDate(new Date("2026-10-05T00:00:00.000Z")), createdAt: Timestamp.fromDate(new Date("2026-09-12T00:00:00.000Z")) },
       { status: "completed", createdAt: Timestamp.fromDate(new Date("2026-08-01T00:00:00.000Z")) },
       { status: "rejected", createdAt: Timestamp.fromDate(new Date("2026-08-05T00:00:00.000Z")) },
     ];
 
-    render(await AdminPage());
-
-    const summary = screen.getByRole("region", { name: "Platform summary" });
-    const bookingsLink = within(summary).getByRole("link", { name: /Total bookings/ });
-    expect(within(bookingsLink).getByText("3")).toBeInTheDocument();
-    expect(bookingsLink).toHaveTextContent("1 active");
-    expect(bookingsLink).toHaveTextContent("1 completed · 1 rejected");
-    expect(bookingsLink).not.toHaveTextContent(/pending/i);
-    expect(bookingsLink).not.toHaveTextContent(/past date/i);
-    expect(bookingsLink).not.toHaveTextContent(/cancelled/i);
-    expect(bookingsLink).not.toHaveTextContent(/expired/i);
+    const dashboard = await getAdminDashboardData();
+    expect(dashboard.bookingSummary.totalBookings).toBe(3);
+    expect(dashboard.bookingSummary.activeBookings).toBe(1);
+    expect(dashboard.bookingSummary.completedBookings).toBe(1);
+    expect(dashboard.bookingSummary.rejectedBookings).toBe(1);
+    expect(dashboard.bookingSummary.pendingBookings).toBe(0);
+    expect(dashboard.bookingSummary.pastDateBookings).toBe(0);
+    expect(dashboard.bookingSummary.byStatus.cancelled).toBe(0);
+    expect(dashboard.bookingSummary.byStatus.expired).toBe(0);
   });
 
-  it("renders clean zero-booking copy when no bookings exist", async () => {
+  it("keeps booking summary at zero when no bookings exist", async () => {
     database.rows.mainEvents = [];
-    render(await AdminPage());
-
-    const summary = screen.getByRole("region", { name: "Platform summary" });
-    const bookingsLink = within(summary).getByRole("link", { name: /Total bookings/ });
-    expect(within(bookingsLink).getByText("0")).toBeInTheDocument();
-    expect(bookingsLink).toHaveTextContent("All time");
-    expect(bookingsLink).not.toHaveTextContent(/this month/i);
-    expect(bookingsLink).toHaveTextContent("No bookings yet");
-    expect(bookingsLink).not.toHaveTextContent(/pending|active|completed|rejected|cancelled/i);
+    const dashboard = await getAdminDashboardData();
+    expect(dashboard.bookingSummary.totalBookings).toBe(0);
+    expect(dashboard.bookingSummary.bookingsThisMonth).toBe(0);
+    expect(dashboard.bookingSummary.activeBookings).toBe(0);
+    expect(dashboard.bookingSummary.completedBookings).toBe(0);
   });
 
 });

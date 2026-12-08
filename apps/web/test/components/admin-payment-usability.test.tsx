@@ -16,6 +16,7 @@ vi.mock("@/app/admin/payments/actions", () => ({
   loadAdminPaymentDetailsAction: vi.fn(),
   loadAdminFinanceAttentionQueueAction: vi.fn(),
   loadAdminProviderPayoutBoardAction: vi.fn(),
+  loadAdminSubscriptionsBoardAction: vi.fn(() => new Promise(() => {})),
 }));
 vi.mock("@/lib/admin/payments/admin-payment-client", () => ({
   repairAmbiguousProviderPayoutSetup: vi.fn(),
@@ -187,15 +188,18 @@ it("uses existing references with a simple missing-booking fallback", () => {
   expect(paymentBookingLabel({...payment, bookingCode: "BK-12345678"})).toBe("BK-12345678");
   expect(paymentReferenceLabel(payment)).not.toBe(payment.paymentId);
 });
-it("shows three direct-split cards and plain filters without normal internal references", () => {
+it("shows one admin queue card and plain filters without normal internal references", () => {
   render(<PaymentMonitoringClient initialPage={page} initialAttention={queue} initialPayoutBoard={emptyPayoutBoard} />);
   const statistics = screen.getByRole("region", {name: "Payment statistics"});
-  for (const label of ["FEASTA fees available", "FEASTA fees withdrawn", "Pending payments"]) expect(within(statistics).getByText(label)).toBeInTheDocument();
+  expect(within(statistics).getByRole("button", {name: "Uncredited subscription payments"})).toHaveTextContent("0");
+  expect(within(statistics).queryByText("Financial reconciliation cases")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText("Failed provider payouts")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText("FEASTA fees available")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText("FEASTA fees withdrawn")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText("Pending payments")).not.toBeInTheDocument();
   expect(within(statistics).queryByText("Net customer payments")).not.toBeInTheDocument();
   expect(within(statistics).queryByText("Failed payments")).not.toBeInTheDocument();
-  expect(within(statistics).queryByText("Needs review")).not.toBeInTheDocument();
   expect(within(statistics).queryByText("Refunded amount")).not.toBeInTheDocument();
-  expect(within(statistics).queryByText("Failed provider payouts")).not.toBeInTheDocument();
   expect(screen.queryByRole("heading", {name: "Provider payout issues"})).not.toBeInTheDocument();
   const select = screen.getByRole("combobox", {name: "Review status"});
   expect(within(select).getAllByRole("option").map(option => option.textContent?.trim())).toEqual(["All", "Needs review", "No issues"]);
@@ -204,7 +208,37 @@ it("shows three direct-split cards and plain filters without normal internal ref
   expect(screen.queryByRole("button", {name: "Request refund"})).not.toBeInTheDocument();
   expect(screen.getByRole("columnheader", {name: "Date"})).toBeInTheDocument();
   expect(screen.getByRole("columnheader", {name: "Issue"})).toBeInTheDocument();
+  expect(
+    screen.getAllByRole("button", {name: `View payment ${paymentReferenceLabel(payment)}`}).length,
+  ).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", {name: "View details"})).not.toBeInTheDocument();
 });
+
+it("keeps the Issue column but hides No issues filler on clean payment rows", () => {
+  const cleanPayment: AdminPayment = {
+    ...payment,
+    issues: [],
+  };
+
+  render(
+    <PaymentMonitoringClient
+      initialPage={{...page, payments: [cleanPayment]}}
+      initialAttention={queue}
+      initialPayoutBoard={emptyPayoutBoard}
+    />,
+  );
+
+  const table = screen.getByRole("table", {name: "Payment monitoring records"});
+  expect(within(table).getByRole("columnheader", {name: "Issue"})).toBeInTheDocument();
+  expect(within(table).queryByText("No issues")).not.toBeInTheDocument();
+  expect(within(table).queryByText("Missing booking")).not.toBeInTheDocument();
+  expect(
+    screen.getAllByRole("button", {
+      name: `View payment ${paymentReferenceLabel(cleanPayment)}`,
+    }).length,
+  ).toBeGreaterThan(0);
+});
+
 it("distinguishes original payment amounts from completed refunds and labels FEASTA fee", () => {
   const refundedPayment: AdminPayment = {
     ...payment,
@@ -308,7 +342,7 @@ it("formats payment dates on two lines in Philippine time", () => {
   expect(within(table).getByText("12:13 PM"))
     .toBeInTheDocument();
 });
-it("keeps platform revenue reports out of payment monitoring while showing available fees", () => {
+it("keeps platform revenue reports out of payment monitoring and keeps fee amounts on the fees tab", async () => {
   render(
     <PaymentMonitoringClient
       initialPage={page}
@@ -335,10 +369,20 @@ it("keeps platform revenue reports out of payment monitoring while showing avail
     name: "Payment statistics",
   });
 
-  expect(within(statistics).getByText("FEASTA fees available"))
-    .toBeInTheDocument();
+  expect(within(statistics).queryByText("FEASTA fees available"))
+    .not.toBeInTheDocument();
+  expect(within(statistics).queryByText("Financial reconciliation cases"))
+    .not.toBeInTheDocument();
+  expect(within(statistics).queryByText("₱1,250.00"))
+    .not.toBeInTheDocument();
 
-  expect(within(statistics).getByText("₱1,250.00"))
+  await userEvent.click(
+    screen.getByRole("tab", {name: /FEASTA service fees/i}),
+  );
+  expect(
+    screen.getByRole("heading", {name: "FEASTA service fees"}),
+  ).toBeVisible();
+  expect(within(screen.getByRole("tabpanel", {name: /FEASTA service fees/i})).getByText("₱1,250.00"))
     .toBeInTheDocument();
 });
 it("has one overview, a labelled dialog, payment method, booking link, and collapsed technical history", async () => {
@@ -432,14 +476,17 @@ it("keeps payout review and validated setup-repair actions", async () => {
   await userEvent.click(screen.getByRole("button", {name: "Repair payout setup"}));
   expect(repair).toHaveBeenCalledWith(item);
 });
-it("loading uses the same three primary cards", () => {
+it("loading uses the same uncredited subscription queue card", () => {
   render(<AdminPaymentsLoading />);
   const statistics = screen.getByRole("region", {name: "Loading payment statistics"});
-  for (const label of ["FEASTA fees available", "FEASTA fees withdrawn", "Pending payments"]) expect(within(statistics).getByText(label)).toBeInTheDocument();
+  expect(within(statistics).getByText("Uncredited subscription payments")).toBeInTheDocument();
+  expect(within(statistics).queryByText("Financial reconciliation cases")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText("Failed provider payouts")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText("FEASTA fees available")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText("FEASTA fees withdrawn")).not.toBeInTheDocument();
+  expect(within(statistics).queryByText("Pending payments")).not.toBeInTheDocument();
   expect(within(statistics).queryByText("Net customer payments")).not.toBeInTheDocument();
   expect(within(statistics).queryByText("Failed payments")).not.toBeInTheDocument();
-  expect(within(statistics).queryByText("Needs review")).not.toBeInTheDocument();
   expect(within(statistics).queryByText("Refunded amount")).not.toBeInTheDocument();
   expect(within(statistics).queryByText("Payments to review")).not.toBeInTheDocument();
-  expect(within(statistics).queryByText("Failed provider payouts")).not.toBeInTheDocument();
 });

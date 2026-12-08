@@ -28,6 +28,7 @@ import {
 } from "@/app/admin/reports/actions";
 import {BookingDetailsDrawer} from "@/components/admin/bookings/booking-details-drawer";
 import {PaymentDetailsDrawer} from "@/components/admin/payments/payment-details-drawer";
+import {paymentReferenceLabel} from "@/components/admin/payments/payment-formatters";
 import {
   ReportRecordDetailsDrawer,
   type SelectedReportRecordDetail,
@@ -48,6 +49,8 @@ import {
 import type {AdminBooking} from "@/lib/admin/bookings/admin-booking-types";
 import type {AdminPaymentDetails} from "@/lib/admin/payments/admin-payment-types";
 import {
+  ADMIN_REPORT_DIRECTORY_LIMIT_HINT,
+  ADMIN_REPORT_RECORD_LIMIT_HINT,
   buildPrintableReportSpec,
   DEFAULT_BOOKINGS_REPORT_FILTERS,
   DEFAULT_FEE_WITHDRAWALS_FILTERS,
@@ -55,6 +58,7 @@ import {
   DEFAULT_PROVIDER_SUBSCRIPTIONS_FILTERS,
   DEFAULT_SERVICE_FEES_FILTERS,
   DEFAULT_USERS_DIRECTORY_FILTERS,
+  shortenAdminReportReference,
   type AdminReportModuleDatePreset,
   type AdminReportModuleId,
   type AdminReportModulePayload,
@@ -123,21 +127,21 @@ const REPORT_TABS: readonly ReportTabMeta[] = [
     id: "bookings",
     label: "Bookings & Cancellations",
     description:
-      "Submitted platform bookings, event dates, statuses, payments, and cancellations.",
+      "Bookings submitted in the selected period, with event dates, statuses, payments, and cancellations.",
     Icon: CalendarDays,
   },
   {
     id: "providers",
     label: "Provider Performance",
     description:
-      "Providers ranked by booking volume, highest ratings, completed events, and gross value.",
+      "Providers with booking or payment activity in the selected period, ranked by volume, ratings, completed events, and gross value. Ratings are all-time.",
     Icon: Award,
   },
   {
     id: "users",
     label: "Users Directory",
     description:
-      "Registered FEASTA customer and provider accounts with activity and status.",
+      "Registered FEASTA customer and provider accounts. Bookings / requests counts customer bookings and provider requests.",
     Icon: Users,
   },
 ];
@@ -781,6 +785,13 @@ export function AdminReportsWorkspaceClient({
               </div>
             ) : null}
 
+            {activeTab === "service_fees" &&
+            serviceFeesFilters.datePreset === "all_time" ? (
+              <p className="text-xs font-medium text-muted-foreground">
+                {ADMIN_REPORT_RECORD_LIMIT_HINT}
+              </p>
+            ) : null}
+
             {activeTab === "fee_withdrawals" ? (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <DatePresetSelect
@@ -860,6 +871,13 @@ export function AdminReportsWorkspaceClient({
               </div>
             ) : null}
 
+            {activeTab === "fee_withdrawals" &&
+            feeWithdrawalsFilters.datePreset === "all_time" ? (
+              <p className="text-xs font-medium text-muted-foreground">
+                {ADMIN_REPORT_RECORD_LIMIT_HINT}
+              </p>
+            ) : null}
+
             {activeTab === "subscriptions" ? (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <DatePresetSelect
@@ -919,6 +937,13 @@ export function AdminReportsWorkspaceClient({
               </div>
             ) : null}
 
+            {activeTab === "subscriptions" &&
+            subscriptionsFilters.datePreset === "all_time" ? (
+              <p className="text-xs font-medium text-muted-foreground">
+                {ADMIN_REPORT_RECORD_LIMIT_HINT}
+              </p>
+            ) : null}
+
             {activeTab === "bookings" ? (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <DatePresetSelect
@@ -970,6 +995,13 @@ export function AdminReportsWorkspaceClient({
                   onReset={resetActiveFilters}
                 />
               </div>
+            ) : null}
+
+            {activeTab === "bookings" &&
+            bookingsFilters.datePreset === "all_time" ? (
+              <p className="text-xs font-medium text-muted-foreground">
+                {ADMIN_REPORT_RECORD_LIMIT_HINT}
+              </p>
             ) : null}
 
             {activeTab === "providers" ? (
@@ -1041,6 +1073,13 @@ export function AdminReportsWorkspaceClient({
                   onReset={resetActiveFilters}
                 />
               </div>
+            ) : null}
+
+            {activeTab === "providers" &&
+            providersFilters.datePreset === "all_time" ? (
+              <p className="text-xs font-medium text-muted-foreground">
+                {ADMIN_REPORT_RECORD_LIMIT_HINT}
+              </p>
             ) : null}
 
             {activeTab === "users" ? (
@@ -1133,6 +1172,12 @@ export function AdminReportsWorkspaceClient({
               </div>
             ) : null}
 
+            {activeTab === "users" ? (
+              <p className="text-xs font-medium text-muted-foreground">
+                {ADMIN_REPORT_DIRECTORY_LIMIT_HINT}
+              </p>
+            ) : null}
+
             {activeTab !== "users" &&
             getDateFilters(
               activeTab,
@@ -1214,7 +1259,9 @@ export function AdminReportsWorkspaceClient({
                       ? "lg:grid-cols-3"
                       : printableSpec.summary.length === 5
                         ? "lg:grid-cols-5"
-                        : "lg:grid-cols-4",
+                        : printableSpec.summary.length === 6
+                          ? "lg:grid-cols-3"
+                          : "lg:grid-cols-4",
                   )}
                 >
                   {printableSpec.summary.map((item) => (
@@ -1326,18 +1373,17 @@ function SubModuleTableView({
           columns={SERVICE_FEE_COLUMNS}
           onViewDetails={onViewServiceFeeDetails}
           getRowLabel={(row) =>
-            row.bookingCode && row.bookingCode !== "Booking unavailable"
-              ? row.bookingCode
-              : row.customerName
+            paymentReferenceLabel({paymentId: row.id})
           }
           renderMobileRow={(row) => (
             <MobileReportCard
-              title={row.bookingCode}
-              subtitle={`${row.dateLabel} · ${row.paymentTypeLabel}`}
+              title={paymentReferenceLabel({paymentId: row.id})}
+              subtitle={`${row.bookingCode} · ${row.paymentTypeLabel}`}
               badge={row.statusLabel}
               highlight={row.netFeeFormatted}
               highlightLabel="Net FEASTA fee"
               fields={[
+                ["Date", row.dateLabel],
                 ["Customer", row.customerName],
                 ["Provider", row.providerName],
                 ["Customer paid", row.customerPaidFormatted],
@@ -1345,11 +1391,7 @@ function SubModuleTableView({
                 ["Fee refunded", row.feeRefundedFormatted],
               ]}
               onViewDetails={() => onViewServiceFeeDetails(row)}
-              viewDetailsLabel={
-                row.bookingCode && row.bookingCode !== "Booking unavailable"
-                  ? row.bookingCode
-                  : row.customerName
-              }
+              viewDetailsLabel={paymentReferenceLabel({paymentId: row.id})}
             />
           )}
         />
@@ -1364,7 +1406,7 @@ function SubModuleTableView({
           updating={updating}
           caption="FEASTA fee withdrawals report records"
           emptyTitle="No fee withdrawals found"
-          emptyDescription="No FEASTA service fee withdrawals match the selected period and method."
+          emptyDescription="No FEASTA service fee or subscription wallet withdrawals match the selected period, method, and wallet."
           columns={FEE_WITHDRAWAL_COLUMNS}
           onViewDetails={(row) =>
             onViewRecordDetails({
@@ -1373,20 +1415,24 @@ function SubModuleTableView({
               periodLabel: payload.periodLabel,
               currentAvailableFormatted:
                 payload.summary.currentAvailableFormatted,
+              serviceFeesAvailableFormatted:
+                payload.summary.serviceFeesAvailableFormatted,
+              subscriptionsAvailableFormatted:
+                payload.summary.subscriptionsAvailableFormatted,
+              walletSource: payload.filters.source ?? "all",
             })
           }
-          getRowLabel={(row) => row.reference}
+          getRowLabel={(row) => shortenAdminReportReference(row.reference)}
           renderMobileRow={(row) => (
             <MobileReportCard
               title={row.accountName}
-              subtitle={row.dateLabel}
-              badge={row.statusLabel}
+              subtitle={`${row.dateLabel}${row.sourceLabel ? ` · ${row.sourceLabel}` : ""}`}
+              badge={row.methodLabel}
               highlight={row.amountFormatted}
               highlightLabel="Withdrawn"
               fields={[
-                ["Method", row.methodLabel],
                 ["Destination", row.destination],
-                ["Reference", row.reference],
+                ["Reference", shortenAdminReportReference(row.reference)],
               ]}
               onViewDetails={() =>
                 onViewRecordDetails({
@@ -1395,9 +1441,14 @@ function SubModuleTableView({
                   periodLabel: payload.periodLabel,
                   currentAvailableFormatted:
                     payload.summary.currentAvailableFormatted,
+                  serviceFeesAvailableFormatted:
+                    payload.summary.serviceFeesAvailableFormatted,
+                  subscriptionsAvailableFormatted:
+                    payload.summary.subscriptionsAvailableFormatted,
+                  walletSource: payload.filters.source ?? "all",
                 })
               }
-              viewDetailsLabel={row.reference}
+              viewDetailsLabel={shortenAdminReportReference(row.reference)}
             />
           )}
         />
@@ -1423,7 +1474,7 @@ function SubModuleTableView({
                 payload.summary.availableToWithdrawFormatted,
             })
           }
-          getRowLabel={(row) => row.reference}
+          getRowLabel={(row) => shortenAdminReportReference(row.reference)}
           renderMobileRow={(row) => (
             <MobileReportCard
               title={row.providerName}
@@ -1432,7 +1483,7 @@ function SubModuleTableView({
               highlight={row.amountFormatted}
               highlightLabel="Subscription amount"
               fields={[
-                ["Reference", row.reference],
+                ["Reference", shortenAdminReportReference(row.reference)],
                 ["Method", row.methodLabel],
                 ["Billing period", row.periodLabel],
                 ["Wallet sync", row.walletSyncLabel],
@@ -1446,7 +1497,7 @@ function SubModuleTableView({
                     payload.summary.availableToWithdrawFormatted,
                 })
               }
-              viewDetailsLabel={row.reference}
+              viewDetailsLabel={shortenAdminReportReference(row.reference)}
             />
           )}
         />
@@ -1502,7 +1553,7 @@ function SubModuleTableView({
           updating={updating}
           caption="Provider performance and ratings report records"
           emptyTitle="No providers found"
-          emptyDescription="No providers match the selected service category filter."
+          emptyDescription="No providers with booking or payment activity match the selected period and service category."
           columns={PROVIDER_COLUMNS}
           onViewDetails={(row) =>
             onViewRecordDetails({
@@ -1562,7 +1613,7 @@ function SubModuleTableView({
               subtitle={`${row.roleLabel} · Joined ${row.dateJoinedLabel}`}
               badge={row.status}
               highlight={String(row.bookingsCount)}
-              highlightLabel="Bookings"
+              highlightLabel="Bookings / requests"
               fields={[
                 ["Email", row.email],
                 ["Phone", row.phone],
@@ -1645,9 +1696,9 @@ function PaginatedReportTable<T extends {id: string}>({
             size="compact"
             className="whitespace-nowrap"
             onClick={() => onViewDetails(row)}
-            aria-label={`View details for ${getRowLabel(row)}`}
+            aria-label={`View ${getRowLabel(row)}`}
           >
-            View details
+            View
           </Button>
         )}
         renderMobileRow={renderMobileRow}
@@ -1679,15 +1730,26 @@ const SERVICE_FEE_COLUMNS: readonly DataTableColumn<ServiceFeeReportRow>[] = [
     ),
   },
   {
+    id: "payment",
+    header: "Payment",
+    cell: (row) => (
+      <div className="min-w-0">
+        <p className="whitespace-nowrap text-sm font-semibold text-foreground">
+          {paymentReferenceLabel({paymentId: row.id})}
+        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {row.paymentTypeLabel}
+        </p>
+      </div>
+    ),
+  },
+  {
     id: "booking",
     header: "Booking",
     cell: (row) => (
-      <div className="min-w-0">
-        <p className="whitespace-nowrap font-semibold text-foreground">
-          {row.bookingCode}
-        </p>
-        <p className="text-xs text-muted-foreground">{row.paymentTypeLabel}</p>
-      </div>
+      <p className="whitespace-nowrap font-semibold text-foreground">
+        {row.bookingCode}
+      </p>
     ),
   },
   {
@@ -1767,11 +1829,11 @@ const FEE_WITHDRAWAL_COLUMNS: readonly DataTableColumn<FeeWithdrawalReportRow>[]
       header: "Reference",
       cell: (row) => (
         <div className="min-w-0">
-          <p className="break-all font-mono text-xs text-muted-foreground">
-            {row.reference}
+          <p className="whitespace-nowrap font-mono text-xs font-semibold text-foreground">
+            {shortenAdminReportReference(row.reference)}
           </p>
           {row.sourceLabel ? (
-            <p className="mt-0.5 text-xs font-semibold text-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               {row.sourceLabel}
             </p>
           ) : null}
@@ -1808,15 +1870,6 @@ const FEE_WITHDRAWAL_COLUMNS: readonly DataTableColumn<FeeWithdrawalReportRow>[]
         </span>
       ),
     },
-    {
-      id: "status",
-      header: "Status",
-      cell: (row) => (
-        <Badge tone="success" shape="rounded" size="compact">
-          {row.statusLabel}
-        </Badge>
-      ),
-    },
   ];
 
 const SUBSCRIPTION_COLUMNS: readonly DataTableColumn<ProviderSubscriptionReportRow>[] =
@@ -1834,8 +1887,8 @@ const SUBSCRIPTION_COLUMNS: readonly DataTableColumn<ProviderSubscriptionReportR
       id: "reference",
       header: "Reference",
       cell: (row) => (
-        <span className="break-all font-mono text-xs text-muted-foreground">
-          {row.reference}
+        <span className="whitespace-nowrap font-mono text-xs font-semibold text-foreground">
+          {shortenAdminReportReference(row.reference)}
         </span>
       ),
     },
@@ -2100,7 +2153,7 @@ const USER_COLUMNS: readonly DataTableColumn<UsersDirectoryReportRow>[] = [
   },
   {
     id: "bookings",
-    header: "Bookings",
+    header: "Bookings / requests",
     cell: (row) => (
       <span className="font-semibold tabular-nums">{row.bookingsCount}</span>
     ),
@@ -2303,9 +2356,9 @@ function MobileReportCard({
         size="compact"
         className="mt-1 w-full"
         onClick={onViewDetails}
-        aria-label={`View details for ${viewDetailsLabel}`}
+        aria-label={`View ${viewDetailsLabel}`}
       >
-        View details
+        View
       </Button>
     </article>
   );

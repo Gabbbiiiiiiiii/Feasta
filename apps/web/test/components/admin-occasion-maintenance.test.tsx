@@ -108,11 +108,8 @@ describe("Admin occasion maintenance", () => {
       name: "Deactivate Event Type: Wedding",
     });
 
-    expect(
-      await within(dialog).findByText(
-        "Safety checks passed. You can deactivate this event type."
-      )
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByLabelText("Lifecycle reason"))
+      .toBeInTheDocument();
 
     expect(api.changeAdminOccasionState).not.toHaveBeenCalled();
 
@@ -126,13 +123,7 @@ describe("Admin occasion maintenance", () => {
     );
 
     await userEvent.click(
-      within(dialog).getByRole("button", {name: "Deactivate"})
-    );
-
-    expect(api.changeAdminOccasionState).not.toHaveBeenCalled();
-
-    await userEvent.click(
-      screen.getByRole("button", {name: "Deactivate occasion"})
+      within(dialog).getByRole("button", {name: "Deactivate occasion"})
     );
 
     await waitFor(() => {
@@ -166,7 +157,7 @@ describe("Admin occasion maintenance", () => {
     await openLifecycle("Wedding");
     const dialog = screen.getByRole("dialog", {name: "Deactivate Event Type: Wedding"});
     expect(await within(dialog).findByText("Booking dependencies require review before deactivation.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", {name: "Deactivate"})).toBeDisabled();
+    expect(within(dialog).getByRole("button", {name: "Deactivate occasion"})).toBeDisabled();
     expect(api.inspectAdminOccasionAtomicReadiness).toHaveBeenCalledWith({occasionId: "wedding", action: "deactivate",
       expectedOccasionRevision: 3, expectedCatalogRevision: 7});
     expect(api.changeAdminOccasionState).not.toHaveBeenCalled();
@@ -183,7 +174,7 @@ describe("Admin occasion maintenance", () => {
     expect(within(dialog).getByText("Customer withdrawal protection still required.")).toBeInTheDocument();
     expect(within(dialog).queryByText("Approved occasion identity verified.")).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/Verified for this check/)).not.toBeInTheDocument();
-    expect(within(dialog).getByRole("button", {name: "Activate"})).toBeDisabled();
+    expect(within(dialog).getByRole("button", {name: "Activate occasion"})).toBeDisabled();
     expect(api.inspectAdminOccasionAtomicReadiness).toHaveBeenCalledWith({
       action: "activate", occasionId: "birthday",
       expectedOccasionRevision: 2, expectedCatalogRevision: 7});
@@ -196,7 +187,7 @@ describe("Admin occasion maintenance", () => {
     await openLifecycle("Birthday");
     const dialog = screen.getByRole("dialog", {name: "Activate Event Type: Birthday"});
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Readiness could not be verified");
-    expect(within(dialog).getByRole("button", {name: "Activate"})).toBeDisabled();
+    expect(within(dialog).getByRole("button", {name: "Activate occasion"})).toBeDisabled();
     expect(api.saveAdminOccasion).not.toHaveBeenCalled();
   });
   it("legacy readiness cannot authorize atomic activation", async () => {
@@ -225,7 +216,7 @@ describe("Admin occasion maintenance", () => {
     expect(within(dialog).queryByText("Approved.")).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/Verified for this check/)).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", {
-      name: "Activate"
+      name: "Activate occasion"
     })).toBeDisabled();
 
     expect(within(dialog).queryByLabelText(
@@ -271,18 +262,16 @@ describe("Admin occasion maintenance", () => {
     const dialog = screen.getByRole("dialog", {
       name: "Activate Event Type: Birthday"
     });
-    expect(await within(dialog).findByText("Ready for activation")).toBeInTheDocument();
+    expect(await within(dialog).findByLabelText("Lifecycle reason")).toBeInTheDocument();
     expect(within(dialog).queryByText("Approved.")).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/Verified for this check/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Ready for activation")).not.toBeInTheDocument();
 
     fireEvent.change(within(dialog).getByLabelText("Lifecycle reason"), {
       target: {value: "Approved by administrator after inventory review"}
     });
 
     await userEvent.click(within(dialog).getByRole("button", {
-      name: "Activate"
-    }));
-    await userEvent.click(screen.getByRole("button", {
       name: "Activate occasion"
     }));
 
@@ -490,7 +479,7 @@ describe("Admin occasion maintenance", () => {
     )).toBeInTheDocument();
 
     expect(within(dialog).getByRole("button", {
-      name: "Deactivate",
+      name: "Deactivate occasion",
     })).toBeDisabled();
 
     expect(api.changeAdminOccasionState).not.toHaveBeenCalled();
@@ -689,7 +678,7 @@ describe("Admin occasion maintenance", () => {
     )).not.toBeInTheDocument();
 
     expect(within(dialog).getByRole("button", {
-      name: "Activate"
+      name: "Activate occasion"
     })).toBeDisabled();
 
     expect(api.changeAdminOccasionState).not.toHaveBeenCalled();

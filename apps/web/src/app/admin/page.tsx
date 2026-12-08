@@ -1,15 +1,15 @@
 import {
   ArrowUpRight,
   Award,
-  CalendarDays,
+  Ban,
   ChevronRight,
   CircleAlert,
   ClipboardList,
+  RotateCcw,
   ShieldCheck,
   Star,
   Store,
   TrendingUp,
-  Users,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -55,37 +55,6 @@ export default async function AdminPage() {
         aria-label="Platform summary"
       >
         <Link
-          href="/admin/users"
-          className="grid min-w-0 rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <SummaryCard
-            label="Total users"
-            supportingMetric={`${numberFormatter.format(dashboard.statistics.customerAccounts)} customers · ${numberFormatter.format(dashboard.statistics.providerAccounts)} providers`}
-            value={numberFormatter.format(dashboard.statistics.totalUsers)}
-            icon={<Users aria-hidden="true" className="size-6" />}
-          />
-        </Link>
-
-        <Link
-          href="/admin/bookings"
-          className="grid min-w-0 rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <SummaryCard
-            label="Total bookings"
-            subtitle={
-              dashboard.bookingSummary.bookingsThisMonth > 0
-                ? `All time · +${numberFormatter.format(dashboard.bookingSummary.bookingsThisMonth)} this month`
-                : "All time"
-            }
-            supportingMetric={
-              <TotalBookingsBreakdown summary={dashboard.bookingSummary} />
-            }
-            value={numberFormatter.format(dashboard.bookingSummary.totalBookings)}
-            icon={<CalendarDays aria-hidden="true" className="size-6" />}
-          />
-        </Link>
-
-        <Link
           href="/admin/providers"
           className="grid min-w-0 rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -115,6 +84,44 @@ export default async function AdminPage() {
             }
           />
         </Link>
+
+        <Link
+          href="/admin/users?accountStatus=restricted"
+          className="grid min-w-0 rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <SummaryCard
+            label="Restricted accounts"
+            supportingMetric="Blocked or disabled accounts"
+            value={numberFormatter.format(
+              dashboard.operationsOverview.restrictedAccounts,
+            )}
+            icon={<Ban aria-hidden="true" className="size-6" />}
+            className={
+              dashboard.operationsOverview.restrictedAccounts > 0
+                ? "border-amber-300 bg-amber-50/40"
+                : undefined
+            }
+          />
+        </Link>
+
+        <Link
+          href="/admin/bookings?tab=cancellations"
+          className="grid min-w-0 rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <SummaryCard
+            label="Cancellations needing review"
+            supportingMetric="Open cancellations & refunds queue"
+            value={numberFormatter.format(
+              dashboard.operationsOverview.cancellationsNeedingReview,
+            )}
+            icon={<RotateCcw aria-hidden="true" className="size-6" />}
+            className={
+              dashboard.operationsOverview.cancellationsNeedingReview > 0
+                ? "border-amber-300 bg-amber-50/40"
+                : undefined
+            }
+          />
+        </Link>
       </section>
 
       <section className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.85fr)_minmax(320px,1fr)]">
@@ -134,64 +141,6 @@ export default async function AdminPage() {
         </aside>
       </section>
     </div>
-  );
-}
-
-function TotalBookingsBreakdown({
-  summary,
-}: {
-  summary: AdminDashboardData["bookingSummary"];
-}) {
-  const openItems = [
-    summary.activeBookings > 0
-      ? `${numberFormatter.format(summary.activeBookings)} active`
-      : null,
-    summary.pendingBookings > 0
-      ? `${numberFormatter.format(summary.pendingBookings)} pending`
-      : null,
-    summary.pastDateBookings > 0
-      ? `${numberFormatter.format(summary.pastDateBookings)} past date`
-      : null,
-  ].filter((item): item is string => item !== null);
-
-  const outcomeItems = [
-    summary.completedBookings > 0
-      ? `${numberFormatter.format(summary.completedBookings)} completed`
-      : null,
-    summary.rejectedBookings > 0
-      ? `${numberFormatter.format(summary.rejectedBookings)} rejected`
-      : null,
-    summary.byStatus.cancelled > 0
-      ? `${numberFormatter.format(summary.byStatus.cancelled)} cancelled`
-      : null,
-    summary.byStatus.expired > 0
-      ? `${numberFormatter.format(summary.byStatus.expired)} expired`
-      : null,
-  ].filter((item): item is string => item !== null);
-
-  if (openItems.length === 0 && outcomeItems.length === 0) {
-    return <span className="text-xs leading-5">No bookings yet</span>;
-  }
-
-  const rows: string[][] = [];
-  if (openItems.length > 0) rows.push(openItems);
-  for (let index = 0; index < outcomeItems.length; index += 2) {
-    rows.push(outcomeItems.slice(index, index + 2));
-  }
-
-  return (
-    <span className="grid gap-0.5 text-xs leading-5">
-      {rows.map((row, rowIndex) => (
-        <span key={rowIndex}>
-          {row.map((item, itemIndex) => (
-            <span key={item} className="whitespace-nowrap">
-              {itemIndex > 0 ? " · " : null}
-              {item}
-            </span>
-          ))}
-        </span>
-      ))}
-    </span>
   );
 }
 

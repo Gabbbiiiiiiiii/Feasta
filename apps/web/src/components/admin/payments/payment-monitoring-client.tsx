@@ -1,11 +1,10 @@
 "use client";
 
 import {
-  ArrowDownToLine,
   ArrowUpRight,
-  Clock3,
   CreditCard,
   Crown,
+  RefreshCw,
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
@@ -69,7 +68,6 @@ import {
 import {PageHeading} from "@/components/layout/page-heading";
 import {Button} from "@/components/ui/button";
 import {Select} from "@/components/ui/select";
-import {SensitiveAmount} from "@/components/ui/sensitive-amount";
 import type {
   AdminFinanceAttentionQueue,
   AdminPayment,
@@ -505,11 +503,7 @@ function PaymentMonitoringClient({
         cell: (payment) =>
           payment.issues.length > 0 ? (
             <PaymentIssueBadges issues={payment.issues} compact />
-          ) : (
-            <span className="whitespace-nowrap text-sm text-muted-foreground">
-              No issues
-            </span>
-          ),
+          ) : null,
       },
     ],
     [],
@@ -541,11 +535,6 @@ function PaymentMonitoringClient({
   const availablePaymentStatuses =
     page.statistics.availableStatuses ?? PAYMENT_STATUS_ORDER;
 
-  const pendingFilterStatus: AdminPaymentStatusFilter =
-    availablePaymentStatuses.includes("processing")
-      ? "processing"
-      : "pending";
-
   return (
     <div className="grid min-w-0 gap-6">
       <PageHeading
@@ -563,82 +552,24 @@ function PaymentMonitoringClient({
       />
 
       <section
-        className={cn(
-          "grid gap-4",
-          subscriptionsBoard ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3",
-        )}
+        className="grid gap-4 sm:grid-cols-1 lg:max-w-md"
         aria-label="Payment statistics"
       >
         <SummaryCard
-          label="FEASTA fees available"
-          tooltip="Withdrawable FEASTA platform service fee balance."
-          value={
-            <SensitiveAmount
-              label="FEASTA fees available"
-              value={payoutBoard.companyCommission.formattedAvailableBalance}
-            />
+          label="Uncredited subscription payments"
+          subtitle="Paid checkouts waiting for admin credit sync"
+          value={(
+            subscriptionsBoard?.stats.uncreditedPaidCount ?? 0
+          ).toLocaleString("en-PH")}
+          icon={<RefreshCw className="size-5" />}
+          loading={isPending || subscriptionsBoardLoading}
+          disabled={isPending || subscriptionsBoardLoading}
+          onClick={() => selectWorkspaceTab("subscriptions")}
+          className={
+            (subscriptionsBoard?.stats.uncreditedPaidCount ?? 0) > 0
+              ? "border-amber-300 bg-amber-50/40"
+              : undefined
           }
-          icon={<Wallet className="size-5" />}
-        />
-
-        <SummaryCard
-          label="FEASTA fees withdrawn"
-          tooltip="Total FEASTA service fees already withdrawn."
-          value={
-            <SensitiveAmount
-              label="FEASTA fees withdrawn"
-              value={payoutBoard.companyCommission.formattedWithdrawn}
-            />
-          }
-          icon={<ArrowDownToLine className="size-5" />}
-        />
-
-        {subscriptionsBoard ? (
-          <SummaryCard
-            label="Subscription funds available"
-            tooltip="Withdrawable FEASTA provider subscription revenue, kept separate from booking service fees."
-            value={
-              <SensitiveAmount
-                label="Subscription funds available"
-                value={subscriptionsBoard.wallet.formattedAvailableBalance}
-              />
-            }
-            supportingMetric={
-              <button
-                type="button"
-                onClick={() => selectWorkspaceTab("subscriptions")}
-                className="font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                {subscriptionsBoard.stats.activePremiumCount} active Premium
-              </button>
-            }
-            icon={<Crown className="size-5" />}
-          />
-        ) : null}
-
-        <SummaryCard
-          label="Pending payments"
-          tooltip="Awaiting checkout or gateway confirmation."
-          value={
-            <span className="tabular-nums">
-              {page.statistics.pendingProcessingCount}
-            </span>
-          }
-          supportingMetric={
-            page.statistics.pendingProcessingCount > 0 ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("payments");
-                  applyFilters({status: pendingFilterStatus});
-                }}
-                className="font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                View pending payments
-              </button>
-            ) : undefined
-          }
-          icon={<Clock3 className="size-5" />}
         />
       </section>
 
@@ -840,8 +771,9 @@ function PaymentMonitoringClient({
                 size="compact"
                 className="whitespace-nowrap"
                 onClick={() => openPaymentDetails(payment)}
+                aria-label={`View payment ${paymentReferenceLabel(payment)}`}
               >
-                View details
+                View
               </Button>
             )}
             renderMobileRow={(payment) => (
