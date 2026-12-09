@@ -4,6 +4,8 @@ import '../../authentication/application/google_policy_loader.dart';
 import '../../authentication/domain/google_consent.dart';
 import '../screens/legal_document_screen.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_typography.dart';
 import 'feasta_google_auth_button.dart';
 
 enum _PolicyState { loading, ready, error }
@@ -13,6 +15,7 @@ class GoogleConsentButton extends StatefulWidget {
     required this.onPressed,
     this.isLoading = false,
     this.loader = loadCurrentLegalDocument,
+    this.onRetry,
     this.buttonKey,
     super.key,
   });
@@ -20,6 +23,7 @@ class GoogleConsentButton extends StatefulWidget {
   final bool isLoading;
   final Key? buttonKey;
   final LegalDocumentLoader loader;
+  final VoidCallback? onRetry;
   @override
   State<GoogleConsentButton> createState() => _GoogleConsentButtonState();
 }
@@ -69,6 +73,14 @@ class _GoogleConsentButtonState extends State<GoogleConsentButton> {
     }
   }
 
+  void _handleRetry() {
+    if (widget.onRetry != null) {
+      widget.onRetry!();
+      return;
+    }
+    _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     final consent = _consent;
@@ -92,12 +104,12 @@ class _GoogleConsentButtonState extends State<GoogleConsentButton> {
                   widget.onPressed!(visible ? consent : null);
                 },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.sm),
         if (consent != null)
           Text.rich(
             key: _disclosureKey,
             TextSpan(
-              style: const TextStyle(
+              style: AppTypography.bodySmall.copyWith(
                 fontSize: 13,
                 height: 1.5,
                 color: AppColors.secondaryTextAccessible,
@@ -109,25 +121,33 @@ class _GoogleConsentButtonState extends State<GoogleConsentButton> {
                 for (var i = 0; i < 2; i++) ...[
                   if (i == 1) const TextSpan(text: ' and acknowledge its '),
                   WidgetSpan(
-                    alignment: PlaceholderAlignment.middle,
-                    child: InkWell(
-                      onTap: () {
-                        final snapshot = consent.documents[i];
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => LegalDocumentScreen(
-                              document: FeastaLegalDocument.values[i],
-                              loader: (_) async => snapshot,
+                    alignment: PlaceholderAlignment.baseline,
+                    baseline: TextBaseline.alphabetic,
+                    child: Semantics(
+                      link: true,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(4),
+                        onTap: () {
+                          final snapshot = consent.documents[i];
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => LegalDocumentScreen(
+                                document: FeastaLegalDocument.values[i],
+                                loader: (_) async => snapshot,
+                              ),
                             ),
+                          );
+                        },
+                        child: Text(
+                          i == 0 ? 'Terms of Service' : 'Privacy Policy',
+                          style: AppTypography.bodySmall.copyWith(
+                            fontSize: 13,
+                            height: 1.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.accent,
+                            decoration: TextDecoration.underline,
+                            decorationColor: AppColors.accent,
                           ),
-                        );
-                      },
-                      child: Text(
-                        i == 0 ? 'Terms of Service' : 'Privacy Policy',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.primary,
-                          decoration: TextDecoration.underline,
                         ),
                       ),
                     ),
@@ -141,22 +161,28 @@ class _GoogleConsentButtonState extends State<GoogleConsentButton> {
         else if (_policyState == _PolicyState.loading)
           Semantics(
             liveRegion: true,
-            child: const Text(
+            child: Text(
               'Loading Terms and Privacy Policy\u2026',
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: AppTypography.bodySmall.copyWith(
                 fontSize: 13,
                 color: AppColors.secondaryTextAccessible,
               ),
             ),
           )
         else ...[
-          const Text(
+          Text(
             'Current policies are unavailable. You can review and agree after sign-in.',
             textAlign: TextAlign.center,
+            style: AppTypography.bodySmall.copyWith(
+              fontSize: 13,
+              height: 1.45,
+              color: AppColors.secondaryTextAccessible,
+            ),
           ),
+          const SizedBox(height: AppSpacing.xxs),
           TextButton(
-            onPressed: _load,
+            onPressed: _handleRetry,
             child: const Text('Retry Google policies'),
           ),
         ],

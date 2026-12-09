@@ -128,6 +128,71 @@ void main() {
 
       expect(find.text('Provider response'), findsOneWidget);
     });
+
+    testWidgets(
+      'renders reviewerName, trusted profile avatar with initials fallback, and Verified booking badge',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            textScale: 2,
+            data: {
+              'reviewerName': 'Maria Santos',
+              'reviewerAvatarUrl':
+                  'https://lh3.googleusercontent.com/a/maria-photo=s96-c',
+              'isVerifiedBooking': true,
+              'rating': 5,
+              'comment': 'Warm team and punctual setup.',
+              'createdAt': Timestamp.fromDate(DateTime(2026, 10, 22)),
+            },
+          ),
+        );
+
+        final image = tester.widget<Image>(find.byType(Image));
+        expect(
+          (image.image as NetworkImage).url,
+          'https://lh3.googleusercontent.com/a/maria-photo=s96-c',
+        );
+        expect(find.text('Maria Santos'), findsOneWidget);
+        expect(find.text('Verified booking'), findsOneWidget);
+        expect(find.text('Oct 22, 2026'), findsOneWidget);
+
+        await tester.pumpAndSettle();
+        // When network image fails in tests, falls back cleanly to initials.
+        expect(find.text('MS'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test('trustedReviewAvatarUrl allows only known HTTPS avatar hosts', () {
+      expect(
+        trustedReviewAvatarUrl(
+          'https://lh3.googleusercontent.com/a/sample=s96-c',
+        ),
+        'https://lh3.googleusercontent.com/a/sample=s96-c',
+      );
+      expect(
+        trustedReviewAvatarUrl(
+          'https://firebasestorage.googleapis.com/v0/b/feasta/o/users%2Fu1%2Fprofile%2Favatar.jpg?alt=media',
+        ),
+        'https://firebasestorage.googleapis.com/v0/b/feasta/o/users%2Fu1%2Fprofile%2Favatar.jpg?alt=media',
+      );
+      expect(
+        trustedReviewAvatarUrl(
+          'https://res.cloudinary.com/feasta/image/upload/v1/avatar.jpg',
+        ),
+        'https://res.cloudinary.com/feasta/image/upload/v1/avatar.jpg',
+      );
+      for (final bad in [
+        null,
+        '',
+        'http://lh3.googleusercontent.com/a/sample',
+        'javascript:alert(1)',
+        'https://evil.example/pixel.png',
+        'https://user:pass@res.cloudinary.com/a.jpg',
+      ]) {
+        expect(trustedReviewAvatarUrl(bad), isNull);
+      }
+    });
   });
 
   group('formatProviderReviewDate', () {

@@ -32,7 +32,7 @@ vi.mock("@/lib/firebase/admin", () => ({adminDb: {
 }}));
 vi.mock("@/app/customer/favorites/actions", () => ({setProviderFavoriteAction: vi.fn()}));
 
-import {getPublicReviewPage, decodePublicReviewCursor} from "@/lib/customer/providers/public-review-service";
+import {getPublicReviewPage, decodePublicReviewCursor, safePublicReviewerAvatarUrl} from "@/lib/customer/providers/public-review-service";
 import {publicReviewSummary} from "@/lib/customer/providers/public-review-summary";
 import {ProviderPublicReviews} from "@/components/customer/providers/provider-public-reviews";
 import {ProviderLogoCard} from "@/components/customer/providers/provider-logo-card";
@@ -59,6 +59,14 @@ beforeEach(() => {
   mocks.records.clear();
   mocks.records.set("providers/provider", {...provider, ...counters});
   mocks.records.set("users/owner", owner);
+  mocks.records.set("users/customer", {
+    role: "customer",
+    firstName: "Maria",
+    lastName: "Santos",
+    email: "private@example.test",
+    phoneNumber: "+639171234567",
+    profileImageUrl: "https://lh3.googleusercontent.com/a/maria-avatar=s96-c",
+  });
   mocks.records.set("providerRequests/request", {providerId: "provider", customerId: "customer", mainEventId: "event", status: "completed"});
   mocks.records.set("mainEvents/event", {customerId: "customer", status: "completed", providerRequestIds: ["request"], eventType: "wedding", eventDate: Timestamp.fromMillis(1600000000000)});
   mocks.candidates = [candidate()];
@@ -80,12 +88,71 @@ describe("public provider review projection", () => {
   it("does not mistake malformed present fields for a zero-review provider", () => {
     expect(publicReviewSummary({canonicalReviewCount: null, canonicalRatingTotal: null, canonicalRatingDistribution: null})).toBeNull();
   });
-  it("projects only verified canonical reviews and safe reply fields", async () => {
+  it("projects verified canonical reviews with safe customer profile identity and no private PII", async () => {
     const page = await getPublicReviewPage("provider");
-    expect(page?.reviews).toEqual([{id: reviewId, rating: 5, comment: "Excellent service.", createdAt: "2023-11-14T22:13:20.123Z", providerReply: "Thank you!"}]);
-    expect(JSON.stringify(page)).not.toMatch(/customer|private@example|event|request|Private/);
-    expect(mocks.getAll.mock.calls.flat().some((ref) => ref.path.startsWith("users/"))).toBe(false);
+    expect(page?.reviews).toEqual([{
+      id: reviewId,
+      rating: 5,
+      comment: "Excellent service.",
+      createdAt: "2023-11-14T22:13:20.123Z",
+      providerReply: "Thank you!",
+      reviewerName: "Maria Santos",
+      reviewerAvatarUrl: "https://lh3.googleusercontent.com/a/maria-avatar=s96-c",
+    }]);
+    expect(JSON.stringify(page)).not.toMatch(/private@example|\+63917|customerId|mainEventId|providerRequestId|request|event/);
     expect(mocks.limit).toHaveBeenCalledWith(6);
+  });
+  it("falls back to customers profile, review name snapshot, or Verified customer safely", async () => {
+    mocks.records.set("users/customer", {
+      role: "customer",
+      firstName: "Customer",
+      lastName: "",
+      profileImageUrl: null,
+    });
+    mocks.records.set("customers/customer", {
+      firstName: "Gabriel",
+      lastName: "Cruz",
+      profileImageUrl: "https://firebasestorage.googleapis.com/v0/b/feasta/o/users%2Fcustomer%2Fprofile%2Favatar.jpg?alt=media",
+    });
+    const fromCustomerDoc = await getPublicReviewPage("provider");
+    expect(fromCustomerDoc?.reviews[0]?.reviewerName).toBe("Gabriel Cruz");
+    expect(fromCustomerDoc?.reviews[0]?.reviewerAvatarUrl).toBe(
+      "https://firebasestorage.googleapis.com/v0/b/feasta/o/users%2Fcustomer%2Fprofile%2Favatar.jpg?alt=media",
+    );
+
+    mocks.records.delete("users/customer");
+    mocks.records.delete("customers/customer");
+    mocks.candidates = [candidate(review({customerFirstName: "user@example.com", customerLastName: ""}))];
+    const emailGuard = await getPublicReviewPage("provider");
+    expect(emailGuard?.reviews[0]?.reviewerName).toBe("Verified customer");
+    expect(emailGuard?.reviews[0]?.reviewerAvatarUrl).toBeNull();
+
+    mocks.records.set("users/customer", {
+      role: "customer",
+      firstName: "Deleted",
+      lastName: "Account",
+      isDeleted: true,
+      profileImageUrl: "https://lh3.googleusercontent.com/a/deleted=s96-c",
+    });
+    mocks.candidates = [candidate(review({customerFirstName: "Deleted", customerLastName: "Account"}))];
+    const deletedAccount = await getPublicReviewPage("provider");
+    expect(deletedAccount?.reviews[0]?.reviewerName).toBe("Verified customer");
+    expect(deletedAccount?.reviews[0]?.reviewerAvatarUrl).toBeNull();
+  });
+  it("validates public reviewer avatar URLs strictly", () => {
+    expect(safePublicReviewerAvatarUrl("https://lh3.googleusercontent.com/a/photo=s96-c")).toBe("https://lh3.googleusercontent.com/a/photo=s96-c");
+    expect(safePublicReviewerAvatarUrl("https://firebasestorage.googleapis.com/v0/b/feasta/o/avatar.jpg?alt=media")).toBe("https://firebasestorage.googleapis.com/v0/b/feasta/o/avatar.jpg?alt=media");
+    expect(safePublicReviewerAvatarUrl("https://res.cloudinary.com/demo/image/upload/v1/avatar.png")).toBe("https://res.cloudinary.com/demo/image/upload/v1/avatar.png");
+    for (const untrusted of [
+      "",
+      null,
+      "http://lh3.googleusercontent.com/a/photo",
+      "javascript:alert(1)",
+      "https://evil.example/tracker.png",
+      "https://user:pass@res.cloudinary.com/a.png",
+    ]) {
+      expect(safePublicReviewerAvatarUrl(untrusted)).toBeNull();
+    }
   });
   it("returns an empty bounded page when no reviews exist", async () => {
     mocks.candidates = [];
@@ -204,8 +271,15 @@ describe("public ratings presentation", () => {
     expect(meter.firstElementChild).toHaveClass("bg-[#F5B301]");
     expect(meter.firstElementChild).toHaveStyle({width: `${2 / 3 * 100}%`});
     expect(screen.queryByText("Thank you!")).not.toBeInTheDocument();
+    expect(screen.getByText("Maria Santos")).toBeVisible();
+    const avatar = screen.getByAltText("Maria Santos profile photo");
+    expect(avatar).toHaveAttribute("src", "https://lh3.googleusercontent.com/a/maria-avatar=s96-c");
+    fireEvent.error(avatar);
+    expect(screen.getByText("MS")).toBeVisible();
     fireEvent.click(screen.getByRole("button", {name: /Read more/}));
-    expect(within(screen.getByRole("dialog")).getByText("Thank you!")).toBeVisible();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Maria Santos")).toBeVisible();
+    expect(within(dialog).getByText("Thank you!")).toBeVisible();
   });
 
   it("shows neutral empty states without fabricated stars or navigation", () => {
@@ -219,7 +293,10 @@ describe("public ratings presentation", () => {
   function reviews(start: number, count: number) {
     return Array.from({length: count}, (_, index) => ({id: `review-${start + index}`, rating: 5,
       comment: `Full review ${start + index}. ${"Long comment with details. ".repeat(30)}`,
-      createdAt: new Date(Date.UTC(2026, 0, 31) - (start + index) * 86400000).toISOString(), providerReply: `Reply ${start + index}`}));
+      createdAt: new Date(Date.UTC(2026, 0, 31) - (start + index) * 86400000).toISOString(),
+      providerReply: `Reply ${start + index}`,
+      reviewerName: `Reviewer ${start + index}`,
+      reviewerAvatarUrl: null}));
   }
   function response(page: {reviews: ReturnType<typeof reviews>; nextCursor: string | null}) {
     return {ok: true, json: async () => page} as Response;

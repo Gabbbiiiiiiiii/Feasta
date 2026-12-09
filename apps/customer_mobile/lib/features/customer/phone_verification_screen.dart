@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:pinput/pinput.dart';
 
+import '../../app/router/customer_auth_navigation.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
@@ -18,28 +19,36 @@ Future<bool> showCustomerPhoneVerificationModal(
   Future<void> Function()? onAccountRefresh,
   FutureOr<void> Function()? onVerified,
 }) async {
-  final rootNavigator = Navigator.of(context, rootNavigator: true);
+  final rootNavigator = customerRootNavigatorOf(context);
   final animation = BottomSheet.createAnimationController(rootNavigator);
+  final localizations = MaterialLocalizations.of(context);
   final busyNotifier = ValueNotifier<bool>(false);
   ModalRoute<dynamic>? activeRoute;
   bool? result;
 
   try {
-    result = await showModalBottomSheet<bool>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      isDismissible: true,
-      enableDrag: false,
-      transitionAnimationController: animation,
-      useSafeArea: false,
-      backgroundColor: Colors.transparent,
-      barrierColor: AppColors.overlay,
-      sheetAnimationStyle: const AnimationStyle(
-        duration: Duration(milliseconds: 320),
-        reverseDuration: Duration(milliseconds: 240),
-      ),
-      builder: (sheetContext) {
+    result = await rootNavigator.push<bool>(
+      ModalBottomSheetRoute<bool>(
+        capturedThemes: InheritedTheme.capture(
+          from: context,
+          to: rootNavigator.context,
+        ),
+        barrierLabel: localizations.scrimLabel,
+        barrierOnTapHint: localizations.scrimOnTapHint(
+          localizations.bottomSheetLabel,
+        ),
+        isScrollControlled: true,
+        isDismissible: true,
+        enableDrag: false,
+        transitionAnimationController: animation,
+        useSafeArea: false,
+        backgroundColor: Colors.transparent,
+        modalBarrierColor: AppColors.overlay,
+        sheetAnimationStyle: const AnimationStyle(
+          duration: Duration(milliseconds: 320),
+          reverseDuration: Duration(milliseconds: 240),
+        ),
+        builder: (sheetContext) {
         activeRoute = ModalRoute.of(sheetContext);
 
         return ValueListenableBuilder<bool>(
@@ -130,6 +139,7 @@ Future<bool> showCustomerPhoneVerificationModal(
           ),
         );
       },
+    ),
     );
   } finally {
     await activeRoute?.completed;

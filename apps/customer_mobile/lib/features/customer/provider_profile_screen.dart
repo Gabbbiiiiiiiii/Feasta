@@ -541,10 +541,26 @@ class _ProviderIdentitySection extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: AppSpacing.xs),
-                            _ProviderCategoryPill(
-                              category: provider.providerCategory,
-                              categoryNames: categoryNames,
-                            ),
+                            if (provider.showPremiumBadge)
+                              Wrap(
+                                spacing: AppSpacing.xs,
+                                runSpacing: AppSpacing.xs,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  const ProviderPremiumBadge(
+                                    style: ProviderPremiumBadgeStyle.inline,
+                                  ),
+                                  _ProviderCategoryPill(
+                                    category: provider.providerCategory,
+                                    categoryNames: categoryNames,
+                                  ),
+                                ],
+                              )
+                            else
+                              _ProviderCategoryPill(
+                                category: provider.providerCategory,
+                                categoryNames: categoryNames,
+                              ),
                           ],
                         ),
                       ),

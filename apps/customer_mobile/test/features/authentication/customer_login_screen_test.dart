@@ -159,6 +159,40 @@ void main() {
     expect(find.text('Choose account type'), findsNothing);
     expect(find.text('Provider'), findsNothing);
   });
+
+  testWidgets('standalone LoginScreen close button pops route cleanly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => LoginScreen(
+                    canSkip: true,
+                    loginGateway: ScreenLoginGateway(),
+                  ),
+                ),
+              ),
+              child: const Text('Open standalone login'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open standalone login'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsNothing);
+    expect(find.text('Open standalone login'), findsOneWidget);
+  });
 }
 
 class ScreenRegistrationGateway implements CustomerRegistrationGateway {

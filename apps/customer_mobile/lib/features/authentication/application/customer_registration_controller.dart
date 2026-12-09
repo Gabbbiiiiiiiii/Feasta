@@ -7,6 +7,7 @@ class CustomerRegistrationFieldErrors {
     this.firstName,
     this.lastName,
     this.email,
+    this.phoneNumber,
     this.password,
     this.confirmPassword,
     this.terms,
@@ -16,6 +17,7 @@ class CustomerRegistrationFieldErrors {
   final String? firstName;
   final String? lastName;
   final String? email;
+  final String? phoneNumber;
   final String? password;
   final String? confirmPassword;
   final String? terms;
@@ -25,6 +27,7 @@ class CustomerRegistrationFieldErrors {
       firstName != null ||
       lastName != null ||
       email != null ||
+      phoneNumber != null ||
       password != null ||
       confirmPassword != null ||
       terms != null ||
@@ -50,6 +53,13 @@ class CustomerRegistrationState {
 class CustomerRegistrationController extends ChangeNotifier {
   CustomerRegistrationController({required this.gateway});
 
+  static final RegExp _lettersOnlyPattern = RegExp(
+    r'^[\p{L}\s]+$',
+    unicode: true,
+  );
+  static final RegExp _numbersOnlyPattern = RegExp(r'^[0-9]+$');
+  static final RegExp _emailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+
   final CustomerRegistrationGateway gateway;
 
   bool _disposed = false;
@@ -74,6 +84,7 @@ class CustomerRegistrationController extends ChangeNotifier {
     required bool acceptedPrivacy,
     required String termsPolicyVersion,
     required String privacyPolicyVersion,
+    String phoneNumber = '',
   }) async {
     if (_disposed || _state.isSubmitting) {
       return null;
@@ -83,6 +94,7 @@ class CustomerRegistrationController extends ChangeNotifier {
       firstName: firstName,
       lastName: lastName,
       email: email,
+      phoneNumber: phoneNumber,
       password: password,
       confirmPassword: confirmPassword,
       acceptedTerms: acceptedTerms,
@@ -105,6 +117,7 @@ class CustomerRegistrationController extends ChangeNotifier {
           firstName: firstName,
           lastName: lastName,
           email: email,
+          phoneNumber: phoneNumber,
           password: password,
           acceptedTerms: acceptedTerms,
           acceptedPrivacy: acceptedPrivacy,
@@ -144,6 +157,72 @@ class CustomerRegistrationController extends ChangeNotifier {
     }
   }
 
+  static String? validateName(String value, {required String fieldLabel}) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return '$fieldLabel is required.';
+    }
+    if (trimmed.length > 80) {
+      return '$fieldLabel must be 80 characters or fewer.';
+    }
+    if (!_lettersOnlyPattern.hasMatch(trimmed)) {
+      return '$fieldLabel must contain letters only.';
+    }
+    return null;
+  }
+
+  static String? validateNumbersOnly(
+    String value, {
+    required String fieldLabel,
+    bool required = false,
+  }) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      return required ? '$fieldLabel is required.' : null;
+    }
+    if (!_numbersOnlyPattern.hasMatch(trimmed)) {
+      return '$fieldLabel must contain numbers only.';
+    }
+    return null;
+  }
+
+  static String? validateEmail(String value) {
+    final normalizedEmail = value.trim();
+    if (normalizedEmail.isEmpty) {
+      return 'Email address is required.';
+    }
+    if (!_emailPattern.hasMatch(normalizedEmail)) {
+      return 'Enter a valid email address, such as name@example.com.';
+    }
+    return null;
+  }
+
+  static String? validatePassword(String value) {
+    if (value.isEmpty) {
+      return 'Password is required.';
+    }
+    if (value.trim().isEmpty) {
+      return 'Password cannot be blank spaces.';
+    }
+    if (value.length < 6) {
+      return 'Password must contain at least 6 characters.';
+    }
+    return null;
+  }
+
+  static String? validateConfirmPassword(
+    String password,
+    String confirmPassword,
+  ) {
+    if (confirmPassword.isEmpty) {
+      return 'Confirm your password.';
+    }
+    if (password != confirmPassword) {
+      return 'Passwords do not match.';
+    }
+    return null;
+  }
+
   @visibleForTesting
   static CustomerRegistrationFieldErrors validate({
     required String firstName,
@@ -155,29 +234,15 @@ class CustomerRegistrationController extends ChangeNotifier {
     required bool acceptedPrivacy,
     required String termsPolicyVersion,
     required String privacyPolicyVersion,
+    String phoneNumber = '',
   }) {
-    final normalizedEmail = email.trim();
-
-    final emailValid = RegExp(
-      r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
-    ).hasMatch(normalizedEmail);
-
     return CustomerRegistrationFieldErrors(
-      firstName: firstName.trim().isEmpty ? 'First name is required.' : null,
-      lastName: lastName.trim().isEmpty ? 'Last name is required.' : null,
-      email: normalizedEmail.isEmpty
-          ? 'Email address is required.'
-          : (!emailValid
-                ? 'Enter a valid email address, such as name@example.com.'
-                : null),
-      password: password.isEmpty
-          ? 'Password is required.'
-          : (password.length < 6
-                ? 'Password must contain at least 6 characters.'
-                : null),
-      confirmPassword: confirmPassword.isEmpty
-          ? 'Confirm your password.'
-          : (password != confirmPassword ? 'Passwords do not match.' : null),
+      firstName: validateName(firstName, fieldLabel: 'First name'),
+      lastName: validateName(lastName, fieldLabel: 'Last name'),
+      email: validateEmail(email),
+      phoneNumber: validateNumbersOnly(phoneNumber, fieldLabel: 'Phone number'),
+      password: validatePassword(password),
+      confirmPassword: validateConfirmPassword(password, confirmPassword),
       terms: acceptedTerms && termsPolicyVersion.trim().isNotEmpty
           ? null
           : 'Accept the Terms of Service to continue.',

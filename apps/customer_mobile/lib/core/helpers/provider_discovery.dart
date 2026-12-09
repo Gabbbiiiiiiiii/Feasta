@@ -118,6 +118,18 @@ int compareProviderSearchRelevance(
   return name != 0 ? name : a.id.compareTo(b.id);
 }
 
+/// Matches web discovery ordering: server-owned subscription boost first, then
+/// favorites descending, then deterministic document ID descending.
+int compareProviderDiscoveryOrder(ProviderModel a, ProviderModel b) {
+  final boost = b.subscriptionDiscoveryBoost.compareTo(
+    a.subscriptionDiscoveryBoost,
+  );
+  if (boost != 0) return boost;
+  final favorites = b.favoriteCount.compareTo(a.favoriteCount);
+  if (favorites != 0) return favorites;
+  return b.id.compareTo(a.id);
+}
+
 /// Groups the authoritative public category assignment, deduplicating stable IDs.
 Map<String, List<ProviderModel>> groupDiscoverableProviders(
   Iterable<ProviderModel> providers,

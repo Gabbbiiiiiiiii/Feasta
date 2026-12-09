@@ -186,6 +186,8 @@ class _PublicProviderReviewsSliverState
         final comment = item['comment'];
         final createdAt = item['createdAt'];
         final reply = item['providerReply'];
+        final rawReviewerName = item['reviewerName'];
+        final rawReviewerAvatarUrl = item['reviewerAvatarUrl'];
 
         if (id is! String ||
             !RegExp(r'^[A-Za-z0-9_-]{1,160}$').hasMatch(id) ||
@@ -194,7 +196,9 @@ class _PublicProviderReviewsSliverState
             rating > 5 ||
             comment is! String ||
             createdAt is! String ||
-            (reply != null && reply is! String)) {
+            (reply != null && reply is! String) ||
+            (rawReviewerName != null && rawReviewerName is! String) ||
+            (rawReviewerAvatarUrl != null && rawReviewerAvatarUrl is! String)) {
           throw const FormatException('Invalid review fields.');
         }
 
@@ -203,10 +207,22 @@ class _PublicProviderReviewsSliverState
           throw const FormatException('Invalid review date.');
         }
 
+        final normalizedName = (rawReviewerName ?? '')
+            .trim()
+            .replaceAll(RegExp(r'\s+'), ' ');
+        final reviewerName =
+            normalizedName.isEmpty ||
+                normalizedName.length > 120 ||
+                normalizedName.contains('@')
+            ? 'Verified customer'
+            : normalizedName;
+        final reviewerAvatarUrl = trustedReviewAvatarUrl(rawReviewerAvatarUrl);
+
         incoming.add({
           'id': id,
-          'customerFirstName': 'Verified',
-          'customerLastName': 'customer',
+          'reviewerName': reviewerName,
+          'reviewerAvatarUrl': reviewerAvatarUrl,
+          'isVerifiedBooking': true,
           'rating': rating,
           'comment': comment,
           'createdAt': Timestamp.fromDate(parsedDate),

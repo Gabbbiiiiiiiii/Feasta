@@ -218,6 +218,8 @@ class ProviderModel {
   final bool acceptsMultipleEventsPerDay;
   final bool isActive;
   final bool isFeatured;
+  final bool isPremiumSubscriber;
+  final int subscriptionDiscoveryBoost;
   final bool publiclyVisible;
   final bool isSuspended;
   final bool isDeleted;
@@ -264,6 +266,8 @@ class ProviderModel {
     required this.acceptsMultipleEventsPerDay,
     required this.isActive,
     required this.isFeatured,
+    this.isPremiumSubscriber = false,
+    this.subscriptionDiscoveryBoost = 0,
     this.publiclyVisible = false,
     this.isSuspended = false,
     this.isDeleted = false,
@@ -275,6 +279,8 @@ class ProviderModel {
 
   bool get isApproved =>
       verificationStatus == ProviderVerificationStatus.approved;
+
+  bool get showPremiumBadge => isApproved && isPremiumSubscriber;
 
   bool get isPubliclyAvailable =>
       isApproved && isActive && !isSuspended && !isDeleted;
@@ -344,6 +350,10 @@ class ProviderModel {
       isFeatured: data['isFeatured'] is bool
           ? data['isFeatured'] as bool
           : false,
+      isPremiumSubscriber: data['isPremiumSubscriber'] == true,
+      subscriptionDiscoveryBoost: _safeSubscriptionDiscoveryBoost(
+        data['subscriptionDiscoveryBoost'],
+      ),
       isSuspended: data['isSuspended'] is bool
           ? data['isSuspended'] as bool
           : data['isSuspended'] != null,
@@ -358,6 +368,17 @@ class ProviderModel {
       updatedAt: dateFromTimestamp(data['updatedAt']),
     );
   }
+}
+
+int _safeSubscriptionDiscoveryBoost(dynamic value) {
+  if (value is int) {
+    return value >= 0 && value <= 10000 ? value : 0;
+  }
+  if (value is num && value.isFinite && value == value.truncateToDouble()) {
+    final parsed = value.toInt();
+    return parsed >= 0 && parsed <= 10000 ? parsed : 0;
+  }
+  return 0;
 }
 
 ProviderLocationCoordinates? _providerCoordinates(dynamic value) {

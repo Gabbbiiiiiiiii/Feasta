@@ -15,15 +15,31 @@ class ProviderReviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final explicitReviewerName =
+        data['reviewerName']?.toString().trim().replaceAll(RegExp(r'\s+'), ' ') ??
+        '';
     final firstName = data['customerFirstName']?.toString().trim() ?? '';
     final lastName = data['customerLastName']?.toString().trim() ?? '';
 
-    final fullName = [
+    final legacyFullName = [
       firstName,
       lastName,
     ].where((value) => value.isNotEmpty).join(' ');
 
-    final displayName = fullName.isEmpty ? 'Customer' : fullName;
+    final resolvedName = explicitReviewerName.isNotEmpty
+        ? explicitReviewerName
+        : legacyFullName;
+    final displayName = resolvedName.isEmpty ? 'Customer' : resolvedName;
+    final avatarUrl = trustedReviewAvatarUrl(
+      data['reviewerAvatarUrl']?.toString() ??
+          data['customerAvatarUrl']?.toString() ??
+          data['profileImageUrl']?.toString(),
+    );
+    final isVerifiedBooking = data['isVerifiedBooking'] == true;
+    final initials = _reviewerInitials(
+      resolvedName: resolvedName,
+      firstName: firstName,
+    );
 
     final rawRating = data['rating'];
 
@@ -44,21 +60,10 @@ class ProviderReviewCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: AppColors.primarySubtle,
-                  shape: BoxShape.circle,
-                ),
-                child: Text(
-                  firstName.isNotEmpty ? firstName[0].toUpperCase() : 'F',
-                  style: AppTypography.label.copyWith(
-                    color: AppColors.primaryStrong,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
+              _ReviewerAvatar(
+                displayName: displayName,
+                initials: initials,
+                avatarUrl: avatarUrl,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
@@ -67,20 +72,59 @@ class ProviderReviewCard extends StatelessWidget {
                   children: [
                     Text(
                       displayName,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.cardTitle.copyWith(
                         color: AppColors.mainText,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    if (dateText.isNotEmpty) ...[
+                    if (isVerifiedBooking || dateText.isNotEmpty) ...[
                       const SizedBox(height: AppSpacing.xxs),
-                      Text(
-                        dateText,
-                        style: AppTypography.caption.copyWith(
-                          color: AppColors.secondaryTextAccessible,
-                        ),
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (isVerifiedBooking)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.primarySubtle,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.pill,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.verified_rounded,
+                                    size: 13,
+                                    color: AppColors.primaryStrong,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Verified booking',
+                                    style: AppTypography.caption.copyWith(
+                                      color: AppColors.primaryStrong,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (dateText.isNotEmpty)
+                            Text(
+                              dateText,
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.secondaryTextAccessible,
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ],
@@ -209,4 +253,93 @@ String formatProviderReviewDate(dynamic value) {
   ];
 
   return '${months[date.month - 1]} ${date.day}, ${date.year}';
+}
+
+String? trustedReviewAvatarUrl(String? raw) {
+  final trimmed = raw?.trim() ?? '';
+  if (trimmed.isEmpty || trimmed.length > 1024) {
+    return null;
+  }
+
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasPort) {
+    return null;
+  }
+
+  final host = uri.host.toLowerCase();
+  final trusted =
+      host == 'firebasestorage.googleapis.com' ||
+      host == 'storage.googleapis.com' ||
+      host == 'res.cloudinary.com' ||
+      host == 'lh3.googleusercontent.com' ||
+      RegExp(r'^[a-z0-9-]+\.googleusercontent\.com$').hasMatch(host);
+
+  return trusted ? uri.toString() : null;
+}
+
+String _reviewerInitials({
+  required String resolvedName,
+  required String firstName,
+}) {
+  if (resolvedName.isEmpty) {
+    return firstName.isNotEmpty ? firstName[0].toUpperCase() : 'F';
+  }
+  final parts = resolvedName
+      .split(RegExp(r'\s+'))
+      .where((part) => part.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return 'F';
+  if (parts.length == 1) return parts.first[0].toUpperCase();
+  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+}
+
+class _ReviewerAvatar extends StatelessWidget {
+  const _ReviewerAvatar({
+    required this.displayName,
+    required this.initials,
+    required this.avatarUrl,
+  });
+
+  final String displayName;
+  final String initials;
+  final String? avatarUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget fallback() => Center(
+      child: Text(
+        initials,
+        style: AppTypography.label.copyWith(
+          color: AppColors.primaryStrong,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+
+    return Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        color: AppColors.primarySubtle,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.border),
+      ),
+      child: ClipOval(
+        child: avatarUrl == null
+            ? fallback()
+            : Image.network(
+                avatarUrl!,
+                width: 44,
+                height: 44,
+                fit: BoxFit.cover,
+                semanticLabel: '$displayName profile photo',
+                errorBuilder: (_, _, _) => fallback(),
+              ),
+      ),
+    );
+  }
 }

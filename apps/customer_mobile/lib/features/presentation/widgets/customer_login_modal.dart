@@ -1,6 +1,7 @@
 import '../../../core/security/auth_timing.dart';
 import 'package:flutter/material.dart';
 
+import '../../../app/router/customer_auth_navigation.dart';
 import '../../../app/router/customer_route_guard.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../authentication/application/customer_auth_scope.dart';
@@ -23,8 +24,9 @@ Future<bool> showCustomerLoginModal(
 
   if (authenticationController?.modalSignInActive == true) return false;
 
-  final rootNavigator = Navigator.of(context, rootNavigator: true);
+  final rootNavigator = customerRootNavigatorOf(context);
   final animation = BottomSheet.createAnimationController(rootNavigator);
+  final localizations = MaterialLocalizations.of(context);
 
   //
   // Remember where the customer was trying to go.
@@ -44,22 +46,29 @@ Future<bool> showCustomerLoginModal(
   bool? result;
   ModalRoute<dynamic>? activeRoute;
   try {
-    result = await showModalBottomSheet<bool>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      isDismissible: true,
-      // The coordinated BottomSheet below enables drag only while idle.
-      enableDrag: false,
-      transitionAnimationController: animation,
-      useSafeArea: false,
-      backgroundColor: Colors.transparent,
-      barrierColor: AppColors.overlay,
-      sheetAnimationStyle: const AnimationStyle(
-        duration: Duration(milliseconds: 380),
-        reverseDuration: Duration(milliseconds: 300),
-      ),
-      builder: (sheetContext) {
+    result = await rootNavigator.push<bool>(
+      ModalBottomSheetRoute<bool>(
+        capturedThemes: InheritedTheme.capture(
+          from: context,
+          to: rootNavigator.context,
+        ),
+        barrierLabel: localizations.scrimLabel,
+        barrierOnTapHint: localizations.scrimOnTapHint(
+          localizations.bottomSheetLabel,
+        ),
+        isScrollControlled: true,
+        isDismissible: true,
+        // The coordinated BottomSheet below enables drag only while idle.
+        enableDrag: false,
+        transitionAnimationController: animation,
+        useSafeArea: false,
+        backgroundColor: Colors.transparent,
+        modalBarrierColor: AppColors.overlay,
+        sheetAnimationStyle: const AnimationStyle(
+          duration: Duration(milliseconds: 380),
+          reverseDuration: Duration(milliseconds: 300),
+        ),
+        builder: (sheetContext) {
         final mediaQuery = MediaQuery.of(sheetContext);
         final sheetRoute = ModalRoute.of(sheetContext);
         activeRoute = sheetRoute;
@@ -151,6 +160,7 @@ Future<bool> showCustomerLoginModal(
           ),
         );
       },
+    ),
     );
   } finally {
     modalOpen = false;
@@ -159,16 +169,16 @@ Future<bool> showCustomerLoginModal(
     submitting.dispose();
     interacting.dispose();
     animation.dispose();
+    // X button, swipe down, barrier tap, system back, or switching to
+    // Create account: restore public browsing intent BEFORE endModalSignIn()
+    // notifies AuthenticationGate, so the guest shell is never replaced by a
+    // non-dismissible LoginScreen behind the pushed route.
+    if (result != true && authenticationController?.currentIdentity == null) {
+      authenticationController?.stageIntendedLocation(
+        CustomerAppLocations.browse,
+      );
+    }
     authenticationController?.endModalSignIn();
-  }
-  //
-  // X button, swipe down, barrier tap, or system back:
-  // return to public browsing.
-  //
-  if (result != true && authenticationController?.currentIdentity == null) {
-    authenticationController?.stageIntendedLocation(
-      CustomerAppLocations.browse,
-    );
   }
 
   return result == true;

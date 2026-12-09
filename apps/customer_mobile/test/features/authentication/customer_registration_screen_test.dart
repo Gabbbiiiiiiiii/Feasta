@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:feasta/core/widgets/buttons/feasta_buttons.dart';
 import 'package:feasta/features/presentation/screens/legal_document_screen.dart';
 import 'package:feasta/features/authentication/domain/customer_login.dart';
 import 'package:feasta/features/authentication/domain/customer_registration.dart';
@@ -31,7 +32,12 @@ Future<void> acceptAndSubmit(WidgetTester tester, {bool settle = true}) async {
       matching: find.byType(CheckboxListTile),
     );
     await tester.ensureVisible(tile);
-    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    final checkbox = find.descendant(
+      of: find.byKey(Key(key)),
+      matching: find.byType(Checkbox),
+    );
+    await tester.tapAt(tester.getCenter(checkbox));
     await tester.pump();
   }
   final button = find.byKey(const Key('create-customer-account'));
@@ -70,12 +76,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(completed, isFalse);
       expect(gateway.input!.termsPolicyVersion, 'old');
-      expect(find.text('Terms of Service ? Version new'), findsOneWidget);
+      expect(find.textContaining('Version'), findsNothing);
+      expect(find.text('Retry policies'), findsNothing);
+      expect(find.text('Read Terms of Service'), findsNothing);
       for (final tile in tester.widgetList<CheckboxListTile>(
         find.byType(CheckboxListTile),
       )) {
         expect(tile.value, isFalse);
       }
+      final termsLink = find.descendant(
+        of: find.byKey(const Key('terms-consent')),
+        matching: find.text('Terms of Service'),
+      );
+      await tester.ensureVisible(termsLink);
+      await tester.tap(termsLink);
+      await tester.pumpAndSettle();
+      expect(find.text('Version new'), findsOneWidget);
     },
   );
 
@@ -116,10 +132,8 @@ void main() {
         )) {
           expect(tile.value, isFalse);
         }
-        expect(
-          find.text('Terms of Service ? Version future-2'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('Version'), findsNothing);
+        expect(find.text('Retry policies'), findsNothing);
         gateway.failure = null;
         await acceptAndSubmit(tester);
         expect(gateway.calls, 2);
@@ -212,10 +226,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Terms of Service ? Version future-8'), findsOneWidget);
+      expect(find.textContaining('Version'), findsNothing);
+      expect(find.text('Read Terms of Service'), findsNothing);
+      expect(find.text('Read Privacy Policy'), findsNothing);
+      expect(find.text('Retry policies'), findsNothing);
       version = 'future-9';
-      await tester.ensureVisible(find.text('Read Terms of Service'));
-      await tester.tap(find.text('Read Terms of Service'));
+      final termsLink = find.descendant(
+        of: find.byKey(const Key('terms-consent')),
+        matching: find.text('Terms of Service'),
+      );
+      await tester.ensureVisible(termsLink);
+      await tester.tap(termsLink);
       await tester.pumpAndSettle();
       expect(find.byType(LegalDocumentScreen), findsOneWidget);
       expect(find.text('Version future-8'), findsOneWidget);
@@ -224,9 +245,10 @@ void main() {
     },
   );
 
-  testWidgets('form exposes labels, consent errors, and password controls', (
+  testWidgets('form exposes labels, consent gating, and password controls', (
     tester,
   ) async {
+    final gateway = ScreenFakeGateway();
     await tester.pumpWidget(
       MaterialApp(
         home: CustomerRegisterScreen(
@@ -240,7 +262,7 @@ void main() {
               },
             ],
           },
-          registrationGateway: ScreenFakeGateway(),
+          registrationGateway: gateway,
           googleLoginGateway: ScreenLoginGateway(),
           onRegistrationComplete: (_) {},
         ),
@@ -253,24 +275,215 @@ void main() {
     expect(find.byTooltip('Show password'), findsNWidgets(2));
 
     expect(find.textContaining('Terms of Service'), findsWidgets);
-
     expect(find.textContaining('Privacy Policy'), findsWidgets);
 
-    await tester.ensureVisible(
-      find.byKey(const Key('create-customer-account')),
+    final createButton = find.byKey(const Key('create-customer-account'));
+    await tester.ensureVisible(createButton);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<FeastaPrimaryButton>(createButton).onPressed,
+      isNull,
     );
 
-    await tester.tap(find.byKey(const Key('create-customer-account')));
-
+    await tester.tap(createButton);
     await tester.pump();
+    expect(gateway.calls, 0);
 
+    // Submitting via keyboard Done while unchecked blocks and shows consent errors.
+    await tester.showKeyboard(find.byType(TextFormField).at(4));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(gateway.calls, 0);
     expect(
       find.text('Accept the Terms of Service to continue.'),
       findsOneWidget,
     );
-
     expect(find.text('Accept the Privacy Policy to continue.'), findsOneWidget);
   });
+
+  testWidgets(
+    'flags non-letter characters live in First name and Last name and blocks submit',
+    (tester) async {
+      final gateway = ScreenFakeGateway();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CustomerRegisterScreen(
+            legalDocumentLoader: (_) async => policy('1.1'),
+            registrationGateway: gateway,
+            googleLoginGateway: ScreenLoginGateway(),
+            onRegistrationComplete: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'Ana123');
+      await tester.pump();
+      expect(find.text('First name must contain letters only.'), findsOneWidget);
+
+      await tester.enterText(fields.at(1), 'Cruz@!');
+      await tester.pump();
+      expect(find.text('Last name must contain letters only.'), findsOneWidget);
+
+      await tester.enterText(fields.at(2), 'ana@feasta.test');
+      await tester.enterText(fields.at(3), 'secret1');
+      await tester.enterText(fields.at(4), 'secret1');
+
+      for (final key in ['terms-consent', 'privacy-consent']) {
+        final tile = find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(CheckboxListTile),
+        );
+        await tester.ensureVisible(tile);
+        await tester.pumpAndSettle();
+        final checkbox = find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byType(Checkbox),
+        );
+        await tester.tapAt(tester.getCenter(checkbox));
+        await tester.pump();
+      }
+
+      final createButton = find.byKey(const Key('create-customer-account'));
+      await tester.ensureVisible(createButton);
+      await tester.pumpAndSettle();
+      await tester.tap(createButton);
+      await tester.pumpAndSettle();
+
+      expect(gateway.calls, 0);
+      expect(find.text('First name must contain letters only.'), findsOneWidget);
+      expect(find.text('Last name must contain letters only.'), findsOneWidget);
+
+      await tester.ensureVisible(fields.at(0));
+      await tester.pumpAndSettle();
+      await tester.enterText(fields.at(0), 'Mary Grace');
+      await tester.enterText(fields.at(1), 'De La Cruz');
+      await tester.pump();
+
+      expect(find.text('First name must contain letters only.'), findsNothing);
+      expect(find.text('Last name must contain letters only.'), findsNothing);
+
+      await tester.ensureVisible(createButton);
+      await tester.pumpAndSettle();
+      await tester.tap(createButton);
+      await tester.pumpAndSettle();
+
+      expect(gateway.calls, 1);
+      expect(gateway.input?.firstName, 'Mary Grace');
+      expect(gateway.input?.lastName, 'De La Cruz');
+    },
+  );
+
+  testWidgets(
+    'Create account stays disabled until both Terms of Service and Privacy Policy are checked',
+    (tester) async {
+      final gateway = ScreenFakeGateway();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CustomerRegisterScreen(
+            legalDocumentLoader: (_) async => policy('1.1'),
+            registrationGateway: gateway,
+            googleLoginGateway: ScreenLoginGateway(),
+            onRegistrationComplete: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'Ana');
+      await tester.enterText(fields.at(1), 'Cruz');
+      await tester.enterText(fields.at(2), 'ana@feasta.test');
+      await tester.enterText(fields.at(3), 'secret1');
+      await tester.enterText(fields.at(4), 'secret1');
+
+      final createButton = find.byKey(const Key('create-customer-account'));
+      final termsTile = find.descendant(
+        of: find.byKey(const Key('terms-consent')),
+        matching: find.byType(CheckboxListTile),
+      );
+      final termsCheckbox = find.descendant(
+        of: find.byKey(const Key('terms-consent')),
+        matching: find.byType(Checkbox),
+      );
+      final privacyTile = find.descendant(
+        of: find.byKey(const Key('privacy-consent')),
+        matching: find.byType(CheckboxListTile),
+      );
+      final privacyCheckbox = find.descendant(
+        of: find.byKey(const Key('privacy-consent')),
+        matching: find.byType(Checkbox),
+      );
+
+      // Neither accepted -> disabled.
+      expect(
+        tester.widget<FeastaPrimaryButton>(createButton).onPressed,
+        isNull,
+      );
+      expect(
+        find.text(
+          'Accept both the Terms of Service and Privacy Policy to create an account.',
+        ),
+        findsOneWidget,
+      );
+
+      // Only Terms accepted -> still disabled.
+      await tester.ensureVisible(termsTile);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(termsCheckbox));
+      await tester.pump();
+      expect(
+        tester.widget<FeastaPrimaryButton>(createButton).onPressed,
+        isNull,
+      );
+
+      // Unchecking Terms shows inline error and keeps disabled.
+      await tester.tapAt(tester.getCenter(termsCheckbox));
+      await tester.pump();
+      expect(
+        find.text('Accept the Terms of Service to continue.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<FeastaPrimaryButton>(createButton).onPressed,
+        isNull,
+      );
+
+      // Only Privacy accepted -> still disabled.
+      await tester.ensureVisible(privacyTile);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(privacyCheckbox));
+      await tester.pump();
+      expect(
+        tester.widget<FeastaPrimaryButton>(createButton).onPressed,
+        isNull,
+      );
+
+      // Checking Terms too -> now enabled and submits once.
+      await tester.ensureVisible(termsTile);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(termsCheckbox));
+      await tester.pump();
+      expect(
+        tester.widget<FeastaPrimaryButton>(createButton).onPressed,
+        isNotNull,
+      );
+      expect(
+        find.text(
+          'Accept both the Terms of Service and Privacy Policy to create an account.',
+        ),
+        findsNothing,
+      );
+
+      await tester.ensureVisible(createButton);
+      await tester.pumpAndSettle();
+      await tester.tap(createButton);
+      await tester.pumpAndSettle();
+      expect(gateway.calls, 1);
+    },
+  );
 
   testWidgets(
     'valid accessible form submits once with normalized customer data',
@@ -321,15 +534,36 @@ void main() {
 
       await tester.enterText(passwordFields.at(4), 'secret1');
 
-      await tester.ensureVisible(find.byKey(const Key('terms-consent')));
+      final termsTile = find.descendant(
+        of: find.byKey(const Key('terms-consent')),
+        matching: find.byType(CheckboxListTile),
+      );
+      final termsCheckbox = find.descendant(
+        of: find.byKey(const Key('terms-consent')),
+        matching: find.byType(Checkbox),
+      );
+      await tester.ensureVisible(termsTile);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(termsCheckbox));
+      await tester.pump();
 
-      await tester.tap(find.byKey(const Key('terms-consent')));
-
-      await tester.tap(find.byKey(const Key('privacy-consent')));
+      final privacyTile = find.descendant(
+        of: find.byKey(const Key('privacy-consent')),
+        matching: find.byType(CheckboxListTile),
+      );
+      final privacyCheckbox = find.descendant(
+        of: find.byKey(const Key('privacy-consent')),
+        matching: find.byType(Checkbox),
+      );
+      await tester.ensureVisible(privacyTile);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(privacyCheckbox));
+      await tester.pump();
 
       await tester.ensureVisible(
         find.byKey(const Key('create-customer-account')),
       );
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('create-customer-account')));
 
@@ -395,6 +629,44 @@ void main() {
 
     expect(find.byKey(const Key('create-customer-account')), findsOneWidget);
   });
+
+  testWidgets(
+    'Google disclosure syncs with async policy load and hides clutter when ready',
+    (tester) async {
+      final pending = Completer<Map<String, dynamic>?>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CustomerRegisterScreen(
+            registrationGateway: ScreenFakeGateway(),
+            googleLoginGateway: ScreenLoginGateway(),
+            legalDocumentLoader: (_) => pending.future,
+          ),
+        ),
+      );
+
+      await tester.pump();
+      expect(find.text('Retry policies'), findsNothing);
+      expect(find.text('Retry Google policies'), findsNothing);
+      expect(find.text('Create account'), findsWidgets);
+
+      pending.complete(policy('1.1'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Version'), findsNothing);
+      expect(find.text('Read Terms of Service'), findsNothing);
+      expect(find.text('Read Privacy Policy'), findsNothing);
+      expect(find.text('Retry policies'), findsNothing);
+      expect(find.text('Retry Google policies'), findsNothing);
+      expect(
+        find.textContaining('Current policies are unavailable'),
+        findsNothing,
+      );
+      expect(
+        find.textContaining("By continuing with Google", findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 class ScreenFakeGateway implements CustomerRegistrationGateway {

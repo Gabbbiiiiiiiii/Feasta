@@ -59,23 +59,107 @@ class ProviderBrandVisual extends StatelessWidget {
             child: ProviderLogoBadge(provider: provider, size: logoSize),
           ),
           if (showVerification && provider.isApproved)
-            const Positioned(
+            Positioned(
+              left: 8,
               right: 8,
               top: 8,
-              child: Tooltip(
-                message: 'Verified provider',
-                child: CircleAvatar(
-                  radius: 14,
-                  backgroundColor: AppColors.surface,
-                  child: Icon(
-                    Icons.verified_rounded,
-                    size: 18,
-                    color: AppColors.success,
-                  ),
-                ),
+              child: Align(
+                alignment: Alignment.topRight,
+                child: provider.showPremiumBadge
+                    ? const ProviderPremiumBadge()
+                    : const Tooltip(
+                        message: 'Verified provider',
+                        child: CircleAvatar(
+                          radius: 14,
+                          backgroundColor: AppColors.surface,
+                          child: Icon(
+                            Icons.verified_rounded,
+                            size: 18,
+                            color: AppColors.success,
+                          ),
+                        ),
+                      ),
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+enum ProviderPremiumBadgeStyle { overlay, inline }
+
+/// Trusted indicator backed strictly by the server-owned `isPremiumSubscriber`
+/// entitlement projection on approved public provider records.
+class ProviderPremiumBadge extends StatelessWidget {
+  const ProviderPremiumBadge({
+    super.key,
+    this.style = ProviderPremiumBadgeStyle.overlay,
+  });
+
+  final ProviderPremiumBadgeStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final isOverlay = style == ProviderPremiumBadgeStyle.overlay;
+    return Tooltip(
+      message: 'Premium provider',
+      child: Semantics(
+        container: true,
+        label: 'Premium provider',
+        child: ExcludeSemantics(
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: isOverlay ? 7 : 10,
+              vertical: isOverlay ? 3.5 : 4,
+            ),
+            decoration: BoxDecoration(
+              color: isOverlay
+                  ? AppColors.surface.withValues(alpha: 0.96)
+                  : AppColors.infoSubtle,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              border: Border.all(
+                color: isOverlay
+                    ? AppColors.info.withValues(alpha: 0.24)
+                    : AppColors.info.withValues(alpha: 0.28),
+              ),
+              boxShadow: isOverlay
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x18000000),
+                        blurRadius: 6,
+                        offset: Offset(0, 2),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.workspace_premium_rounded,
+                  size: isOverlay ? 13 : 14,
+                  color: AppColors.info,
+                ),
+                const SizedBox(width: 3.5),
+                Flexible(
+                  child: Text(
+                    'Premium',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: AppColors.info,
+                      fontSize: isOverlay ? 10.5 : 12,
+                      fontWeight: FontWeight.w800,
+                      height: 1.15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 import '../../core/security/customer_session_coordinator.dart';
 import 'customization_session.dart';
 import 'widgets/package_option_cards.dart';
+import 'widgets/provider_brand_visual.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -801,6 +802,12 @@ class _PackageOverviewCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (provider.showPremiumBadge) ...[
+                const SizedBox(height: AppSpacing.xs),
+                const ProviderPremiumBadge(
+                  style: ProviderPremiumBadgeStyle.inline,
+                ),
+              ],
               const SizedBox(height: AppSpacing.md),
               Wrap(
                 spacing: AppSpacing.sm,

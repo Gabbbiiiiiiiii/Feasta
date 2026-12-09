@@ -122,6 +122,11 @@ class FeastaRepository {
     List<ProviderModel> providers,
   ) {
     providers.sort((a, b) {
+      final boostCompare = b.subscriptionDiscoveryBoost.compareTo(
+        a.subscriptionDiscoveryBoost,
+      );
+      if (boostCompare != 0) return boostCompare;
+
       final completedBookingsCompare = b.totalCompletedBookings.compareTo(
         a.totalCompletedBookings,
       );
@@ -3170,20 +3175,22 @@ class FeastaRepository {
         .snapshots(includeMetadataChanges: true)
         .where((snapshot) => !snapshot.metadata.isFromCache)
         .map(
-          (snapshot) => snapshot.docs
-              .map(ProviderModel.fromDoc)
-              .where(
-                (provider) => matchesProviderDiscovery(
-                  provider,
-                  keyword: keyword,
-                  categoryCode: categoryCode,
-                  eventType: eventType,
-                  location: location,
-                  minBudget: minBudget,
-                  maxBudget: maxBudget,
-                ),
-              )
-              .toList(),
+          (snapshot) =>
+              snapshot.docs
+                  .map(ProviderModel.fromDoc)
+                  .where(
+                    (provider) => matchesProviderDiscovery(
+                      provider,
+                      keyword: keyword,
+                      categoryCode: categoryCode,
+                      eventType: eventType,
+                      location: location,
+                      minBudget: minBudget,
+                      maxBudget: maxBudget,
+                    ),
+                  )
+                  .toList()
+                ..sort(compareProviderDiscoveryOrder),
         );
   }
 

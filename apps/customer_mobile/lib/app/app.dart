@@ -99,6 +99,7 @@ class _FeastaAppState extends State<FeastaApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return CustomerAuthenticationScope(
       controller: _controller,
+      navigatorKey: _eventListNavigatorKey,
       child: EventListScope(
         navigatorKey: _eventListNavigatorKey,
         child: MaterialApp(

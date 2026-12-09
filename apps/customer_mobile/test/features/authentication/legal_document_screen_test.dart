@@ -99,7 +99,41 @@ void main() {
           ),
           findsOneWidget,
         );
+        expect(find.text('Try again'), findsOneWidget);
       });
     }
+    testWidgets('$document retries and recovers after initial failure', (
+      tester,
+    ) async {
+      var fail = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LegalDocumentScreen(
+            document: document,
+            loader: (_) async {
+              if (fail) return null;
+              return {
+                'name': 'Recovered agreement',
+                'version': '2.0',
+                'sections': [
+                  {
+                    'title': 'Section 1',
+                    'paragraphs': ['Recovered body'],
+                  },
+                ],
+              };
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Try again'), findsOneWidget);
+      fail = false;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(find.text('Recovered agreement'), findsOneWidget);
+      expect(find.text('Version 2.0'), findsOneWidget);
+      expect(find.text('Recovered body'), findsOneWidget);
+    });
   }
 }

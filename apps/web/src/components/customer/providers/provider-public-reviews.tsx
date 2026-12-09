@@ -1,5 +1,6 @@
 "use client";
 
+import {CheckCircle2} from "lucide-react";
 import {memo, useEffect, useRef, useState} from "react";
 import {Button} from "@/components/ui/button";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from "@/components/ui/dialog";
@@ -157,20 +158,65 @@ function PublicReviewsSession({providerId, summary, initialPage}: PublicReviewsP
   </section>;
 }
 
+function reviewerInitials(name: string): string {
+  const parts = name.trim().split(/\s+/u).filter(Boolean);
+  if (parts.length === 0) return "VC";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
+}
+
+function ReviewerAvatar({name, avatarUrl}: {name: string; avatarUrl: string | null}) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const showImage = Boolean(avatarUrl) && !imageFailed;
+
+  return (
+    <div className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-full border border-feasta-border-soft bg-primary-tint text-xs font-extrabold text-primary-strong">
+      {showImage ? (
+        // Trusted HTTPS customer avatar URL validated by the public review service.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={avatarUrl!}
+          alt={`${name} profile photo`}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="size-full object-cover"
+          onError={() => setImageFailed(true)}
+        />
+      ) : (
+        <span aria-hidden="true">{reviewerInitials(name)}</span>
+      )}
+    </div>
+  );
+}
+
 const ReviewRow = memo(function ReviewRow({review, preview = false, onReadMore}: {
   review: PublicReview; preview?: boolean; onReadMore?: (button: HTMLButtonElement, reviewId: string) => void;
 }) {
-  return <article data-review-id={review.id} tabIndex={preview ? undefined : -1} className="min-w-0 py-3 [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <p className="text-sm font-bold">Verified customer</p>
-      <p className="text-xs font-semibold text-primary-strong">Verified booking</p>
-      <span className="text-sm" aria-label={`${review.rating} out of 5 stars`}><span className={ratingGlyphClassName} aria-hidden="true">{"★".repeat(review.rating)}</span></span>
-      <time className="text-xs text-feasta-text-secondary" dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString("en-PH", {year: "numeric", month: "short", day: "numeric", timeZone: "Asia/Manila"})}</time>
+  const displayName = review.reviewerName?.trim() || "Verified customer";
+  const avatarUrl = review.reviewerAvatarUrl?.trim() || null;
+
+  return <article data-review-id={review.id} tabIndex={preview ? undefined : -1} className="min-w-0 py-4 [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <div className="flex min-w-0 items-start gap-3">
+      <ReviewerAvatar key={avatarUrl ?? displayName} name={displayName} avatarUrl={avatarUrl} />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <p className="text-sm font-bold text-foreground">{displayName}</p>
+          <span className="inline-flex items-center gap-1 rounded-full bg-primary-tint px-2 py-0.5 text-[11px] font-semibold text-primary-strong">
+            <CheckCircle2 aria-hidden="true" className="size-3 shrink-0" />
+            Verified booking
+          </span>
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+          <span className="text-sm leading-none" aria-label={`${review.rating} out of 5 stars`}><span className={ratingGlyphClassName} aria-hidden="true">{"★".repeat(review.rating)}</span></span>
+          <time className="text-xs text-feasta-text-secondary" dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString("en-PH", {year: "numeric", month: "short", day: "numeric", timeZone: "Asia/Manila"})}</time>
+        </div>
+        <p className={`mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-foreground/90 ${preview ? "line-clamp-2" : ""}`}>{review.comment}</p>
+        {preview ? <button type="button" className="mt-1 min-h-11 text-sm font-semibold text-primary-strong underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Read more about the ${review.rating}-star review from ${new Date(review.createdAt).toLocaleDateString("en-PH", {timeZone: "Asia/Manila"})}`} onClick={(event) => onReadMore?.(event.currentTarget, review.id)}>{review.providerReply ? "Read more & provider reply" : "Read more"}</button> : review.providerReply ? <div className="mt-2 border-l-2 border-feasta-border-soft pl-3">
+          <p className="text-xs font-bold">Provider reply</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6">{review.providerReply}</p>
+        </div> : null}
+      </div>
     </div>
-    <p className={`mt-1 whitespace-pre-wrap break-words text-sm leading-6 ${preview ? "line-clamp-2" : ""}`}>{review.comment}</p>
-    {preview ? <button type="button" className="mt-1 min-h-11 text-sm font-semibold text-primary-strong underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Read more about the ${review.rating}-star review from ${new Date(review.createdAt).toLocaleDateString("en-PH", {timeZone: "Asia/Manila"})}`} onClick={(event) => onReadMore?.(event.currentTarget, review.id)}>{review.providerReply ? "Read more & provider reply" : "Read more"}</button> : review.providerReply ? <div className="mt-2 border-l-2 border-feasta-border-soft pl-3">
-      <p className="text-xs font-bold">Provider reply</p>
-      <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6">{review.providerReply}</p>
-    </div> : null}
   </article>;
 });

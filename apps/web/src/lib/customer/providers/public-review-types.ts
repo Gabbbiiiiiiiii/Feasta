@@ -10,6 +10,8 @@ export type PublicReview = {
   comment: string;
   createdAt: string;
   providerReply: string | null;
+  reviewerName: string;
+  reviewerAvatarUrl: string | null;
 };
 
 export type PublicReviewPage = {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:feasta/app/router/customer_route_guard.dart';
+import 'package:feasta/app/startup_shell.dart';
 import 'package:feasta/features/authentication/application/customer_auth_controller.dart';
 import 'package:feasta/features/authentication/application/customer_auth_scope.dart';
 import 'package:feasta/features/authentication/data/repositories/customer_auth_state_repository.dart';
@@ -13,6 +14,7 @@ import 'package:feasta/features/presentation/screens/customer_register_screen.da
 import 'package:feasta/features/presentation/screens/forgot_password_screen.dart';
 import 'package:feasta/features/presentation/screens/login_screen.dart';
 import 'package:feasta/features/presentation/screens/legal_document_screen.dart';
+import 'package:feasta/features/presentation/widgets/customer_login_modal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -657,4 +659,192 @@ void main() {
       },
     );
   }
+
+  for (final needsConsent in [true, false]) {
+    testWidgets(
+      'StartupShell modal -> Create account -> Google stays inside auth scope (needsConsent=$needsConsent)',
+      (tester) async {
+        final repository = NavigationRepository()..needsConsent = needsConsent;
+        final gateway = NavigationGateway(repository);
+        final controller = CustomerAuthenticationController(
+          repository: repository,
+          initialLocation: CustomerAppLocations.browse,
+        )..start();
+        final appNavigatorKey = GlobalKey<NavigatorState>();
+        StartupPresentation? presentation;
+
+        await tester.pumpWidget(
+          StartupShell(
+            initialize: () async {},
+            presentationReady: Future<void>.value(),
+            appBuilder: (value) {
+              presentation = value;
+              WidgetsBinding.instance.addPostFrameCallback(
+                (_) => presentation?.update(ready: true),
+              );
+              return CustomerAuthenticationScope(
+                controller: controller,
+                navigatorKey: appNavigatorKey,
+                child: MaterialApp(
+                  navigatorKey: appNavigatorKey,
+                  home: AuthenticationGate(
+                    controller: controller,
+                    consentDocumentLoader: (_) async => {
+                      'name': 'Current policy',
+                      'version': '1.1',
+                      'sections': [
+                        {
+                          'title': 'Current policy',
+                          'paragraphs': ['Policy text'],
+                        },
+                      ],
+                    },
+                    publicBuilder: (context, _) => Scaffold(
+                      body: TextButton(
+                        onPressed: () => showCustomerLoginModal(
+                          context,
+                          loginGateway: gateway,
+                          customerRegistrationBuilder: (_) =>
+                              CustomerRegisterScreen(
+                                legalDocumentLoader: (_) async => {
+                                  'name': 'Published policy',
+                                  'version': '1.1',
+                                  'sections': [
+                                    {
+                                      'title': 'Agreement',
+                                      'paragraphs': ['Published content'],
+                                    },
+                                  ],
+                                },
+                                registrationGateway: gateway,
+                                googleLoginGateway: gateway,
+                              ),
+                        ),
+                        child: const Text('Open guest login'),
+                      ),
+                    ),
+                    customerBuilder: (_, _) =>
+                        const Scaffold(body: Text('Validated customer home')),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+        repository.emitAuth(null);
+        await tester.pump();
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        await tapVisible(tester, find.text('Open guest login'));
+        await tapVisible(tester, find.text('Create account'));
+        expect(find.byType(CustomerRegisterScreen), findsOneWidget);
+
+        await tapVisible(
+          tester,
+          find.byKey(const Key('google-register-button')),
+        );
+        expect(find.byType(LoginScreen), findsNothing);
+        expect(find.text('Log in or sign up'), findsNothing);
+        expect(find.byType(CustomerRegisterScreen), findsNothing);
+
+        if (needsConsent) {
+          expect(find.byType(CustomerConsentScreen), findsOneWidget);
+          await tapVisible(tester, find.byType(CheckboxListTile).first);
+          await tapVisible(tester, find.byType(CheckboxListTile).last);
+          await tapVisible(tester, find.text('Agree and continue'));
+        }
+        expect(find.text('Validated customer home'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        controller.dispose();
+        await repository.close();
+      },
+    );
+  }
+
+  testWidgets(
+    'StartupShell modal dismiss and Create account -> Sign in -> Close return to guest browsing',
+    (tester) async {
+      final repository = NavigationRepository();
+      final gateway = NavigationGateway(repository);
+      final controller = CustomerAuthenticationController(
+        repository: repository,
+        initialLocation: CustomerAppLocations.browse,
+      )..start();
+      final appNavigatorKey = GlobalKey<NavigatorState>();
+
+      await tester.pumpWidget(
+        StartupShell(
+          initialize: () async {},
+          presentationReady: Future<void>.value(),
+          appBuilder: (value) {
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => value.update(ready: true),
+            );
+            return CustomerAuthenticationScope(
+              controller: controller,
+              navigatorKey: appNavigatorKey,
+              child: MaterialApp(
+                navigatorKey: appNavigatorKey,
+                home: AuthenticationGate(
+                  controller: controller,
+                  publicBuilder: (context, _) => Scaffold(
+                    body: TextButton(
+                      onPressed: () => showCustomerLoginModal(
+                        context,
+                        loginGateway: gateway,
+                        customerRegistrationBuilder: (_) =>
+                            CustomerRegisterScreen(
+                              legalDocumentLoader: (_) async => {
+                                'name': 'Published policy',
+                                'version': '1.1',
+                                'sections': [
+                                  {
+                                    'title': 'Agreement',
+                                    'paragraphs': ['Published content'],
+                                  },
+                                ],
+                              },
+                              registrationGateway: gateway,
+                              googleLoginGateway: gateway,
+                            ),
+                      ),
+                      child: const Text('Open guest login'),
+                    ),
+                  ),
+                  customerBuilder: (_, _) =>
+                      const Scaffold(body: Text('Validated customer home')),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      repository.emitAuth(null);
+      await tester.pump();
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      // Dismissing the login modal must keep the guest shell visible.
+      await tapVisible(tester, find.text('Open guest login'));
+      await tapVisible(tester, find.byTooltip('Close'));
+      expect(find.text('Open guest login'), findsOneWidget);
+      expect(find.byType(LoginScreen), findsNothing);
+
+      // Modal -> Create account -> Sign in -> Close (X) returns to guest browsing.
+      await tapVisible(tester, find.text('Open guest login'));
+      await tapVisible(tester, find.text('Create account'));
+      expect(find.byType(CustomerRegisterScreen), findsOneWidget);
+      await tapVisible(tester, find.text('Sign in'));
+      expect(find.byType(LoginScreen), findsOneWidget);
+      await tapVisible(tester, find.byTooltip('Close'));
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(find.text('Open guest login'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+      await repository.close();
+    },
+  );
 }

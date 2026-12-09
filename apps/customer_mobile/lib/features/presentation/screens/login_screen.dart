@@ -64,7 +64,12 @@ class LoginScreen extends StatelessWidget {
 
   Future<void> _continueAsGuest(BuildContext context) async {
     final controller = CustomerAuthenticationScope.maybeOf(context);
-    if (controller == null) return;
+    if (controller == null) {
+      if (context.mounted) {
+        await Navigator.maybePop(context);
+      }
+      return;
+    }
     if (controller.currentIdentity != null) await controller.signOut();
     if (!context.mounted || controller.currentIdentity != null) return;
     returnToCustomerAuthenticationGate(

@@ -232,6 +232,37 @@ class _CustomerRootReturn {
   }
 }
 
+/// Returns the root [NavigatorState] inside [CustomerAuthenticationScope] when
+/// present so auth modals and routes never escape into an outer shell
+/// [MaterialApp] above the scope. Falls back to the app root navigator when
+/// used outside [CustomerAuthenticationScope].
+NavigatorState customerRootNavigatorOf(BuildContext context) {
+  final keyed = CustomerAuthenticationScope.navigatorKeyOf(
+    context,
+  )?.currentState;
+  if (keyed != null && keyed.mounted) {
+    return keyed;
+  }
+
+  NavigatorState? scopedRoot;
+  var sawScope = false;
+  context.visitAncestorElements((element) {
+    if (element.widget is CustomerAuthenticationScope) {
+      sawScope = true;
+      return false;
+    }
+    if (element is StatefulElement && element.state is NavigatorState) {
+      scopedRoot = element.state as NavigatorState;
+    }
+    return true;
+  });
+
+  if (sawScope && scopedRoot != null && scopedRoot!.mounted) {
+    return scopedRoot!;
+  }
+  return Navigator.of(context, rootNavigator: true);
+}
+
 /// Authentication flows return to the persistent gate-owning root route.
 /// They must never replace that route with a login or customer screen.
 bool returnToCustomerAuthenticationGate(
@@ -266,7 +297,7 @@ bool returnToCustomerAuthenticationGate(
   // asynchronously. Existing fallback callers must not start another route.
   unawaited(
     returnToCustomerRoot(
-      Navigator.of(context, rootNavigator: true),
+      customerRootNavigatorOf(context),
       onReached: reached,
     ),
   );

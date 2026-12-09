@@ -22,12 +22,19 @@ Widget app(http.Client client, {String providerId = 'provider_1'}) {
   );
 }
 
-Map<String, dynamic> review(String id, String comment) => {
+Map<String, dynamic> review(
+  String id,
+  String comment, {
+  String? reviewerName,
+  String? reviewerAvatarUrl,
+}) => {
   'id': id,
   'rating': 5,
   'comment': comment,
   'createdAt': '2026-11-11T10:00:00.000Z',
   'providerReply': null,
+  'reviewerName': ?reviewerName,
+  'reviewerAvatarUrl': ?reviewerAvatarUrl,
 };
 
 http.Response response(List<Object?> reviews, {String? cursor}) {
@@ -39,18 +46,35 @@ http.Response response(List<Object?> reviews, {String? cursor}) {
 }
 
 void main() {
-  testWidgets('displays server-validated public reviews', (tester) async {
+  testWidgets('displays server-validated public reviews with reviewer profile and fallback', (tester) async {
     final client = MockClient((request) async {
       expect(request.url.scheme, 'https');
       expect(request.url.path, '/customer/providers/provider_1/reviews');
-      return response([review('r1', 'Excellent service')]);
+      return response([
+        review(
+          'r1',
+          'Excellent service',
+          reviewerName: 'Maria Santos',
+          reviewerAvatarUrl: 'https://lh3.googleusercontent.com/a/maria=s96-c',
+        ),
+        review('r2', 'Legacy response without profile fields'),
+        review(
+          'r3',
+          'Guards email name and untrusted avatar host',
+          reviewerName: 'private@example.com',
+          reviewerAvatarUrl: 'https://evil.example/tracker.png',
+        ),
+      ]);
     });
 
     await tester.pumpWidget(app(client));
     await tester.pumpAndSettle();
 
     expect(find.text('Excellent service'), findsOneWidget);
-    expect(find.text('Verified customer'), findsOneWidget);
+    expect(find.text('Maria Santos'), findsOneWidget);
+    expect(find.text('Verified booking'), findsNWidgets(3));
+    expect(find.text('Verified customer'), findsNWidgets(2));
+    expect(find.text('private@example.com'), findsNothing);
     expect(find.text('Retry reviews'), findsNothing);
     expect(tester.takeException(), isNull);
   });

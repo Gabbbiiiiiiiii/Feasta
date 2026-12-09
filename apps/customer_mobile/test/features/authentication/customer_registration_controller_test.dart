@@ -158,6 +158,81 @@ void main() {
     },
   );
 
+  test(
+    'letters-only names and numbers-only phone validation flag invalid input',
+    () async {
+      final gateway = FakeRegistrationGateway();
+      final controller = CustomerRegistrationController(gateway: gateway);
+
+      for (final invalidName in ['Ana123', '12345', 'Ana@', 'Cruz!', 'A_B']) {
+        await controller.submit(
+          firstName: invalidName,
+          lastName: invalidName,
+          email: 'ana@feasta.test',
+          phoneNumber: '0917abc',
+          password: _testCredential,
+          confirmPassword: _testCredential,
+          acceptedTerms: true,
+          acceptedPrivacy: true,
+          termsPolicyVersion: '1.1',
+          privacyPolicyVersion: '1.1',
+        );
+
+        expect(
+          controller.state.errors.firstName,
+          'First name must contain letters only.',
+        );
+        expect(
+          controller.state.errors.lastName,
+          'Last name must contain letters only.',
+        );
+        expect(
+          controller.state.errors.phoneNumber,
+          'Phone number must contain numbers only.',
+        );
+        expect(gateway.calls, 0);
+      }
+
+      // Whitespace-only password is also rejected locally.
+      await controller.submit(
+        firstName: 'Mary Grace',
+        lastName: 'De La Cruz',
+        email: 'ana@feasta.test',
+        phoneNumber: '09171234567',
+        password: '      ',
+        confirmPassword: '      ',
+        acceptedTerms: true,
+        acceptedPrivacy: true,
+        termsPolicyVersion: '1.1',
+        privacyPolicyVersion: '1.1',
+      );
+      expect(
+        controller.state.errors.password,
+        'Password cannot be blank spaces.',
+      );
+      expect(gateway.calls, 0);
+
+      // Multi-word and accented Unicode names with digits-only phone succeed.
+      final valid = await controller.submit(
+        firstName: 'Niña Grace',
+        lastName: 'De La Cruz',
+        email: 'nina@feasta.test',
+        phoneNumber: '09171234567',
+        password: _testCredential,
+        confirmPassword: _testCredential,
+        acceptedTerms: true,
+        acceptedPrivacy: true,
+        termsPolicyVersion: '1.1',
+        privacyPolicyVersion: '1.1',
+      );
+      expect(valid, isNotNull);
+      expect(gateway.calls, 1);
+      expect(gateway.lastInput?.firstName, 'Niña Grace');
+      expect(gateway.lastInput?.lastName, 'De La Cruz');
+      expect(gateway.lastInput?.phoneNumber, '09171234567');
+    },
+  );
+
   test('duplicate submit is ignored while registration is active', () async {
     final gateway = FakeRegistrationGateway(block: true);
 

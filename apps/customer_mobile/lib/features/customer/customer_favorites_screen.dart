@@ -13,18 +13,21 @@ import '../authentication/data/repositories/feasta_repository.dart';
 import 'customer_main_screen.dart';
 import 'provider_profile_screen.dart';
 import 'widgets/feasta_page_back_button.dart';
+import 'widgets/provider_brand_visual.dart';
 
 class CustomerFavoritesScreen extends StatefulWidget {
   const CustomerFavoritesScreen({
     this.isGuest = false,
     this.onLogin,
     this.onBack,
+    this.repository,
     super.key,
   });
 
   final bool isGuest;
   final VoidCallback? onLogin;
   final VoidCallback? onBack;
+  final FeastaRepository? repository;
 
   @override
   State<CustomerFavoritesScreen> createState() =>
@@ -32,7 +35,7 @@ class CustomerFavoritesScreen extends StatefulWidget {
 }
 
 class _CustomerFavoritesScreenState extends State<CustomerFavoritesScreen> {
-  final FeastaRepository repository = FeastaRepository();
+  late final FeastaRepository repository;
   late final Future<List<ServiceCategory>> _activeServiceCategories;
   late final Future<Map<String, String>> _serviceCategoryNames;
 
@@ -43,6 +46,7 @@ class _CustomerFavoritesScreenState extends State<CustomerFavoritesScreen> {
   @override
   void initState() {
     super.initState();
+    repository = widget.repository ?? FeastaRepository();
     _activeServiceCategories = repository.getActiveServiceCategories();
     _serviceCategoryNames = repository.getServiceCategoryNameMap();
   }
@@ -387,6 +391,7 @@ class _FavoriteProviderCardState extends State<FavoriteProviderCard> {
       button: true,
       label:
           '${provider.businessName}. '
+          '${provider.showPremiumBadge ? 'Premium provider. ' : ''}'
           '${_favoriteProviderCategoryLabel(provider, categoryNames)}. '
           'Rating ${provider.ratingAverage.toStringAsFixed(1)} from '
           '${provider.reviewCount} reviews. '
@@ -466,37 +471,45 @@ class _FavoriteProviderCardState extends State<FavoriteProviderCard> {
                       if (provider.isApproved)
                         Positioned(
                           left: AppSpacing.sm,
+                          right: AppSpacing.sm,
                           bottom: AppSpacing.sm,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.sm,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.surface.withValues(alpha: 0.95),
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.pill,
-                              ),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.verified_rounded,
-                                  size: 15,
-                                  color: AppColors.success,
-                                ),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Verified',
-                                  style: TextStyle(
-                                    color: AppColors.success,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
+                          child: Align(
+                            alignment: Alignment.bottomLeft,
+                            child: provider.showPremiumBadge
+                                ? const ProviderPremiumBadge()
+                                : Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: AppSpacing.sm,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.surface.withValues(
+                                        alpha: 0.95,
+                                      ),
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
+                                      ),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.verified_rounded,
+                                          size: 15,
+                                          color: AppColors.success,
+                                        ),
+                                        SizedBox(width: 4),
+                                        Text(
+                                          'Verified',
+                                          style: TextStyle(
+                                            color: AppColors.success,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
                           ),
                         ),
                     ],
