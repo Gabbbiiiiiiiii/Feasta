@@ -3,18 +3,31 @@ import "server-only";
 import {
   FieldPath,
   type DocumentData,
+  type Query,
   type QueryDocumentSnapshot,
 } from "firebase-admin/firestore";
 
 import {requireApprovedProvider} from "@/lib/auth/session";
 import {adminDb} from "@/lib/firebase/admin";
+import {
+  DEFAULT_PROVIDER_REPORT_DATE_FILTER,
+  isTimestampInProviderDateWindow,
+  normalizeProviderDatePreset,
+  normalizeProviderIsoDate,
+  PROVIDER_REPORT_RECORD_LIMIT,
+  resolveProviderReportDateWindow,
+  type ProviderReportDateFilter,
+} from "@/lib/provider/reports/provider-report-dates";
 import type {ProviderSubscriptionWorkspace} from "@/lib/provider/subscription/provider-subscription-service";
 
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
+const BATCH_SIZE = 500;
 
 export type ProviderSubscriptionAnalytics = {
   available: boolean;
   level: "basic" | "detailed";
+  periodLabel?: string;
+  filters?: ProviderReportDateFilter;
   requestCount: number;
   acceptedCount: number;
   paidOrCompletedCount: number;
@@ -102,17 +115,58 @@ function resolveEarningNetCentavos(data: DocumentData): number {
   return 0;
 }
 
+function normalizeDateFilter(
+  input?: Partial<ProviderReportDateFilter>,
+): ProviderReportDateFilter {
+  const datePreset = normalizeProviderDatePreset(
+    input?.datePreset ?? DEFAULT_PROVIDER_REPORT_DATE_FILTER.datePreset,
+  );
+  return {
+    datePreset,
+    startDate:
+      datePreset === "custom" ? normalizeProviderIsoDate(input?.startDate) : null,
+    endDate:
+      datePreset === "custom" ? normalizeProviderIsoDate(input?.endDate) : null,
+  };
+}
+
+async function readPaginatedBounded(
+  baseQuery: Query<DocumentData>,
+): Promise<QueryDocumentSnapshot<DocumentData>[]> {
+  const documents: QueryDocumentSnapshot<DocumentData>[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | undefined;
+
+  for (;;) {
+    const remaining = PROVIDER_REPORT_RECORD_LIMIT - documents.length;
+    if (remaining <= 0) break;
+    const take = Math.min(BATCH_SIZE, remaining);
+    const page = await (cursor ? baseQuery.startAfter(cursor) : baseQuery)
+      .limit(take)
+      .get();
+    documents.push(...page.docs);
+    if (page.docs.length < take) break;
+    cursor = page.docs.at(-1);
+  }
+
+  return documents;
+}
+
 export async function getProviderSubscriptionAnalytics(
   workspace: ProviderSubscriptionWorkspace,
+  dateFilter?: Partial<ProviderReportDateFilter>,
 ): Promise<ProviderSubscriptionAnalytics> {
   const account = await requireApprovedProvider();
   const providerId = requireProviderId(account.providerId);
   const level = workspace.features.analyticsLevel;
+  const filters = normalizeDateFilter(dateFilter);
+  const window = resolveProviderReportDateWindow(filters);
 
   if (level !== "detailed") {
     return {
       available: false,
       level: "basic",
+      periodLabel: window.label,
+      filters,
       requestCount: 0,
       acceptedCount: 0,
       paidOrCompletedCount: 0,
@@ -125,19 +179,22 @@ export async function getProviderSubscriptionAnalytics(
     };
   }
 
-  const documents: QueryDocumentSnapshot<DocumentData>[] = [];
-  const base = adminDb
-    .collection("providerRequests")
-    .where("providerId", "==", providerId)
-    .orderBy(FieldPath.documentId());
-  let cursor: QueryDocumentSnapshot<DocumentData> | undefined;
-  for (;;) {
-    const page = await (cursor ? base.startAfter(cursor) : base).limit(500).get();
-    documents.push(...page.docs);
-    if (page.docs.length < 500) break;
-    cursor = page.docs.at(-1);
-  }
+  const [requestDocuments, earningDocuments] = await Promise.all([
+    readPaginatedBounded(
+      adminDb
+        .collection("providerRequests")
+        .where("providerId", "==", providerId)
+        .orderBy(FieldPath.documentId()),
+    ),
+    readPaginatedBounded(
+      adminDb
+        .collection("providerEarnings")
+        .where("providerId", "==", providerId)
+        .orderBy(FieldPath.documentId()),
+    ),
+  ]);
 
+  let requestCount = 0;
   let acceptedCount = 0;
   let paidOrCompletedCount = 0;
   let completedCount = 0;
@@ -147,8 +204,16 @@ export async function getProviderSubscriptionAnalytics(
     {requestCount: number; paidCount: number; completedCount: number}
   >();
 
-  for (const doc of documents) {
+  for (const doc of requestDocuments) {
     const data = doc.data();
+    const requestDate = readTimestampDate(
+      data.createdAt ?? data.updatedAt ?? data.eventDate,
+    );
+    if (!isTimestampInProviderDateWindow(requestDate, window)) {
+      continue;
+    }
+
+    requestCount += 1;
     const status = typeof data.status === "string" ? data.status : "";
     const isCompleted = status === "completed";
     const isPaidOrCompleted =
@@ -182,9 +247,6 @@ export async function getProviderSubscriptionAnalytics(
     if (isPaidOrCompleted) currentPkg.paidCount += 1;
     packageStats.set(packageName, currentPkg);
 
-    const requestDate = readTimestampDate(
-      data.createdAt ?? data.updatedAt ?? data.eventDate,
-    );
     if (requestDate) {
       const key = manilaMonthKey(requestDate);
       const bucket = bookingMonthMap.get(key) ?? {
@@ -213,41 +275,40 @@ export async function getProviderSubscriptionAnalytics(
     )
     .slice(0, 6);
 
-  const earningsSnap = await adminDb
-    .collection("providerEarnings")
-    .where("providerId", "==", providerId)
-    .limit(500)
-    .get();
-
   const trendMap = new Map<string, number>();
   let totalEarningsInCentavos = 0;
 
-  for (const doc of earningsSnap.docs) {
+  for (const doc of earningDocuments) {
     const data = doc.data();
+    const at = readTimestampDate(
+      data.createdAt ?? data.earnedAt ?? data.updatedAt,
+    );
+    if (!isTimestampInProviderDateWindow(at, window)) {
+      continue;
+    }
+
     const amount = resolveEarningNetCentavos(data);
     if (amount <= 0) continue;
 
     totalEarningsInCentavos += amount;
 
-    const at = readTimestampDate(
-      data.createdAt ?? data.earnedAt ?? data.updatedAt,
-    );
     if (!at) continue;
     const key = manilaMonthKey(at);
     trendMap.set(key, (trendMap.get(key) ?? 0) + amount);
   }
 
+  const maxMonths = filters.datePreset === "all_time" ? 12 : 24;
+
   const earningsTrend = [...trendMap.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
-    .slice(-6)
+    .slice(-maxMonths)
     .map(([month, amountInCentavos]) => ({month, amountInCentavos}));
 
   const bookingsTrend = [...bookingMonthMap.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
-    .slice(-6)
+    .slice(-maxMonths)
     .map(([month, counts]) => ({month, ...counts}));
 
-  const requestCount = documents.length;
   const conversionRate =
     requestCount > 0
       ? Math.round((paidOrCompletedCount / requestCount) * 1000) / 10
@@ -256,6 +317,8 @@ export async function getProviderSubscriptionAnalytics(
   return {
     available: true,
     level: "detailed",
+    periodLabel: window.label,
+    filters,
     requestCount,
     acceptedCount,
     paidOrCompletedCount,

@@ -20,11 +20,33 @@ describe("provider walk-in records contract", () => {
   });
 
   it("keeps summary counts from blocking the records list", () => {
-    expect(records).toContain("countOf(() => records.count().get())");
     expect(records).toContain(
       'countOf(() => records.where("status", "==", "confirmed").where("eventDateKey", ">=", today).count().get())',
     );
-    expect(records).toContain('countOf(() => records.where("status", "==", "completed").count().get())');
+    expect(records).toContain(
+      'countOf(() => records.where("status", "==", "confirmed").where("eventDateKey", "<", today).count().get())',
+    );
+    expect(records).not.toContain("countOf(() => records.count().get())");
+    expect(records).not.toContain(
+      'countOf(() => records.where("status", "==", "completed").count().get())',
+    );
+  });
+
+  it("exposes actionable walk-in queue cards instead of census totals", () => {
+    expect(records).toContain('label="Upcoming"');
+    expect(records).toContain('label="Past confirmed"');
+    expect(records).not.toContain('label="Total walk-ins"');
+    expect(records).not.toContain('label="Completed"');
+    expect(records).toContain('state: "confirmed", dates: "upcoming"');
+    expect(records).toContain('state: "confirmed", dates: "past"');
+  });
+
+  it("builds status filter options from stored walk-in statuses", () => {
+    expect(records).toContain("WALK_IN_BOOKING_STATUSES");
+    expect(records).toContain('records.where("status", "==", status).limit(1)');
+    expect(records).toContain("statusOptions.map");
+    expect(records).not.toContain('<option value="confirmed">Confirmed</option>');
+    expect(records).toContain("Today and later = event date is today or any future day");
   });
 
   it("declares the walk-in summary composite index", () => {

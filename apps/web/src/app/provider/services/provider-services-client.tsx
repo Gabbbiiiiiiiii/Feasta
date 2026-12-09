@@ -9,13 +9,9 @@ import type {
 } from "@/lib/service-categories/service-category-service";
 import {
   AlertCircle,
-  Archive,
-  Edit3,
-  Eye,
+  PackageOpen,
   Plus,
   RefreshCw,
-  Send,
-  Wrench,
 } from "lucide-react";
 import {
   useCallback,
@@ -25,26 +21,13 @@ import {
   useState,
 } from "react";
 
-import {
-  FilterToolbar,
-  SummaryCard,
-} from "@/components/data";
+import {SearchInput} from "@/components/forms/search-input";
 import {
   PageHeading,
 } from "@/components/layout/page-heading";
-import {EmptyState} from "@/components/feedback/states";
-import {FreelanceServiceSummary} from "@/components/shared/freelance-service-summary";
-import {ImagePlaceholder} from "@/components/shared/image-placeholder";
-import {PackagePaymentTerms} from "@/components/shared/package-payment-terms";
 import {
   ConfirmationDialog,
 } from "@/components/shared/confirmation-dialog";
-import {
-  PriceDisplay,
-} from "@/components/shared/price-display";
-import {
-  StatusBadge,
-} from "@/components/shared/status-badge";
 import {
   Button,
 } from "@/components/ui/button";
@@ -56,14 +39,20 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {Select} from "@/components/ui/select";
 import {
   archiveProviderService,
+  deleteProviderService,
   listProviderServices,
   publishProviderService,
+  unarchiveProviderService,
   type ProviderService,
 } from "@/lib/provider/provider-service-client";
 import {serviceGuestLimitsError} from "@/lib/provider/provider-offer-policy";
+import {useLiveSearch} from "@/lib/search/use-live-search";
 
+import {ProviderPackageResultsSkeleton} from "../packages/provider-package-results-skeleton";
+import {ProviderServiceCard} from "./provider-service-card";
 import {
   ProviderServiceForm,
 } from "./provider-service-form";
@@ -133,15 +122,24 @@ export function ProviderServicesClient({
     setActionError,
   ] = useState<string | null>(null);
 
-  const [
-    search,
-    setSearch,
-  ] = useState("");
+  const [search, setSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const live = useLiveSearch(search, setAppliedSearch);
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [sort, setSort] = useState("newest");
+  const filtersActive = Boolean(
+    search || categoryFilter || statusFilter || sort !== "newest",
+  );
 
-  const [
-    submittedSearch,
-    setSubmittedSearch,
-  ] = useState("");
+  function clearFilters() {
+    live.change("");
+    setSearch("");
+    setAppliedSearch("");
+    setCategoryFilter("");
+    setStatusFilter("");
+    setSort("newest");
+  }
 
   const [
     createOpen,
@@ -183,6 +181,20 @@ export function ProviderServicesClient({
     null,
   );
 
+  const [
+    unarchiveService,
+    setUnarchiveService,
+  ] = useState<ProviderService | null>(
+    null,
+  );
+
+  const [
+    deleteService,
+    setDeleteService,
+  ] = useState<ProviderService | null>(
+    null,
+  );
+
   const requestId = useRef(0);
   const loadServices = useCallback(async () => {
     const current = ++requestId.current;
@@ -204,61 +216,63 @@ export function ProviderServicesClient({
     return () => { active = false; requestId.current += 1; };
   }, [loadServices]);
 
-  const filteredServices =
-    useMemo(() => {
-      const term =
-        submittedSearch
-          .trim()
-          .toLowerCase();
+  const categoriesPresent = useMemo(
+    () => [...new Set(services.map((service) => service.category))].sort(),
+    [services],
+  );
 
-      if (!term) {
-        return services;
-      }
-
-      return services.filter(
-        (service) =>
-          service.name
-            .toLowerCase()
-            .includes(term) ||
-          service.description
-            .toLowerCase()
-            .includes(term) ||
-          serviceCategoryName(service.category)
-            .toLowerCase()
-            .includes(term) ||
-          formatPricingType(
-            service.pricingType,
-          )
-            .toLowerCase()
-            .includes(term),
+  const filteredServices = useMemo(() => {
+    const term = appliedSearch.trim().toLowerCase();
+    const result = services.filter((service) => {
+      if (categoryFilter && service.category !== categoryFilter) return false;
+      if (statusFilter && service.status !== statusFilter) return false;
+      if (!term) return true;
+      return (
+        service.name.toLowerCase().includes(term) ||
+        service.description.toLowerCase().includes(term) ||
+        serviceCategoryName(service.category).toLowerCase().includes(term) ||
+        formatPricingType(service.pricingType).toLowerCase().includes(term)
       );
-    }, [
-      serviceCategoryName,
-      services,
-      submittedSearch,
-    ]);
+    });
+    if (sort === "oldest") result.reverse();
+    if (sort === "price-low") result.sort((a, b) => (a.price ?? Number.POSITIVE_INFINITY) - (b.price ?? Number.POSITIVE_INFINITY));
+    if (sort === "price-high") result.sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
+    if (sort === "name") result.sort((a, b) => a.name.localeCompare(b.name));
+    return result;
+  }, [appliedSearch, categoryFilter, serviceCategoryName, services, sort, statusFilter]);
 
-  const publishedCount =
-    useMemo(
-      () =>
-        services.filter(
-          (service) =>
-            service.status ===
-            "published",
-        ).length,
-      [services],
-    );
+  const servicePageSize = 8;
+  const paginationKey = JSON.stringify([
+    appliedSearch,
+    categoryFilter,
+    statusFilter,
+    sort,
+    services.length,
+  ]);
+  const [pageSelection, setPageSelection] = useState({key: "", page: 1});
+  const totalServicePages = Math.max(1, Math.ceil(filteredServices.length / servicePageSize));
+  const currentServicePage = pageSelection.key === paginationKey
+    ? Math.min(pageSelection.page, totalServicePages)
+    : 1;
+  const visibleServices = filteredServices.slice(
+    (currentServicePage - 1) * servicePageSize,
+    currentServicePage * servicePageSize,
+  );
 
-  const draftCount =
-    useMemo(
-      () =>
-        services.filter(
-          (service) =>
-            service.status ===
-            "draft",
-        ).length,
-      [services],
-    );
+  const publishedCount = useMemo(
+    () => services.filter((service) => service.status === "published").length,
+    [services],
+  );
+
+  const draftCount = useMemo(
+    () => services.filter((service) => service.status === "draft").length,
+    [services],
+  );
+
+  const archivedCount = useMemo(
+    () => services.filter((service) => service.status === "archived").length,
+    [services],
+  );
 
   return (
     <Dialog
@@ -268,27 +282,27 @@ export function ProviderServicesClient({
         else requestCreateExit();
       }}
     >
-    <div className="@container grid gap-6">
+    <div className="grid gap-4">
       <PageHeading
         eyebrow="Provider management"
         title="Event Services"
         description="Create and manage the event services customers can discover and book through FEASTA."
         actions={
           <DialogTrigger asChild>
-          <Button
-            type="button"
-            disabled={
-              loading ||
-              serviceCategories.length === 0
-            }
-            onClick={() => {
-              setEditingService(null);
-              setCreateOpen(true);
-            }}
-          >
-            <Plus aria-hidden="true" />
-            {createsMediaPackages ? "New package" : "New service"}
-          </Button>
+            <Button
+              type="button"
+              disabled={
+                loading ||
+                serviceCategories.length === 0
+              }
+              onClick={() => {
+                setEditingService(null);
+                setCreateOpen(true);
+              }}
+            >
+              <Plus aria-hidden="true" />
+              {createsMediaPackages ? "New package" : "New service"}
+            </Button>
           </DialogTrigger>
         }
       />
@@ -356,15 +370,16 @@ export function ProviderServicesClient({
       </DialogContent>
 
       {editingService ? (
-        <div className="rounded-xl border bg-card p-6">
+        <div className="rounded-[18px] border border-feasta-border-soft bg-white p-6 shadow-[0_4px_16px_rgb(0_75_59/0.04)]">
           <div className="mb-6">
             <h2 className="text-lg font-semibold">
-              Edit event service
+              {createsMediaPackages ? "Edit package" : "Edit event service"}
             </h2>
 
             <p className="mt-1 text-sm text-muted-foreground">
-              Update the service details and save your
-              changes.
+              {createsMediaPackages
+                ? "Update your draft package details and save your changes."
+                : "Update the service details and save your changes."}
             </p>
           </div>
 
@@ -391,24 +406,26 @@ export function ProviderServicesClient({
         </div>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <SummaryCard
-          label="Total services"
-          value={services.length}
-          icon={
-            <Wrench className="size-6" />
-          }
-        />
-
-        <SummaryCard
-          label="Published"
-          value={publishedCount}
-        />
-
-        <SummaryCard
-          label="Drafts"
-          value={draftCount}
-        />
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3" aria-label="Event service overview">
+        {[
+          {label: createsMediaPackages ? "Total packages" : "Total services", value: services.length},
+          {label: "Published", value: publishedCount},
+          {label: "Drafts", value: draftCount},
+          {label: "Archived", value: archivedCount},
+        ].map((stat) => (
+          <section
+            key={stat.label}
+            aria-label={stat.label}
+            className="flex min-h-16 min-w-0 items-center justify-between gap-3 rounded-[16px] border border-feasta-border-soft bg-white px-3.5 py-2.5 shadow-[0_4px_16px_rgb(0_75_59/0.03)] sm:px-4"
+          >
+            <span className="min-w-0 text-xs font-semibold text-feasta-text-secondary sm:text-sm">
+              {stat.label}
+            </span>
+            <strong className="text-xl font-extrabold tabular-nums text-primary-strong">
+              {loading ? "..." : error ? "—" : stat.value}
+            </strong>
+          </section>
+        ))}
       </div>
 
       {actionError && !publishService ? (
@@ -423,7 +440,7 @@ export function ProviderServicesClient({
 
           <div>
             <p className="font-medium text-foreground">
-              Service action failed
+              {createsMediaPackages ? "Package action failed" : "Service action failed"}
             </p>
 
             <p className="mt-1 text-sm text-muted-foreground">
@@ -470,131 +487,232 @@ export function ProviderServicesClient({
         </div>
       ) : null}
 
-      <FilterToolbar
-        searchValue={search}
-        onSearchChange={setSearch}
-        onSearchSubmit={
-          setSubmittedSearch
-        }
-        onClearFilters={() => {
-          setSearch("");
-          setSubmittedSearch("");
-        }}
-        activeFilters={
-          submittedSearch
-            ? [
-                `Search: ${submittedSearch}`,
+      <div
+        role="search"
+        aria-label="Filter event services"
+        className="grid gap-2.5 rounded-[18px] border border-feasta-border-soft bg-white p-3.5 shadow-[0_4px_16px_rgb(0_75_59/0.03)] sm:p-4"
+      >
+        <div
+          className={
+            categoriesPresent.length > 1
+              ? "grid items-end gap-3 sm:grid-cols-2 md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]"
+              : "grid items-end gap-3 sm:grid-cols-2 md:grid-cols-[minmax(0,2fr)_repeat(2,minmax(0,1fr))]"
+          }
+        >
+          <label className="grid min-w-0 gap-1 text-xs font-bold text-foreground sm:text-sm">
+            {createsMediaPackages ? "Search packages" : "Search event services"}
+            <SearchInput
+              aria-label={createsMediaPackages ? "Search packages" : "Search event services"}
+              placeholder={createsMediaPackages ? "Search packages..." : "Search your event services..."}
+              value={search}
+              onChange={(event) => {
+                live.change(event.target.value);
+                setSearch(event.target.value);
+              }}
+              onClear={search ? () => {
+                live.change("");
+                setSearch("");
+              } : undefined}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  live.submit();
+                }
+              }}
+            />
+          </label>
+
+          {categoriesPresent.length > 1 ? (
+            <label className="grid min-w-0 gap-1 text-xs font-bold text-foreground sm:text-sm">
+              Category
+              <Select
+                value={categoryFilter}
+                onChange={(event) => setCategoryFilter(event.target.value)}
+              >
+                <option value="">All categories</option>
+                {categoriesPresent.map((category) => (
+                  <option key={category} value={category}>
+                    {serviceCategoryName(category)}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
+
+          <label className="grid min-w-0 gap-1 text-xs font-bold text-foreground sm:text-sm">
+            Status
+            <Select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+            >
+              <option value="">All statuses</option>
+              <option value="draft">Draft</option>
+              <option value="published">Published</option>
+              <option value="archived">Archived</option>
+            </Select>
+          </label>
+
+          <label className="grid min-w-0 gap-1 text-xs font-bold text-foreground sm:text-sm">
+            {createsMediaPackages ? "Sort packages" : "Sort services"}
+            <Select
+              value={sort}
+              onChange={(event) => setSort(event.target.value)}
+            >
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="price-low">Price low to high</option>
+              <option value="price-high">Price high to low</option>
+              <option value="name">Name A–Z</option>
+            </Select>
+          </label>
+        </div>
+
+        {filtersActive ? (
+          <div className="flex flex-wrap items-center gap-3 border-t border-feasta-divider pt-2.5 text-sm">
+            <span className="min-w-0 break-words text-xs font-medium text-feasta-text-secondary sm:text-sm">
+              {[
+                search && `Search: ${search}`,
+                categoryFilter && `Category: ${serviceCategoryName(categoryFilter as ServiceCategoryCode)}`,
+                statusFilter && `Status: ${statusFilter.charAt(0).toUpperCase()}${statusFilter.slice(1)}`,
+                sort !== "newest" && "Custom sort",
               ]
-            : []
-        }
-        searchPlaceholder="Search your event services"
-      />
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            <Button variant="ghost" size="compact" onClick={clearFilters}>
+              Clear filters
+            </Button>
+          </div>
+        ) : null}
+      </div>
 
       {loading ? (
-        <div
-          aria-live="polite"
-          className="grid min-h-56 place-items-center rounded-xl border bg-card p-6"
-        >
-          <div className="flex items-center gap-3 text-sm text-muted-foreground">
-            <RefreshCw
-              aria-hidden="true"
-              className="size-4 animate-spin"
-            />
-
-            Loading event services...
-          </div>
-        </div>
+        <ProviderPackageResultsSkeleton label="Loading event services" />
       ) : error ? null : filteredServices.length ? (
-        <div className="grid grid-cols-1 items-start gap-3 @min-[42rem]:grid-cols-2" aria-label="Provider event service results">
-          {filteredServices.map((service) => {
-            const cover = service.portfolio?.photos.find((photo) => photo.id === service.portfolio?.coverAssetId);
-            const imageUrl = cover?.thumbnailUrl || service.imageUrl;
-            const category = serviceCategoryName(service.category);
-            const needsGuestLimits = serviceGuestLimitsError(
-              service.pricingType, service.minimumGuests, service.maximumGuests,
-            ) !== null;
-            return (
-              <article key={service.id} aria-label={service.name}
-                className="flex min-w-0 flex-col self-start overflow-hidden rounded-card border border-border bg-card shadow-card sm:flex-row">
-                <div className="relative h-28 shrink-0 overflow-hidden bg-muted sm:h-auto sm:w-28">
-                  {imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={imageUrl} alt={cover?.altText ?? service.name} loading="lazy" className="absolute inset-0 size-full object-contain" />
-                  ) : <ImagePlaceholder className="h-full min-h-0 rounded-none" label="No service image" />}
-                </div>
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <div className="grid content-start gap-1 p-2.5">
-                    <div className="flex min-w-0 items-start justify-between gap-2">
-                      <h2 className="min-w-0 line-clamp-1 break-words text-sm font-bold sm:text-base" title={service.name}>{service.name}</h2>
-                      <StatusBadge status={service.status} />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <p className="text-[11px] font-semibold uppercase text-primary-strong">{category}</p>
-                      {service.status === "published" ? <p className="text-xs text-muted-foreground">{service.isAvailable ? "Available" : "Unavailable"}</p> : null}
-                    </div>
-                    {service.price !== null ? <PriceDisplay amount={service.price} /> :
-                      <p className="text-sm font-semibold">Contact for quote</p>}
-                    <p className="text-xs text-muted-foreground">{formatPricingType(service.pricingType)}</p>
-                    <PackagePaymentTerms source={{paymentPolicy: "full_payment"}} />
-                  </div>
-                  {service.status !== "archived" ? <div className="mt-auto flex flex-wrap items-center gap-1 border-t border-border p-1.5">
-                    {service.status === "draft" ? <>
-                      <Button type="button" variant="secondary" size="compact" className="mr-auto"
-                        aria-label={needsGuestLimits ? `Set guest limits for ${service.name}` : `Edit ${service.name}`} onClick={() => {
-                          setActionError(null);
-                          setCreateOpen(false);
-                          setEditingService(service);
-                        }}>
-                        <Edit3 aria-hidden="true" className="size-4" />
-                        {needsGuestLimits ? "Set guest limits" : "Edit"}
-                      </Button>
-                      {!needsGuestLimits && (
-                        <Button type="button" variant="ghost" size="icon" title="Publish service"
-                          aria-label={`Publish ${service.name}`} onClick={() => {
-                            setActionError(null);
-                            setPublishService(service);
-                          }}>
-                          <Send aria-hidden="true" className="size-4" />
-                        </Button>
-                      )}
-                    </> : null}
-                    {service.status === "published" ? <>
-                      <Dialog>
-                        <DialogTrigger asChild>
-                          <Button type="button" variant="secondary" size="compact" aria-label={`View ${service.name}`}>
-                            <Eye aria-hidden="true" className="size-4" />View
-                          </Button>
-                        </DialogTrigger>
-                        <DialogContent className="max-h-[88dvh] overflow-y-auto">
-                          <DialogHeader>
-                            <DialogTitle>{service.name}</DialogTitle>
-                            <DialogDescription>{category}</DialogDescription>
-                          </DialogHeader>
-                          <p className="whitespace-pre-wrap break-words text-sm">{service.description}</p>
-                          {service.freelanceDetails ? <FreelanceServiceSummary details={service.freelanceDetails} /> : null}
-                        </DialogContent>
-                      </Dialog>
-                      <Button type="button" variant="ghost" size="icon" title="Archive service"
-                        aria-label={`Archive ${service.name}`} onClick={() => {
-                          setActionError(null);
-                          setArchiveService(service);
-                        }}>
-                        <Archive aria-hidden="true" className="size-4" />
-                      </Button>
-                    </> : null}
-                  </div> : null}
-                </div>
-              </article>
-            );
-          })}
-        </div>
+        <section aria-label="Provider event service results">
+          <div className="grid min-w-0 auto-rows-fr grid-cols-1 items-stretch gap-2.5 sm:grid-cols-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-4">
+            {visibleServices.map((service) => {
+              const category = serviceCategoryName(service.category);
+              const needsGuestLimits = serviceGuestLimitsError(
+                service.pricingType,
+                service.minimumGuests,
+                service.maximumGuests,
+              ) !== null;
+              return (
+                <ProviderServiceCard
+                  key={service.id}
+                  service={service}
+                  categoryLabel={category}
+                  createsMediaPackages={createsMediaPackages}
+                  needsGuestLimits={needsGuestLimits}
+                  onEdit={() => {
+                    setActionError(null);
+                    setCreateOpen(false);
+                    setEditingService(service);
+                  }}
+                  onPublish={() => {
+                    setActionError(null);
+                    setPublishService(service);
+                  }}
+                  onArchive={() => {
+                    setActionError(null);
+                    setArchiveService(service);
+                  }}
+                  onUnarchive={() => {
+                    setActionError(null);
+                    setUnarchiveService(service);
+                  }}
+                  onDelete={() => {
+                    setActionError(null);
+                    setDeleteService(service);
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          {totalServicePages > 1 ? (
+            <nav
+              aria-label="Event service pagination"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-feasta-border-soft bg-white px-4 py-3 shadow-[0_4px_16px_rgb(0_75_59/0.03)] sm:px-5"
+            >
+              <p className="text-xs font-medium text-feasta-text-secondary sm:text-sm" aria-live="polite">
+                Showing {(currentServicePage - 1) * servicePageSize + 1}–
+                {Math.min(currentServicePage * servicePageSize, filteredServices.length)}
+                {" "}of {filteredServices.length}{" "}
+                {createsMediaPackages ? "packages" : "services"}
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="compact"
+                  disabled={currentServicePage === 1}
+                  onClick={() =>
+                    setPageSelection({
+                      key: paginationKey,
+                      page: Math.max(1, currentServicePage - 1),
+                    })
+                  }
+                >
+                  Previous
+                </Button>
+                <span className="text-xs font-bold text-foreground sm:text-sm">
+                  Page {currentServicePage} of {totalServicePages}
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="compact"
+                  disabled={currentServicePage === totalServicePages}
+                  onClick={() =>
+                    setPageSelection({
+                      key: paginationKey,
+                      page: Math.min(totalServicePages, currentServicePage + 1),
+                    })
+                  }
+                >
+                  Next
+                </Button>
+              </div>
+            </nav>
+          ) : null}
+        </section>
       ) : (
-        <div className="rounded-card border border-border bg-card">
-          <EmptyState
-            title={submittedSearch ? "No matching event services" : "No event services yet"}
-            description={submittedSearch ? "Try a different search or clear your filters." :
-              "Create your first event service to start building your provider catalog."}
-          />
+        <div className="grid justify-items-center gap-3 rounded-[22px] border border-dashed border-feasta-border-soft bg-white px-5 py-12 text-center shadow-[0_4px_16px_rgb(0_75_59/0.03)]">
+          <span className="grid size-12 place-items-center rounded-2xl bg-secondary text-primary-strong">
+            <PackageOpen aria-hidden="true" className="size-6" />
+          </span>
+          <h2 className="text-lg font-extrabold tracking-[-0.02em] text-foreground">
+            {services.length ? "No matching event services" : "No event services yet"}
+          </h2>
+          {services.length ? (
+            <>
+              <p className="max-w-md text-sm text-feasta-text-secondary">
+                Try a different search or clear your filters.
+              </p>
+              <Button variant="secondary" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="max-w-md text-sm text-feasta-text-secondary">
+                Create your first event service to start building your provider catalog.
+              </p>
+              {serviceCategories.length > 0 ? (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setEditingService(null);
+                    setCreateOpen(true);
+                  }}
+                >
+                  {createsMediaPackages ? "Create package" : "Create service"}
+                </Button>
+              ) : null}
+            </>
+          )}
         </div>
       )}
 
@@ -605,13 +723,15 @@ export function ProviderServicesClient({
             setPublishService(null);
           }
         }}
-        title="Publish event service?"
+        title={createsMediaPackages ? "Publish package?" : "Publish event service?"}
         description={
           publishService
-            ? `"${publishService.name}" will become available as a published event service.`
-            : "This event service will be published."
+            ? `"${publishService.name}" will become available as a published ${createsMediaPackages ? "package" : "event service"}.`
+            : createsMediaPackages
+              ? "This package will be published."
+              : "This event service will be published."
         }
-        confirmLabel="Publish service"
+        confirmLabel={createsMediaPackages ? "Publish package" : "Publish service"}
         loadingLabel="Publishing"
         onConfirm={async () => {
           if (!publishService) {
@@ -654,13 +774,15 @@ export function ProviderServicesClient({
             setArchiveService(null);
           }
         }}
-        title="Archive event service?"
+        title={createsMediaPackages ? "Archive package?" : "Archive event service?"}
         description={
           archiveService
-            ? `"${archiveService.name}" will be removed from your active event services and will no longer be available to customers.`
-            : "This event service will be archived."
+            ? `"${archiveService.name}" will be removed from customer discovery. ${createsMediaPackages ? "Packages" : "Event services"} with active customer bookings cannot be archived.`
+            : createsMediaPackages
+              ? "This package will be archived."
+              : "This event service will be archived."
         }
-        confirmLabel="Archive service"
+        confirmLabel={createsMediaPackages ? "Archive package" : "Archive service"}
         loadingLabel="Archiving"
         destructive
         onConfirm={async () => {
@@ -690,10 +812,125 @@ export function ProviderServicesClient({
               "[FEASTA archive service]",
               caught,
             );
+            const message = caught instanceof Error ? caught.message : "";
+            setActionError(
+              /active customer bookings|cannot be archived/iu.test(message)
+                ? createsMediaPackages
+                  ? "This package has active customer bookings and cannot be archived."
+                  : "This event service has active customer bookings and cannot be archived."
+                : createsMediaPackages
+                  ? "The package could not be archived. Please try again."
+                  : "The service could not be archived. Please try again.",
+            );
+            setArchiveService(null);
+          }
+        }}
+      />
+
+      <ConfirmationDialog
+        open={unarchiveService !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setUnarchiveService(null);
+          }
+        }}
+        title={createsMediaPackages ? "Unarchive package?" : "Unarchive event service?"}
+        description={
+          unarchiveService
+            ? `"${unarchiveService.name}" will return as a private draft. Review it, then publish again when ready.`
+            : createsMediaPackages
+              ? "This package will return as a draft."
+              : "This event service will return as a draft."
+        }
+        confirmLabel="Unarchive to draft"
+        loadingLabel="Unarchiving"
+        onConfirm={async () => {
+          if (!unarchiveService) {
+            return;
+          }
+
+          try {
+            setActionError(null);
+
+            await unarchiveProviderService(
+              unarchiveService.id,
+            );
+
+            setUnarchiveService(null);
+
+            await loadServices();
+          } catch (caught) {
+            console.error(
+              "[FEASTA unarchive service]",
+              caught,
+            );
 
             setActionError(
-              "The service could not be archived. Please try again.",
+              createsMediaPackages
+                ? "The package could not be unarchived. Please try again."
+                : "The service could not be unarchived. Please try again.",
             );
+            setUnarchiveService(null);
+          }
+        }}
+      />
+
+      <ConfirmationDialog
+        open={deleteService !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteService(null);
+          }
+        }}
+        title={createsMediaPackages ? "Delete package?" : "Delete event service?"}
+        description={
+          deleteService
+            ? `"${deleteService.name}" will be permanently removed from your ${createsMediaPackages ? "package" : "event service"} list. This cannot be undone.`
+            : createsMediaPackages
+              ? "This package will be deleted."
+              : "This event service will be deleted."
+        }
+        confirmLabel={createsMediaPackages ? "Delete package" : "Delete service"}
+        loadingLabel="Deleting"
+        destructive
+        onConfirm={async () => {
+          if (!deleteService) {
+            return;
+          }
+
+          try {
+            setActionError(null);
+
+            await deleteProviderService(
+              deleteService.id,
+            );
+
+            setDeleteService(null);
+
+            if (
+              editingService?.id ===
+              deleteService.id
+            ) {
+              setEditingService(null);
+            }
+
+            await loadServices();
+          } catch (caught) {
+            console.error(
+              "[FEASTA delete service]",
+              caught,
+            );
+            const message = caught instanceof Error ? caught.message : "";
+            setActionError(
+              /active customer bookings/iu.test(message)
+                ? createsMediaPackages
+                  ? "This package still has active customer bookings and cannot be deleted."
+                  : "This event service still has active customer bookings and cannot be deleted."
+                : createsMediaPackages
+                  ? "The package could not be deleted. Please try again."
+                  : "The service could not be deleted. Please try again.",
+            );
+            setDeleteService(null);
           }
         }}
       />

@@ -110,42 +110,54 @@ export function ProviderBookingsClient({
     {
       id: "customer",
       header: "Customer",
-      cell: (booking) => <span className="font-semibold">{booking.customerDisplayName}</span>,
+      cell: (booking) => (
+        <span className="font-semibold text-foreground">{booking.customerDisplayName}</span>
+      ),
     },
     {
       id: "event",
       header: "Event",
-      cell: (booking) => <>{formatLabel(booking.eventType)}<span className="block text-xs text-muted-foreground">Online Booking</span></>,
+      cell: (booking) => (
+        <div className="min-w-0">
+          <p className="font-medium text-foreground">{formatLabel(booking.eventType)}</p>
+          <p className="text-xs text-muted-foreground">Online booking</p>
+        </div>
+      ),
     },
     {
       id: "date",
       header: "Date & Time",
+      cellClassName: "whitespace-nowrap align-top",
       cell: (booking) => (
-        <span>
-          <span className="block font-medium">{formatDate(booking.eventDate)}</span>
-          <span className="text-muted-foreground">{formatEventTime(booking.eventTime) || "Time not provided"}</span>
-        </span>
+        <div className="min-w-0">
+          <p className="font-medium text-foreground">{formatDate(booking.eventDate)}</p>
+          <p className="text-muted-foreground">
+            {formatEventTime(booking.eventTime) || "Time not provided"}
+          </p>
+        </div>
       ),
     },
     {
       id: "payment",
       header: "Payment",
       headerClassName: "min-w-[8.5rem]",
-      cellClassName: "min-w-[8.5rem] max-w-[12rem] overflow-hidden",
+      cellClassName: "min-w-[8.5rem] max-w-[12rem] align-top overflow-hidden",
       cell: (booking) => (
         <div className="relative isolate grid max-w-full gap-1">
-          {booking.paymentAttention
-            ? <span className="text-sm font-medium">{booking.paymentAttention}</span>
-            : booking.paymentStatus
-              ? <StatusBadge status={booking.paymentStatus} className="max-w-full" />
-              : <span className="text-muted-foreground">Not recorded</span>}
-          {booking.balanceEnforcement
-            ? (
-              <span className="text-xs text-warning">
-                {booking.balanceEnforcement.explanation ?? booking.balanceEnforcement.label}
-              </span>
-            )
-            : null}
+          {booking.paymentAttention ? (
+            <span className="inline-flex max-w-full rounded-full border border-warning/40 bg-warning/10 px-2.5 py-1 text-xs font-semibold text-warning">
+              {booking.paymentAttention}
+            </span>
+          ) : booking.paymentStatus ? (
+            <StatusBadge status={booking.paymentStatus} className="max-w-full" />
+          ) : (
+            <span className="text-muted-foreground">Not recorded</span>
+          )}
+          {booking.balanceEnforcement ? (
+            <span className="text-xs text-warning">
+              {booking.balanceEnforcement.explanation ?? booking.balanceEnforcement.label}
+            </span>
+          ) : null}
         </div>
       ),
     },
@@ -153,7 +165,7 @@ export function ProviderBookingsClient({
       id: "status",
       header: "Status",
       headerClassName: "min-w-[9rem]",
-      cellClassName: "min-w-[9rem] max-w-[14rem] overflow-hidden",
+      cellClassName: "min-w-[9rem] max-w-[14rem] align-top overflow-hidden",
       cell: (booking) => (
         <div className="relative isolate max-w-full">
           <ProviderBookingStatus booking={booking} />
@@ -374,11 +386,12 @@ export function ProviderBookingsClient({
           <Button
             variant="ghost"
             size="compact"
+            className="rounded-full font-semibold"
             aria-label={`View booking for ${booking.customerDisplayName}`}
             onClick={() => void openBooking(booking.providerRequestId)}
           >
             <Eye aria-hidden="true" className="size-4" />
-            View Details
+            View
           </Button>
         )}
         renderMobileRow={(booking) => (
@@ -606,9 +619,15 @@ function BookingMobileCard({
         </div>
         <div><dt className="text-muted-foreground">Payment</dt><dd className="mt-1 font-medium">{booking.paymentAttention ?? (booking.paymentStatus ? formatLabel(booking.paymentStatus) : "Not recorded")}</dd></div>
       </dl>
-      <Button variant="secondary" size="compact" onClick={onView} aria-label={`View booking for ${booking.customerDisplayName}`}>
+      <Button
+        variant="secondary"
+        size="compact"
+        className="rounded-full font-semibold"
+        onClick={onView}
+        aria-label={`View booking for ${booking.customerDisplayName}`}
+      >
         <Eye aria-hidden="true" className="size-4" />
-        View Details
+        View
       </Button>
     </article>
   );

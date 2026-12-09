@@ -20,7 +20,7 @@ const item: ProviderPackage = {
 };
 async function open(overrides: Partial<ProviderPackage> = {}, serviceCategoryLabel?: string) {
   const user = userEvent.setup();
-  render(<ProviderPackageCard item={{...item, ...overrides}} serviceCategoryLabel={serviceCategoryLabel} onEdit={vi.fn()} onPublish={vi.fn()} onArchive={vi.fn()} />);
+  render(<ProviderPackageCard item={{...item, ...overrides}} serviceCategoryLabel={serviceCategoryLabel} onEdit={vi.fn()} onPublish={vi.fn()} onArchive={vi.fn()} onUnarchive={vi.fn()} onDelete={vi.fn()} />);
   const trigger = screen.getByRole("button", {name: `View ${item.name}`});
   await user.click(trigger);
   return {user, trigger, dialog: screen.getByRole("dialog", {name: item.name})};

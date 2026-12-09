@@ -3,6 +3,9 @@ import {validatePackageMutationResponse,validateV2DraftResponse} from "@/lib/pro
 const result={success:true,status:"draft",packageId:"pkg",packageRevision:1,sharedContractVersion:2};
 it("requires a matching positive legacy acknowledgement",()=>{
  expect(()=>validatePackageMutationResponse(result,"draft")).not.toThrow();
+ expect(()=>validatePackageMutationResponse({...result,status:"draft"},["draft","archived"],"pkg")).not.toThrow();
+ expect(()=>validatePackageMutationResponse({...result,status:"archived"},["draft","archived"],"pkg")).not.toThrow();
+ expect(()=>validatePackageMutationResponse({...result,status:"published"},["draft","archived"],"pkg")).toThrow("INVALID_DRAFT_RESPONSE");
  for(const value of [null,{}, {...result,success:false},{...result,packageId:123},{...result,status:"published"}]) expect(()=>validatePackageMutationResponse(value,"draft")).toThrow("INVALID_DRAFT_RESPONSE");
  expect(()=>validatePackageMutationResponse(result,"draft","other")).toThrow();
 });

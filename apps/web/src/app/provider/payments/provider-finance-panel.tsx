@@ -4,7 +4,6 @@ import {
   BadgeCheck,
   CircleDollarSign,
   CircleOff,
-  Clock3,
   ExternalLink,
   FileText,
   RefreshCw,
@@ -136,26 +135,32 @@ export function ProviderFinancePanel({
         className="grid gap-4"
         aria-labelledby="provider-earnings-heading"
       >
-        <div>
-          <h2
-            id="provider-earnings-heading"
-            className="text-xl font-bold"
-          >
-            Your earnings
-          </h2>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id="provider-earnings-heading"
+                className="text-xl font-bold"
+              >
+                Your earnings
+              </h2>
+              <span className="inline-flex items-center rounded-full border border-link/25 bg-primary-tint px-2.5 py-0.5 text-xs font-semibold text-primary">
+                All-time summary
+              </span>
+            </div>
 
-          <p className="mt-1 text-sm text-muted-foreground">
-            Track your net provider earnings across pending releases, withdrawable
-            balances, payouts, and refund reversals. Open Earnings Statement to
-            review monthly or all-time records and withdraw available earnings.
-          </p>
-        </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              All-time summary of your net provider earnings, direct payouts
+              settled to your linked PayMongo account, and refund reversals.
+              Open Earnings Statement for monthly or all-time records.
+            </p>
+          </div>
 
-        <div className="flex justify-end">
           <Button
             asChild
             variant="secondary"
             size="compact"
+            className="w-fit shrink-0"
           >
             <Link href="/provider/payments/statements">
               <FileText
@@ -167,15 +172,12 @@ export function ProviderFinancePanel({
           </Button>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-3">
           <SummaryCard
-            label="Total net earnings"
+            label="Total Net Earnings"
             value={formatCentavos(totalNetEarningsInCentavos)}
             trend={{
-              label:
-                availableInCentavos > 0
-                  ? `${formatCentavos(availableInCentavos)} available in Earnings Statement`
-                  : "Net share after refund reversals",
+              label: "Verified net provider share after refund reversals",
               direction: "neutral",
             }}
             icon={
@@ -184,24 +186,13 @@ export function ProviderFinancePanel({
           />
 
           <SummaryCard
-            label="Pending release"
-            value={formatCentavos(pendingInCentavos)}
-            trend={{
-              label:
-                "Confirmed payments awaiting availability release",
-              direction: "neutral",
-            }}
-            icon={
-              <Clock3 className="size-5" />
-            }
-          />
-
-          <SummaryCard
-            label="Paid out & withdrawn"
+            label="Direct Payouts Settled"
             value={formatCentavos(paidOutInCentavos)}
             trend={{
               label:
-                "Direct payouts, disbursements, and withdrawals",
+                pendingInCentavos + availableInCentavos > 0
+                  ? `Routed directly to PayMongo · ${formatCentavos(pendingInCentavos + availableInCentavos)} in legacy pre-split records`
+                  : "Routed directly to your linked PayMongo payout account",
               direction: "neutral",
             }}
             icon={
@@ -210,7 +201,7 @@ export function ProviderFinancePanel({
           />
 
           <SummaryCard
-            label="Refund reversals"
+            label="Refund Reversals"
             value={formatCentavos(reversedInCentavos)}
             trend={{
               label:

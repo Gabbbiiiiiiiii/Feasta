@@ -195,6 +195,8 @@ export type ProviderPremiumPromo = {
   usingIntroPrice: boolean;
   galleryLimit: number;
   premiumGalleryLimit: number;
+  billingPeriodDays?: number;
+  gracePeriodDays?: number;
 };
 
 export type ProviderSubscriptionWorkspace = {
@@ -232,6 +234,8 @@ export function buildProviderPremiumPromo(
     usingIntroPrice: workspace.usingIntroPrice,
     galleryLimit: workspace.features.maxPackageGalleryImages,
     premiumGalleryLimit: workspace.catalog.premium.maxPackageGalleryImages,
+    billingPeriodDays: workspace.catalog.billingPeriodDays,
+    gracePeriodDays: workspace.catalog.gracePeriodDays,
   };
 }
 

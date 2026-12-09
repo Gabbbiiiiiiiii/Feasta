@@ -23,6 +23,8 @@ import {
 } from "../shared/timestamps.js";
 
 import {
+  assertNoActiveCustomerBookingsForPackage,
+  assertPackageNotDeleted,
   assertPublishedPackage,
   authorizeOwnedPackage,
   authorizeProviderForPackageManagement,
@@ -139,9 +141,16 @@ export const archiveProviderPackage = onCall(
             packageSnapshot,
           });
 
+        assertPackageNotDeleted(packageRecord);
         assertPublishedPackage(
           packageRecord,
         );
+        await assertNoActiveCustomerBookingsForPackage({
+          transaction,
+          db,
+          providerId: provider.providerId,
+          packageId,
+        });
 
         recordMaintenanceAdmission(transaction, db);
         transaction.update(

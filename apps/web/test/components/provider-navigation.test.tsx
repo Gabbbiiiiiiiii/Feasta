@@ -178,7 +178,6 @@ describe("provider navigation configuration", () => {
     const existingRoutes = new Set([
       "/provider",
       "/provider/requests",
-      "/provider/special-requests",
       "/provider/bookings",
       "/provider/bookings/walk-in",
       "/provider/calendar",
@@ -353,8 +352,12 @@ describe("provider navigation rendering", () => {
       .toBe(true);
   });
 
-  it("keeps Reports distinct and active for reports and nested payment routes", () => {
+  it("keeps Payments & Payouts and Reports as distinct destinations with nested route matching", () => {
     const items = getRoleNavigation("provider", approvedProvider);
+    const payments = items.find(
+      (item): item is NavigationLinkItem =>
+        item.kind === "link" && item.href === "/provider/payments",
+    );
     const reports = items.find(
       (item): item is NavigationLinkItem =>
         item.kind === "link" && item.href === "/provider/reports",
@@ -364,20 +367,27 @@ describe("provider navigation rendering", () => {
         item.kind === "link" && item.href === "/provider/calendar",
     );
 
+    expect(payments).toBeDefined();
+    expect(payments?.label).toBe("Payments & Payouts");
     expect(reports).toBeDefined();
     expect(reports?.label).toBe("Reports");
     const reviewsIndex = items.findIndex(
       (item) => item.kind === "link" && item.href === "/provider/reviews",
     );
+    const paymentsIndex = items.findIndex(
+      (item) => item.kind === "link" && item.href === "/provider/payments",
+    );
     const reportsIndex = items.findIndex(
       (item) => item.kind === "link" && item.href === "/provider/reports",
     );
-    expect(reportsIndex).toBe(reviewsIndex + 1);
+    expect(paymentsIndex).toBe(reviewsIndex + 1);
+    expect(reportsIndex).toBe(paymentsIndex + 1);
     expect(isNavigationItemActive("/provider/reports", reports!)).toBe(true);
-    expect(isNavigationItemActive("/provider/payments", reports!)).toBe(true);
-    expect(isNavigationItemActive("/provider/payments/history", reports!)).toBe(true);
+    expect(isNavigationItemActive("/provider/payments", reports!)).toBe(false);
+    expect(isNavigationItemActive("/provider/payments", payments!)).toBe(true);
+    expect(isNavigationItemActive("/provider/payments/statements", payments!)).toBe(true);
     expect(isNavigationItemActive("/provider/tax-profile", reports!)).toBe(false);
-    expect(isNavigationItemActive("/provider/payments/history", availability!))
+    expect(isNavigationItemActive("/provider/payments/statements", availability!))
       .toBe(false);
   });
 
@@ -478,8 +488,8 @@ describe("provider navigation rendering", () => {
       .toHaveAttribute("aria-current", "page");
   });
 
-  it("marks Reports active in desktop and mobile More navigation for payment routes", async () => {
-    navigation.pathname = "/provider/payments/history";
+  it("marks Payments & Payouts active in desktop and mobile More navigation for payment and statement routes", async () => {
+    navigation.pathname = "/provider/payments/statements";
     const user = userEvent.setup();
     render(
       <ApplicationShell
@@ -487,15 +497,17 @@ describe("provider navigation rendering", () => {
         accountLabel="provider@feasta.test"
         providerContext={approvedProvider}
       >
-        Payment history
+        Earnings statement
       </ApplicationShell>,
     );
 
     const desktop = screen.getByRole("navigation", {
       name: "Provider primary navigation",
     });
-    expect(within(desktop).getByRole("link", {name: "Reports"}))
+    expect(within(desktop).getByRole("link", {name: "Payments & Payouts"}))
       .toHaveAttribute("aria-current", "page");
+    expect(within(desktop).getByRole("link", {name: "Reports"}))
+      .not.toHaveAttribute("aria-current");
     expect(within(desktop).getByRole("link", {name: "Calendar"}))
       .not.toHaveAttribute("aria-current");
 
@@ -505,14 +517,16 @@ describe("provider navigation rendering", () => {
     const complete = screen.getByRole("navigation", {
       name: "Provider complete mobile navigation",
     });
-    const reports = within(complete).getByRole("link", {name: "Reports"});
-    expect(reports).toHaveAttribute("aria-current", "page");
+    const payments = within(complete).getByRole("link", {
+      name: "Payments & Payouts",
+    });
+    expect(payments).toHaveAttribute("aria-current", "page");
 
     const preventDocumentNavigation = (event: MouseEvent) => {
       event.preventDefault();
     };
     document.addEventListener("click", preventDocumentNavigation);
-    await user.click(reports);
+    await user.click(payments);
     document.removeEventListener("click", preventDocumentNavigation);
     expect(screen.queryByRole("navigation", {
       name: "Provider complete mobile navigation",

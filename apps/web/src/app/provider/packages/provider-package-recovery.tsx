@@ -16,8 +16,8 @@ function recoveryDisplayInventory(value: unknown) {
   return Object.fromEntries(Object.entries(inventory).filter(([key]) => !recoveryIdentityFields.has(key)));
 }
 
-export function ProviderPackageRecovery({packageId, onRecovered}: {
-  packageId: string; onRecovered?: () => void | Promise<void>;
+export function ProviderPackageRecovery({packageId, onRecovered, triggerClassName}: {
+  packageId: string; onRecovered?: () => void | Promise<void>; triggerClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<FixedRecoveryPreview | null>(null);
@@ -55,7 +55,7 @@ export function ProviderPackageRecovery({packageId, onRecovered}: {
     setOpen(next);
     if (next && !recovered) void refresh();
   }}>
-    <DialogTrigger asChild><Button variant="secondary" size="compact">Review recovery</Button></DialogTrigger>
+    <DialogTrigger asChild><Button variant="secondary" size="compact" className={triggerClassName}>Review recovery</Button></DialogTrigger>
     <DialogContent className="max-h-[88dvh] max-w-5xl overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Review Fixed package recovery</DialogTitle>

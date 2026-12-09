@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({usePathname: () => "/provider", useRouter: ()
 vi.mock("@/app/provider/payments/actions", () => ({loadProviderPaymentAction: mocks.payment, loadProviderPaymentsAction: vi.fn()}));
 vi.mock("@/app/provider/reviews/actions", () => ({loadProviderReviewAction: mocks.review, loadProviderReviewsAction: vi.fn()}));
 vi.mock("@/app/provider/payments/provider-finance-panel", () => ({ProviderFinancePanel: () => null}));
-vi.mock("@/lib/provider/provider-service-client", () => ({listProviderServices: mocks.services, archiveProviderService: vi.fn(), publishProviderService: vi.fn()}));
+vi.mock("@/lib/provider/provider-service-client", () => ({listProviderServices: mocks.services, archiveProviderService: vi.fn(), publishProviderService: vi.fn(), unarchiveProviderService: vi.fn(), deleteProviderService: vi.fn()}));
 vi.mock("@/app/provider/services/provider-service-form", () => ({ProviderServiceForm: () => null}));
 vi.mock("@/app/provider/packages/setup-gallery-actions", () => ({loadProviderSetupGalleryAction: mocks.gallery, saveProviderSetupGalleryAction: vi.fn()}));
 vi.mock("@/components/provider/catalog-image-uploader", () => ({CatalogImageUploader: () => null, uploadCatalogImages: vi.fn()}));

@@ -16,7 +16,6 @@ import '../presentation/widgets/customer_login_modal.dart';
 import 'account/presentation/customer_account_management_screen.dart';
 import 'customer_main_screen.dart';
 import 'phone_verification_screen.dart';
-import 'special_request_screen.dart';
 
 const Color _primary = AppColors.primary;
 const Color _textPrimary = AppColors.mainText;
@@ -141,13 +140,6 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
     );
   }
 
-  void _openSpecialRequests() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const SpecialRequestTracker()),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -229,13 +221,6 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
                                   title: 'Bookings',
                                   subtitle: 'Requests, payments, and chats',
                                   onTap: () => _openTab(2),
-                                ),
-                                _AccountMenuItem(
-                                  icon: Icons.assignment_outlined,
-                                  title: 'Special Requests',
-                                  subtitle:
-                                      'Track Drop-Off requests and price offers',
-                                  onTap: _openSpecialRequests,
                                 ),
                                 _AccountMenuItem(
                                   icon: Icons.favorite_border_rounded,

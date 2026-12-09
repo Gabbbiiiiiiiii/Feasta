@@ -21,8 +21,18 @@ const basicPromo: ProviderPremiumPromo = {
   regularPriceInCentavos: 99_900,
   checkoutPriceInCentavos: 49_900,
   usingIntroPrice: true,
-  galleryLimit: 8,
-  premiumGalleryLimit: 30,
+  galleryLimit: 5,
+  premiumGalleryLimit: 10,
+  billingPeriodDays: 30,
+  gracePeriodDays: 7,
+};
+
+const regularPromo: ProviderPremiumPromo = {
+  ...basicPromo,
+  checkoutPriceInCentavos: 99_900,
+  usingIntroPrice: false,
+  billingPeriodDays: 30,
+  gracePeriodDays: 7,
 };
 
 const premiumSkip: ProviderPremiumPromo = {
@@ -35,7 +45,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-it("opens the spotlight for Basic providers with no dismiss record", () => {
+it("opens the spotlight for Basic providers with no dismiss record and matches the Premium card", () => {
   expect(
     shouldOpenProviderPremiumPromoSpotlight({
       showPremiumPromo: true,
@@ -46,11 +56,37 @@ it("opens the spotlight for Basic providers with no dismiss record", () => {
   ).toBe(true);
 
   render(<ProviderPremiumPromoDialog promo={basicPromo} />);
-  expect(screen.getByRole("heading", {name: "Grow with FEASTA Premium"})).toBeVisible();
-  expect(screen.getByRole("link", {name: "Upgrade to Premium"})).toHaveAttribute(
-    "href",
-    "/provider/subscription",
-  );
+  expect(screen.getByText("Premium")).toBeVisible();
+  expect(screen.getByText("50% OFF FIRST MONTH")).toBeVisible();
+  expect(screen.getByRole("heading", {name: "Unlimited growth"})).toBeVisible();
+  expect(
+    screen.getByRole("link", {name: "Try first month for only ₱499"}),
+  ).toHaveAttribute("href", "/provider/subscription");
+  expect(
+    screen.getByText("₱499 for your first 30 days, then ₱999/mo · Cancel anytime"),
+  ).toBeVisible();
+  expect(screen.getByText("Unlimited published packages")).toBeVisible();
+  expect(screen.getByText("Up to 10 gallery images per package")).toBeVisible();
+  expect(screen.getByText("Marketplace discovery boost")).toBeVisible();
+  expect(screen.getByText("Verified Premium provider badge")).toBeVisible();
+  expect(
+    screen.getByText("Conversion, popularity & earnings analytics"),
+  ).toBeVisible();
+  expect(screen.getByText("7-day grace period after plan ends")).toBeVisible();
+  expect(
+    screen.getByText("Existing published items are never auto-unpublished."),
+  ).toBeVisible();
+});
+
+it("renders regular Premium pricing and CTA when intro pricing is not active", () => {
+  render(<ProviderPremiumPromoDialog promo={regularPromo} />);
+  expect(screen.queryByText(/OFF FIRST MONTH/i)).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("link", {name: "Upgrade to Premium"}),
+  ).toHaveAttribute("href", "/provider/subscription");
+  expect(
+    screen.getByText("Billed every 30 days · Cancel anytime"),
+  ).toBeVisible();
 });
 
 it("skips the spotlight for Premium providers", () => {
@@ -65,7 +101,9 @@ it("skips the spotlight for Premium providers", () => {
 
   const {container} = render(<ProviderPremiumPromoDialog promo={premiumSkip} />);
   expect(container).toBeEmptyDOMElement();
-  expect(screen.queryByRole("heading", {name: "Grow with FEASTA Premium"})).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", {name: "Unlimited growth"}),
+  ).not.toBeInTheDocument();
 });
 
 it("hides the spotlight after dismiss until the resurface window elapses", () => {
@@ -103,13 +141,15 @@ it("forces the spotlight when Basic is at the publish limit even if recently dis
   ).toBe(true);
 });
 
-it("persists dismiss from the dialog Not now action", () => {
+it("persists dismiss from the dialog close button", () => {
   render(<ProviderPremiumPromoDialog promo={basicPromo} />);
-  fireEvent.click(screen.getByRole("button", {name: "Not now"}));
+  fireEvent.click(screen.getByRole("button", {name: "Close dialog"}));
   expect(window.localStorage.getItem(PROVIDER_PREMIUM_PROMO_STORAGE_KEY)).toContain(
     "prov_basic",
   );
-  expect(screen.queryByRole("heading", {name: "Grow with FEASTA Premium"})).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", {name: "Unlimited growth"}),
+  ).not.toBeInTheDocument();
 });
 
 it("renders the soft strip for Basic and hides it for Premium", () => {

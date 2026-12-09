@@ -30,6 +30,7 @@ vi.mock("@/app/provider/payments/actions", () => ({
   loadProviderFinanceOverviewAction: mocks.loadFinance,
 }));
 
+import {ProviderFinancePanel} from "@/app/provider/payments/provider-finance-panel";
 import {ProviderPaymentsClient} from "@/app/provider/payments/provider-payments-client";
 
 function payment(
@@ -138,9 +139,12 @@ describe("provider booking payments route contract", () => {
     "utf8",
   );
 
-  it("renders from the approved-provider server service without client provider identity and redirects legacy /provider/payments", () => {
-    expect(reportsPageSource).toContain("getProviderPaymentPage(initialFilters)");
-    expect(legacyPaymentsPageSource).toContain("redirect(`/provider/reports?");
+  it("renders reports and dedicated Payments & Payouts ops from approved-provider server services without client provider identity", () => {
+    expect(reportsPageSource).toContain("getProviderPaymentsReport(");
+    expect(reportsPageSource).not.toContain("getProviderFinanceOverview");
+    expect(legacyPaymentsPageSource).toContain("getProviderFinanceOverview()");
+    expect(legacyPaymentsPageSource).toContain("ProviderFinancePanel");
+    expect(legacyPaymentsPageSource).not.toContain("ProviderStatementWithdrawalsPanel");
     expect(actionSource).toContain("getProviderPaymentRows(filters)");
     expect(actionSource).toContain("getProviderPayment(paymentId)");
     expect(serviceSource).toContain("await requireApprovedProvider()");
@@ -199,14 +203,22 @@ describe("provider booking payments workspace", () => {
     expect(mocks.loadPage).toHaveBeenCalledExactlyOnceWith({status: "failed", pageSize: 10, cursor: null});
     expect(mocks.loadFinance).not.toHaveBeenCalled();
     expect(mocks.replace).not.toHaveBeenCalled();
-    expect(screen.getByText(/Reload the page to refresh all financial summaries/)).toBeVisible();
   });
 
-  it("renders the provider finance heading, direct-split summary metrics, and hides legacy escrow UI even when historical balances exist", () => {
+  it("keeps operational payout setup off the Payments report and links to Payments & Payouts", () => {
+    renderWorkspace();
+
+    expect(screen.getByRole("link", {name: "Payments & Payouts"})).toHaveAttribute(
+      "href",
+      "/provider/payments",
+    );
+    expect(screen.queryByRole("heading", {name: "Direct payout account"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: /Set up payouts|Continue payout setup/i})).not.toBeInTheDocument();
+  });
+
+  it("renders the provider finance live balance cards and hides legacy escrow UI on ProviderFinancePanel", () => {
     render(
-      <ProviderPaymentsClient
-        initialFilters={{status: "all", pageSize: 10, cursor: null}}
-        initialPage={paymentPage()}
+      <ProviderFinancePanel
         initialFinance={{
           payoutAccount: {
             setupStatus: "not_started",
@@ -268,13 +280,12 @@ describe("provider booking payments workspace", () => {
       />,
     );
 
-    expect(screen.getByRole("heading", {level: 1, name: "Payments"}))
-      .toBeVisible();
-    expect(screen.getByText("Provider finance")).toBeVisible();
-    expect(screen.getByLabelText("Total net earnings")).toHaveTextContent("22,500.00");
-    expect(screen.getByLabelText("Pending release")).toHaveTextContent("5,000.00");
-    expect(screen.getByLabelText("Paid out & withdrawn")).toHaveTextContent("15,000.00");
-    expect(screen.getByLabelText("Refund reversals")).toHaveTextContent("1,000.00");
+    expect(screen.getByText("All-time summary")).toBeVisible();
+    expect(screen.getByLabelText("Total Net Earnings")).toHaveTextContent("22,500.00");
+    expect(screen.getByLabelText("Direct Payouts Settled")).toHaveTextContent("15,000.00");
+    expect(screen.getByLabelText("Refund Reversals")).toHaveTextContent("1,000.00");
+    expect(screen.getByText(/legacy pre-split records/i)).toBeVisible();
+    expect(screen.queryByLabelText("Pending release")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Pending earnings (legacy escrow)")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Available earnings (legacy escrow)")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", {name: /withdrawal history/i})).not.toBeInTheDocument();
@@ -283,15 +294,6 @@ describe("provider booking payments workspace", () => {
     expect(screen.queryByText(/Legacy escrow awaiting eligibility/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Legacy escrow eligible/i)).not.toBeInTheDocument();
     expect(screen.getByRole("link", {name: "View earnings statement"})).toHaveAttribute("href", "/provider/payments/statements");
-  });
-
-  it("collapses the payment-flow explainer by default", () => {
-    renderWorkspace();
-
-    const explainerSummary = screen.getByText(
-      "How direct payments, earnings, and refunds work",
-    );
-    expect(explainerSummary.closest("details")).not.toHaveAttribute("open");
   });
 
   it("shows all canonical filters and resets the opaque cursor when URL status changes", async () => {
@@ -562,6 +564,7 @@ describe("provider booking payments workspace", () => {
 });
 
 import {ProviderPaymentDetailDrawer} from "@/app/provider/payments/provider-payment-detail-drawer";
+import {buildPrintableProviderPaymentSheetHtml} from "@/lib/provider/print-payment-sheet";
 
 describe("provider payment purpose", () => {
   it.each([
@@ -578,5 +581,69 @@ describe("provider payment purpose", () => {
     render(<ProviderPaymentDetailDrawer detail={detail({...payment(), paymentType, paymentChoice})}
       open loading={false} error={null} onOpenChange={() => {}} onRetry={() => {}} />);
     expect(screen.getByText("Payment type").parentElement).toHaveTextContent(label);
+  });
+
+  it("supports Full view toggle, Back to Reports, Print action, and structured loading skeleton without leaking private IDs", async () => {
+    const user = userEvent.setup();
+    const {rerender} = render(
+      <ProviderPaymentDetailDrawer
+        detail={null}
+        open
+        loading
+        error={null}
+        onOpenChange={() => {}}
+        onRetry={() => {}}
+      />,
+    );
+
+    expect(
+      screen.getByRole("status", {name: "Loading payment details"}),
+    ).toBeInTheDocument();
+
+    const record = {...payment("paid", "pay_secret_99"), refundStatus: "requested" as const};
+    rerender(
+      <ProviderPaymentDetailDrawer
+        detail={detail(record)}
+        open
+        loading={false}
+        error={null}
+        onOpenChange={() => {}}
+        onRetry={() => {}}
+      />,
+    );
+
+    expect(screen.getByRole("button", {name: /Full view/i})).toBeVisible();
+    expect(screen.getByRole("button", {name: /Print/i})).toBeVisible();
+
+    await user.click(screen.getByRole("button", {name: /Full view/i}));
+    expect(screen.getByRole("button", {name: /Back to Reports/i})).toBeVisible();
+    expect(screen.getByRole("button", {name: /Side view/i})).toBeVisible();
+
+    const html = buildPrintableProviderPaymentSheetHtml({
+      documentTitle: "Provider Payment Sheet",
+      fileTitle: "FEASTA - Payment Record - Ana Reyes",
+      customerDisplayName: `<script>alert("xss")</script> Ana Reyes`,
+      paymentStatusLabel: "Paid",
+      paymentStatusTone: "success",
+      refundStatusLabel: "Refund pending",
+      providerRequestStatusLabel: "Confirmed",
+      mainEventStatusLabel: "Confirmed",
+      customerPaidFormatted: "₱2,500.00",
+      providerNetFormatted: "₱2,250.00",
+      currency: "PHP",
+      paymentPurpose: "Down payment",
+      eventType: "Birthday",
+      eventDate: "September 15, 2026",
+      eventTime: "12:00 PM",
+      serviceSummary: "Celebration Package",
+      activityRows: [{label: "Created", value: "Aug 18, 2026, 10:00 AM"}],
+      recordedDate: "Aug 19, 2026",
+      footerText: "FEASTA Provider Copy · Last updated Aug 19, 2026",
+    });
+
+    expect(html).toContain("Provider Payment Sheet");
+    expect(html).toContain("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; Ana Reyes");
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("pay_secret_99");
   });
 });

@@ -6,10 +6,23 @@ function record(value: unknown): Record<string, unknown> {
 function identifier(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/u.test(value);
 }
-export function validatePackageMutationResponse(value: unknown, status: "draft" | "published" | "archived", packageId?: unknown): void {
+type PackageMutationStatus = "draft" | "published" | "archived";
+export function validatePackageMutationResponse(
+  value: unknown,
+  status: PackageMutationStatus | readonly PackageMutationStatus[],
+  packageId?: unknown,
+): void {
   const result = record(value);
-  if (result.success !== true || result.status !== status || !identifier(result.packageId) ||
-      (packageId !== undefined && result.packageId !== packageId)) throw new Error("INVALID_DRAFT_RESPONSE");
+  const allowedStatuses = Array.isArray(status) ? status : [status];
+  if (
+    result.success !== true ||
+    typeof result.status !== "string" ||
+    !allowedStatuses.includes(result.status as PackageMutationStatus) ||
+    !identifier(result.packageId) ||
+    (packageId !== undefined && result.packageId !== packageId)
+  ) {
+    throw new Error("INVALID_DRAFT_RESPONSE");
+  }
 }
 export function validateV2DraftResponse(value: unknown, expected: {
   kind: "create" | "update" | "complete";

@@ -1,27 +1,44 @@
 import type {ReactNode} from "react";
 import Link from "next/link";
-import {CalendarDays, CircleCheck, ClipboardList, Eye, Inbox, Search} from "lucide-react";
+import {CalendarClock, CalendarDays, Eye, Inbox, Search} from "lucide-react";
 import {DetailFieldItem, DetailFieldList, SummaryCard} from "@/components/data";
 import {Button} from "@/components/ui/button";
+import {StatusBadge, humanize} from "@/components/shared/status-badge";
 import {Timestamp, type DocumentData} from "firebase-admin/firestore";
 import {usesDropOffTimeDisplay} from "@/lib/catering/catering-schedule";
-import {walkInReferencePattern, readWalkInProvider} from "@/lib/provider/bookings/walk-in-booking-service";
-import {CopyWalkInReference, PrintWalkInButton, WalkInStatusForm} from "./walk-in-status-form";
+import {
+  WALK_IN_BOOKING_STATUSES,
+  isWalkInBookingStatus,
+  walkInReferencePattern,
+  readWalkInProvider,
+  type WalkInBookingStatus,
+} from "@/lib/provider/bookings/walk-in-booking-service";
+import {WalkInStatusForm} from "./walk-in-status-form";
 import type {PrintableBookingSheet} from "@/lib/provider/print-booking-sheet";
+import {cn} from "@/lib/utils";
 
 const pageSize = 20;
 const peso = new Intl.NumberFormat("en-PH", {style: "currency", currency: "PHP"});
 const manilaDate = new Intl.DateTimeFormat("en-PH", {dateStyle: "medium", timeZone: "Asia/Manila"});
 
-export type WalkInSearch = {after?: string; reference?: string; query?: string; state?: string; dates?: string; saved?: string};
+export type WalkInSearch = {
+  after?: string;
+  reference?: string;
+  query?: string;
+  state?: string;
+  dates?: string;
+  saved?: string;
+  new?: string;
+  date?: string;
+};
 
 const path = "/provider/bookings/walk-in";
 
 export async function WalkInBookingRecords({filters}: {filters: WalkInSearch}) {
   const provider = await readWalkInProvider();
-  const {after, reference, query: searchInput, state, dates, saved} = filters;
+  const {after, query: searchInput, state, dates, saved} = filters;
   const search = typeof searchInput === "string" ? searchInput.trim().slice(0, 160) : "";
-  const statusFilter = ["confirmed", "completed", "cancelled"].includes(state ?? "") ? state : "";
+  const statusFilter = isWalkInBookingStatus(state) ? state : "";
   const dateFilter = dates === "upcoming" || dates === "past" ? dates : "";
   const params = new URLSearchParams();
   if (search) params.set("query", search);
@@ -34,13 +51,6 @@ export async function WalkInBookingRecords({filters}: {filters: WalkInSearch}) {
     return `${path}${queryString ? `?${queryString}` : ""}#walk-in-records`;
   };
   const records = provider.collection("walkInBookings");
-  if (reference !== undefined) {
-    const record = typeof reference === "string" && walkInReferencePattern.test(reference)
-      ? await records.doc(reference).get() : null;
-    const booking = record?.data();
-    return booking && record ? <WalkInDetails id={record.id} booking={booking} />
-      : <p className="rounded-card border border-border bg-card p-5">Walk-in booking not found.</p>;
-  }
   // Single-field createdAt ordering uses Firestore's automatic index. Avoid a
   // second orderBy(__name__) here so the list loads even before composite indexes deploy.
   let query = records.orderBy("createdAt", "desc");
@@ -63,15 +73,31 @@ export async function WalkInBookingRecords({filters}: {filters: WalkInSearch}) {
       return null;
     }
   };
-  const [batch, summary, savedRecord] = await Promise.all([
+  const [batch, summary, savedRecord, statusPresence] = await Promise.all([
     query.limit(batchSize + 1).get().then((page) => page.docs),
     Promise.all([
-      countOf(() => records.count().get()),
       countOf(() => records.where("status", "==", "confirmed").where("eventDateKey", ">=", today).count().get()),
-      countOf(() => records.where("status", "==", "completed").count().get()),
+      countOf(() => records.where("status", "==", "confirmed").where("eventDateKey", "<", today).count().get()),
     ]),
     typeof saved === "string" && walkInReferencePattern.test(saved) ? records.doc(saved).get() : null,
+    Promise.all(
+      WALK_IN_BOOKING_STATUSES.map(async (status) => {
+        try {
+          const snap = await records.where("status", "==", status).limit(1).get();
+          return snap.empty ? null : status;
+        } catch (error) {
+          console.error(
+            "Walk-in status filter probe failed",
+            error instanceof Error ? error.name : "UnknownError",
+          );
+          return null;
+        }
+      }),
+    ),
   ]);
+  const statusOptions = WALK_IN_BOOKING_STATUSES.filter((status): status is WalkInBookingStatus =>
+    statusPresence.includes(status) || status === statusFilter,
+  );
   let scanned = 0;
   const visible = [];
   for (const doc of batch.slice(0, batchSize)) {
@@ -87,7 +113,11 @@ export async function WalkInBookingRecords({filters}: {filters: WalkInSearch}) {
     if (visible.length === pageSize) break;
   }
   const nextCursor = batch.length > scanned ? batch[scanned - 1]?.id : undefined;
-  const [totalCount, upcomingCount, completedCount] = summary;
+  const [upcomingCount, pastConfirmedCount] = summary;
+  const upcomingHref = `${path}?${new URLSearchParams({state: "confirmed", dates: "upcoming"}).toString()}#walk-in-records`;
+  const pastConfirmedHref = `${path}?${new URLSearchParams({state: "confirmed", dates: "past"}).toString()}#walk-in-records`;
+  const upcomingActive = statusFilter === "confirmed" && dateFilter === "upcoming";
+  const pastConfirmedActive = statusFilter === "confirmed" && dateFilter === "past";
   return (
     <div id="walk-in-records" className="grid scroll-mt-24 gap-4">
       {savedRecord?.exists && <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-4">
@@ -100,11 +130,39 @@ export async function WalkInBookingRecords({filters}: {filters: WalkInSearch}) {
           </Link>
         </div>
       </div>}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <SummaryCard label="Total walk-ins" value={totalCount ?? undefined} icon={<ClipboardList className="size-5" />} />
-        <SummaryCard label="Upcoming events" value={upcomingCount ?? undefined} icon={<CalendarDays className="size-5" />} />
-        <SummaryCard label="Completed" value={completedCount ?? undefined} icon={<CircleCheck className="size-5" />} />
-      </div>
+      <section className="grid gap-3 sm:grid-cols-2" aria-label="Walk-in work queues">
+        <Link
+          href={upcomingHref}
+          className="grid min-w-0 rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-current={upcomingActive ? "page" : undefined}
+        >
+          <SummaryCard
+            label="Upcoming"
+            subtitle="Confirmed events today or later"
+            value={upcomingCount ?? undefined}
+            supportingMetric="Open upcoming confirmed walk-ins"
+            icon={<CalendarDays className="size-5" aria-hidden="true" />}
+            className={cn(upcomingActive && "border-primary/40 bg-accent/40")}
+          />
+        </Link>
+        <Link
+          href={pastConfirmedHref}
+          className="grid min-w-0 rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-current={pastConfirmedActive ? "page" : undefined}
+        >
+          <SummaryCard
+            label="Past confirmed"
+            subtitle="Still need complete or cancel"
+            value={pastConfirmedCount ?? undefined}
+            supportingMetric="Open past confirmed walk-ins"
+            icon={<CalendarClock className="size-5" aria-hidden="true" />}
+            className={cn(
+              pastConfirmedActive && "border-primary/40 bg-accent/40",
+              !pastConfirmedActive && (pastConfirmedCount ?? 0) > 0 && "border-amber-300 bg-amber-50/40",
+            )}
+          />
+        </Link>
+      </section>
       <section aria-labelledby="walk-in-records-heading" className="grid min-w-0 gap-4 rounded-card border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="walk-in-records-heading" className="text-lg font-semibold">Walk-in records</h2>
@@ -112,32 +170,46 @@ export async function WalkInBookingRecords({filters}: {filters: WalkInSearch}) {
             {`${visible.length} ${visible.length === 1 ? "record" : "records"}`}
           </span>
         </div>
-        <form key={params.toString()} action={path + "#walk-in-records"} className="grid items-center gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(8rem,0.35fr)_minmax(8rem,0.35fr)_auto]">
-          <div className="flex min-w-0 items-center gap-2">
-            <Button type="submit" variant="ghost" size="icon" className="shrink-0 rounded-full"
-              aria-label="Apply walk-in filters" title="Apply filters">
-              <Search className="size-5" aria-hidden="true" />
+        <form key={params.toString()} action={path + "#walk-in-records"} className="grid gap-2">
+          <div className="grid items-center gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(9rem,0.35fr)_minmax(10rem,0.4fr)_auto]">
+            <div className="flex min-w-0 items-center gap-2">
+              <Button type="submit" variant="ghost" size="icon" className="shrink-0 rounded-full"
+                aria-label="Apply walk-in filters" title="Apply filters">
+                <Search className="size-5" aria-hidden="true" />
+              </Button>
+              <input aria-label="Search walk-in bookings"
+                className="h-12 w-full min-w-0 rounded-full border border-input bg-background px-4"
+                name="query" defaultValue={search} maxLength={160} placeholder="Search name, event, or service…" />
+            </div>
+            <select
+              aria-label="Walk-in status"
+              className="h-12 w-full rounded-full border border-input bg-background px-4"
+              name="state"
+              defaultValue={statusFilter}
+            >
+              <option value="">All statuses</option>
+              {statusOptions.map((status) => (
+                <option key={status} value={status}>{humanize(status)}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Walk-in event date"
+              aria-describedby="walk-in-date-filter-hint"
+              className="h-12 w-full rounded-full border border-input bg-background px-4"
+              name="dates"
+              defaultValue={dateFilter}
+            >
+              <option value="">All event dates</option>
+              <option value="upcoming">Today and later</option>
+              <option value="past">Past event dates</option>
+            </select>
+            <Button asChild variant="secondary" size="compact" className="w-fit rounded-full">
+              <Link href={path + "#walk-in-records"}>Clear filters</Link>
             </Button>
-            <input aria-label="Search walk-in bookings"
-              className="h-12 w-full min-w-0 rounded-full border border-input bg-background px-4"
-              name="query" defaultValue={search} maxLength={160} placeholder="Search name, event, or service…" />
           </div>
-          <select aria-label="Walk-in status" className="h-12 w-full rounded-full border border-input bg-background px-4"
-            name="state" defaultValue={statusFilter}>
-            <option value="">All statuses</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="completed">Completed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-          <select aria-label="Walk-in date" className="h-12 w-full rounded-full border border-input bg-background px-4"
-            name="dates" defaultValue={dateFilter}>
-            <option value="">All dates</option>
-            <option value="upcoming">Today and later</option>
-            <option value="past">Past dates</option>
-          </select>
-          <Button asChild variant="secondary" size="compact" className="w-fit rounded-full">
-            <Link href={path + "#walk-in-records"}>Clear filters</Link>
-          </Button>
+          <p id="walk-in-date-filter-hint" className="text-xs text-muted-foreground">
+            Today and later = event date is today or any future day (Manila time). Past event dates = before today.
+          </p>
         </form>
         {visible.length === 0 && <div className="grid justify-items-center gap-2 rounded-lg border border-dashed border-border px-4 py-8 text-center text-muted-foreground">
           <Inbox className="size-7" aria-hidden="true" />
@@ -146,24 +218,72 @@ export async function WalkInBookingRecords({filters}: {filters: WalkInSearch}) {
         {visible.length > 0 && <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full min-w-[48rem] text-left text-sm">
             <thead className="bg-muted text-muted-foreground">
-              <tr>{["Customer", "Event & Service", "Date & Time", "Agreed Price", "Status", "Action"].map((heading) =>
-                <th key={heading} scope="col" className="px-4 py-3 font-semibold">{heading}</th>)}</tr>
+              <tr>
+                <th scope="col" className="px-4 py-3 font-semibold">Customer</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Event &amp; Service</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Date &amp; Time</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Agreed Price</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">Action</th>
+              </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {visible.map(({id, data: booking}) => <tr key={id}>
-                <td className="px-4 py-3"><p className="font-semibold">{booking.customerName}</p><p className="text-muted-foreground">{booking.phone}</p></td>
-                <td className="px-4 py-3"><p>{booking.eventType}</p><p className="text-muted-foreground">{booking.serviceName}</p></td>
-                <td className="px-4 py-3"><p>{booking.eventDate instanceof Timestamp ? manilaDate.format(booking.eventDate.toDate()) : booking.eventDateKey}</p><p className="text-muted-foreground">{walkInScheduleLabel(booking)}</p></td>
-                <td className="px-4 py-3">{typeof booking.agreedPriceCentavos === "number" ? peso.format(booking.agreedPriceCentavos / 100) : "—"}</td>
-                <td className="px-4 py-3">
-                  <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${booking.status === "confirmed" ? "bg-accent text-primary" : booking.status === "cancelled" ? "bg-destructive/10 text-destructive" : "bg-muted text-foreground"}`}>{booking.status}</span>
-                </td>
-                <td className="px-4 py-3">
-                  <Link href={`${path}?reference=${encodeURIComponent(id)}`} className="inline-flex items-center gap-1.5 whitespace-nowrap text-primary hover:underline">
-                    <Eye className="size-4" aria-hidden="true" /> View details
-                  </Link>
-                </td>
-              </tr>)}
+              {visible.map(({id, data: booking}) => {
+                const eventDateKey = typeof booking.eventDateKey === "string" ? booking.eventDateKey : "";
+                const pastConfirmed = booking.status === "confirmed" && eventDateKey !== "" && eventDateKey < today;
+                const customerName = typeof booking.customerName === "string" ? booking.customerName : "Walk-in";
+                return (
+                  <tr key={id} className={cn(pastConfirmed && "bg-amber-50/30")}>
+                    <td className="px-4 py-3 align-top">
+                      <p className="font-semibold text-foreground">{customerName}</p>
+                      <p className="text-muted-foreground">{typeof booking.phone === "string" ? booking.phone : "—"}</p>
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      <p className="font-medium text-foreground">{typeof booking.eventType === "string" ? booking.eventType : "—"}</p>
+                      <p className="text-muted-foreground">{typeof booking.serviceName === "string" ? booking.serviceName : "—"}</p>
+                    </td>
+                    <td className="px-4 py-3 align-top whitespace-nowrap">
+                      <p className="font-medium text-foreground">
+                        {booking.eventDate instanceof Timestamp
+                          ? manilaDate.format(booking.eventDate.toDate())
+                          : eventDateKey || "—"}
+                      </p>
+                      <p className="text-muted-foreground">{walkInScheduleLabel(booking) || "Time not set"}</p>
+                    </td>
+                    <td className="px-4 py-3 align-top whitespace-nowrap tabular-nums font-semibold text-foreground">
+                      {typeof booking.agreedPriceCentavos === "number"
+                        ? peso.format(booking.agreedPriceCentavos / 100)
+                        : "—"}
+                    </td>
+                    <td className="px-4 py-3 align-top">
+                      <StatusBadge
+                        status={typeof booking.status === "string" ? booking.status : "unknown"}
+                        label={pastConfirmed ? "Past confirmed" : undefined}
+                        className={pastConfirmed ? "border-warning/40" : undefined}
+                      />
+                    </td>
+                    <td className="px-4 py-3 align-top text-right">
+                      <Button
+                        asChild
+                        variant="ghost"
+                        size="compact"
+                        className="rounded-full font-semibold"
+                      >
+                        <Link
+                          href={`${path}?${new URLSearchParams({
+                            ...Object.fromEntries(params),
+                            reference: id,
+                          }).toString()}`}
+                          aria-label={`View details for ${customerName}`}
+                        >
+                          <Eye className="size-4" aria-hidden="true" />
+                          View
+                        </Link>
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>}
@@ -211,18 +331,24 @@ function Detail({label, children}: {label: string; children: ReactNode}) {
 
 const detailNote = "text-sm text-muted-foreground";
 
-function WalkInDetails({id, booking}: {id: string; booking: DocumentData}) {
+export function walkInRecordedLabel(booking: DocumentData): string {
+  return dateLabel(booking.createdAt);
+}
+
+export function buildWalkInPrintSheet(id: string, booking: DocumentData): PrintableBookingSheet {
   const recorded = dateLabel(booking.createdAt);
   const eventDate = dateLabel(booking.eventDate, booking.eventDateKey);
   const eventTimes = walkInScheduleLabel(booking);
   const agreement = [dateLabel(booking.agreementAt, booking.agreementDate), timeLabel(booking.agreementTime)]
     .filter(Boolean).join(" · ");
-  const venue = [booking.venueName ?? booking.eventLocation, booking.venueAddress].filter(Boolean).join(", ");
+  const venue =
+    (typeof booking.venueAddress === "string" && booking.venueAddress.trim()) ||
+    (typeof booking.venueName === "string" && booking.venueName.trim()) ||
+    (typeof booking.eventLocation === "string" && booking.eventLocation.trim()) ||
+    "";
   const published = booking.catalogOffer;
   const notes = [booking.serviceDetails, booking.specialRequests].filter(Boolean);
-  const statusStyle = booking.status === "confirmed" ? "bg-accent text-primary"
-    : booking.status === "cancelled" ? "bg-destructive/10 text-destructive" : "bg-muted text-foreground";
-  const walkInSheet: PrintableBookingSheet = {
+  return {
     documentTitle: "Walk-In Booking Sheet",
     fileTitle: `FEASTA - Walk-In ${id}`,
     reference: id,
@@ -275,23 +401,25 @@ function WalkInDetails({id, booking}: {id: string; booking: DocumentData}) {
     },
     footerText: `FEASTA Walk-In Record #${id}${recorded ? ` · Recorded ${recorded}` : ""}`,
   };
+}
+
+export function WalkInDetails({id, booking}: {id: string; booking: DocumentData}) {
+  const eventDate = dateLabel(booking.eventDate, booking.eventDateKey);
+  const eventTimes = walkInScheduleLabel(booking);
+  const agreement = [dateLabel(booking.agreementAt, booking.agreementDate), timeLabel(booking.agreementTime)]
+    .filter(Boolean).join(" · ");
+  const venue =
+    (typeof booking.venueAddress === "string" && booking.venueAddress.trim()) ||
+    (typeof booking.venueName === "string" && booking.venueName.trim()) ||
+    (typeof booking.eventLocation === "string" && booking.eventLocation.trim()) ||
+    "";
+  const published = booking.catalogOffer;
+  const notes = [booking.serviceDetails, booking.specialRequests].filter(Boolean);
   return (
     <div className="grid min-w-0 gap-5">
-      <div className="-mt-3 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-        <span>Booking reference <span className="break-all font-medium">#{id}</span></span>
-        <CopyWalkInReference reference={id} />
-        {recorded && <span>· Recorded on {recorded}</span>}
-      </div>
       <article id={`booking-${id}`} className="grid gap-5 rounded-card border border-border bg-card p-4 shadow-card sm:p-6">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-          <h2 className="text-lg font-semibold">{booking.eventType} · {booking.customerName}</h2>
-          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 capitalize ${statusStyle}`}>
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />{booking.status}
-            </span>
-            <span className="rounded-full bg-muted px-2.5 py-1 text-muted-foreground">Walk-in</span>
-            <PrintWalkInButton sheet={walkInSheet} />
-          </div>
+        <header className="border-b border-border pb-4">
+          <h2 className="text-lg font-semibold text-foreground">{booking.eventType} · {booking.customerName}</h2>
         </header>
         <DetailFieldList>
           <Detail label="Customer name">{booking.customerName}</Detail>

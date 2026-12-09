@@ -782,7 +782,7 @@ function callable(mode: Mode) {
         occasionEligibilityState: occasion.occasionEligibilityState,
       };
       if (publication) {
-        await assertProviderCanPublishPackage({
+        const commitSubscriptionProjection = await assertProviderCanPublishPackage({
           transaction: tx,
           db,
           providerId,
@@ -790,6 +790,7 @@ function callable(mode: Mode) {
         });
         const result = {success: true, packageId: packageRef.id, packageRevision: next,
           sharedContractVersion: 2, status: "published"};
+        commitSubscriptionProjection();
         tx.update(packageRef, {...discoveryProjection, status: "published", isActive: true, isPublished: true,
           providerPubliclyVisible: true, publishedAt: now, updatedAt: now,
           updatedBy: actor.uid, revision: next});

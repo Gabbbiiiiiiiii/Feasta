@@ -92,7 +92,9 @@ export {getCustomerProviderTaxPreview} from "./providers/customer-provider-tax-p
 export {
   archiveProviderService,
   createProviderService,
+  deleteProviderService,
   publishProviderService,
+  unarchiveProviderService,
   updateProviderService,
 } from "./providers/provider-service-management.js";
 export {
@@ -107,6 +109,12 @@ export {
 export {
   archiveProviderPackage,
 } from "./packages/archive-provider-package.js";
+export {
+  unarchiveProviderPackage,
+} from "./packages/unarchive-provider-package.js";
+export {
+  deleteArchivedProviderPackage,
+} from "./packages/delete-archived-provider-package.js";
 export {
   publishProviderRefundPolicy,
 } from "./refund-policies/refund-policy-authoring.js";

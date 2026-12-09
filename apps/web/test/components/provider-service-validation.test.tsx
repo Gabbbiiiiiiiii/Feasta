@@ -9,6 +9,7 @@ const mutations=vi.hoisted(() => ({create:vi.fn(),update:vi.fn(),list:vi.fn(),pu
 vi.mock("@/lib/provider/provider-service-client", () => ({
   createProviderService:mutations.create, updateProviderService:mutations.update,
   listProviderServices:mutations.list, publishProviderService:mutations.publish, archiveProviderService:vi.fn(),
+  unarchiveProviderService:vi.fn(), deleteProviderService:vi.fn(),
 }));
 import type {ProviderService} from "@/lib/provider/provider-service-client";
 vi.mock("@/lib/provider/provider-media-client", () => ({deleteProviderServiceImage:vi.fn(),uploadProviderServiceImage:vi.fn(),uploadServicePortfolioPhoto:vi.fn()}));

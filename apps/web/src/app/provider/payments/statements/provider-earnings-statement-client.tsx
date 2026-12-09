@@ -83,9 +83,9 @@ export function ProviderEarningsStatementClient({
         className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
       >
         <Button asChild variant="secondary" size="compact" className="w-fit">
-          <Link href="/provider/reports?tab=payments">
+          <Link href="/provider/payments">
             <ArrowLeft aria-hidden="true" className="size-4" />
-            Back to reports
+            Back to Payments &amp; Payouts
           </Link>
         </Button>
 

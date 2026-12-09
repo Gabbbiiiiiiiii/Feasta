@@ -2,17 +2,14 @@ import 'package:feasta/features/notifications/customer_notification_destination.
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('routes special request notifications like web customer', () {
+  test('routes retired special request notifications to bookings', () {
     final destination = resolveCustomerNotificationDestination(
       type: 'special_request',
       relatedCollection: 'specialRequests',
       relatedId: 'request_123',
     );
-    expect(
-      destination?.kind,
-      CustomerNotificationDestinationKind.specialRequest,
-    );
-    expect(destination?.relatedId, 'request_123');
+    expect(destination?.kind, CustomerNotificationDestinationKind.bookingsList);
+    expect(destination?.relatedId, isNull);
   });
 
   test(

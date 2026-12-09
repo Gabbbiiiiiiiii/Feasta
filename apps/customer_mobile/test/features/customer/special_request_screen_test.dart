@@ -51,12 +51,10 @@ void main() {
   });
 
   testWidgets(
-    'PackageDetailsScreen blocks Special Request until booking verification passes',
+    'PackageDetailsScreen hides Special Request CTA so Customize is the only new Drop-Off entry',
     (tester) async {
       GuestAuth.signedIn = true;
       PreparationAuth.owner = 'customer-1';
-      var allow = false;
-      var checks = 0;
 
       await tester.pumpWidget(
         MaterialApp(
@@ -68,25 +66,15 @@ void main() {
               },
             }),
             repository: PreparationRepository(),
-            bookingEligibilityCheck: (_) async {
-              checks++;
-              return allow;
-            },
+            bookingEligibilityCheck: (_) async => true,
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Special Request'));
-      await tester.pumpAndSettle();
-      expect(checks, 1);
+      expect(find.text('Special Request'), findsNothing);
       expect(find.byType(SpecialRequestForm), findsNothing);
-
-      allow = true;
-      await tester.tap(find.text('Special Request'));
-      await tester.pumpAndSettle();
-      expect(checks, 2);
-      expect(find.byType(SpecialRequestForm), findsOneWidget);
+      expect(find.text('Select Package'), findsOneWidget);
     },
   );
 }

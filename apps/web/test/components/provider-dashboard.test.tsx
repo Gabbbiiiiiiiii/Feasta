@@ -28,22 +28,23 @@ async function renderResolvedDashboard() {
 }
 beforeEach(() => {
   mocks.account.mockResolvedValue({emailVerified: true}); mocks.data.mockReset();
-  mocks.data.mockResolvedValue({summary: {new: 2, upcoming: 3, payment: 1, completed: 7}, upcomingEvents: [], recentRequests: []});
+  mocks.data.mockResolvedValue({summary: {new: 2, upcoming: 3, payment: 1}, upcomingEvents: [], recentRequests: []});
 });
 describe("provider dashboard", () => {
-  it("renders four real counts with corresponding filtered destinations and clear empty states", async () => {
+  it("renders three actionable queue counts with filtered destinations and clear empty states", async () => {
     await renderResolvedDashboard();
     const overview = await screen.findByRole("region", {name: "Booking overview"});
-    expect(within(overview).getAllByRole("link")).toHaveLength(4);
+    expect(within(overview).getAllByRole("link")).toHaveLength(3);
     expect(within(overview).getByRole("link", {name: /New Requests/u})).toHaveAttribute("href", "/provider/requests?dashboard=new");
+    expect(within(overview).getByRole("link", {name: /Upcoming Events/u})).toHaveAttribute("href", "/provider/bookings?status=upcoming&dashboard=upcoming");
     expect(within(overview).getByRole("link", {name: /Waiting for Payment/u})).toHaveAttribute("href", "/provider/bookings?status=accepted&dashboard=payment");
-    expect(within(overview).getByText("7")).toBeVisible();
+    expect(within(overview).queryByText("Completed Events")).not.toBeInTheDocument();
     expect(screen.getByText("No upcoming events")).toBeVisible();
     expect(screen.getByText("No booking requests yet")).toBeVisible();
     expect(screen.queryByText(/Booking activity|Published packages|View verification/u)).not.toBeInTheDocument();
   });
   it("renders event details with Manila times and existing drawer links", async () => {
-    mocks.data.mockResolvedValue({summary: {new: 1, upcoming: 1, payment: 0, completed: 0},
+    mocks.data.mockResolvedValue({summary: {new: 1, upcoming: 1, payment: 0},
       upcomingEvents: [{id: "request1", customer: "Maria Santos", event: "wedding", packageName: "Buffet", status: "confirmed", eventAt: "2026-10-10T06:00:00Z"}],
       recentRequests: [{id: "request2", customer: "Juan Cruz", event: "birthday", packageName: null, status: "rejected", eventAt: null}]});
     await renderResolvedDashboard();

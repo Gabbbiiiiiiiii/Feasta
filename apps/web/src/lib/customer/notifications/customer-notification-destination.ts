@@ -15,9 +15,7 @@ export function resolveCustomerNotificationDestination(
   const relatedId = safeDocumentId(notification.relatedId);
 
   if (type === "special_request") {
-    return collection === "specialrequests" && relatedId
-      ? `/customer/special-requests/${encodeURIComponent(relatedId)}`
-      : null;
+    return collection === "specialrequests" ? "/customer/bookings" : null;
   }
 
   if (type === "new_message") {

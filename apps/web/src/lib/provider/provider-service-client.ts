@@ -84,6 +84,7 @@ type ServiceMutationResponse = {
   success: boolean;
   serviceId: string;
   status: ProviderServiceStatus;
+  isDeleted?: boolean;
 };
 
 export async function listProviderServices(
@@ -203,6 +204,40 @@ export async function archiveProviderService(
 
   return callServiceMutation(
     "archiveProviderService",
+    {
+      serviceId:
+        requireDocumentId(
+          serviceId,
+          "serviceId",
+        ),
+    },
+  );
+}
+
+export async function unarchiveProviderService(
+  serviceId: string,
+): Promise<ServiceMutationResponse> {
+  await requireProviderAuthUser();
+
+  return callServiceMutation(
+    "unarchiveProviderService",
+    {
+      serviceId:
+        requireDocumentId(
+          serviceId,
+          "serviceId",
+        ),
+    },
+  );
+}
+
+export async function deleteProviderService(
+  serviceId: string,
+): Promise<ServiceMutationResponse> {
+  await requireProviderAuthUser();
+
+  return callServiceMutation(
+    "deleteProviderService",
     {
       serviceId:
         requireDocumentId(
@@ -353,7 +388,9 @@ async function callServiceMutation(
     | "createProviderService"
     | "updateProviderService"
     | "publishProviderService"
-    | "archiveProviderService",
+    | "archiveProviderService"
+    | "unarchiveProviderService"
+    | "deleteProviderService",
   data: Record<string, unknown>,
 ): Promise<ServiceMutationResponse> {
   const callable =

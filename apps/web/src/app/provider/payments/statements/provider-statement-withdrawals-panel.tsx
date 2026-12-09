@@ -137,7 +137,9 @@ export function ProviderStatementWithdrawalsPanel({
               Withdrawal history
             </h3>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              Recorded withdrawals to your GCash or bank destination.
+              Recorded manual withdrawals to your GCash or bank destination.
+              Direct PayMongo split payouts are included in Paid out &amp;
+              withdrawn above.
             </p>
           </div>
 

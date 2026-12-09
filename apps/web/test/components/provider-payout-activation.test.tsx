@@ -188,10 +188,10 @@ describe("compact provider finance overview", () => {
       earningSummary: {pendingAmountInCentavos: 1100, availableAmountInCentavos: 2200, paidAmountInCentavos: 3300, reversedAmountInCentavos: 4400},
       settlementSummary: {awaitingAvailabilityAmountInCentavos: 5500, readyAmountInCentavos: 6600, reservedAmountInCentavos: 7700, paidOutAmountInCentavos: 8800, reconciliationRequiredCount: 1},
     }} />);
-    expect(screen.getByLabelText("Total net earnings")).toHaveTextContent("66.00");
-    expect(screen.getByLabelText("Pending release")).toHaveTextContent("11.00");
-    expect(screen.getByLabelText("Paid out & withdrawn")).toHaveTextContent("33.00");
-    expect(screen.getByLabelText("Refund reversals")).toHaveTextContent("44.00");
+    expect(screen.getByLabelText("Total Net Earnings")).toHaveTextContent("66.00");
+    expect(screen.getByLabelText("Direct Payouts Settled")).toHaveTextContent("33.00");
+    expect(screen.getByLabelText("Refund Reversals")).toHaveTextContent("44.00");
+    expect(screen.queryByLabelText("Pending release")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Pending earnings/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Available earnings/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Settlement accounting details")).not.toBeInTheDocument();

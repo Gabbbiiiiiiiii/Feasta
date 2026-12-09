@@ -205,13 +205,14 @@ export const publishProviderPackage = onCall(
           packageRecord.packageData,
         );
 
-        await assertProviderCanPublishPackage({
-          transaction,
-          db,
-          providerId: provider.providerId,
-          packageAlreadyPublished:
-            packageRecord.packageData.status === "published",
-        });
+        const commitSubscriptionProjection =
+          await assertProviderCanPublishPackage({
+            transaction,
+            db,
+            providerId: provider.providerId,
+            packageAlreadyPublished:
+              packageRecord.packageData.status === "published",
+          });
 
         if (
           !isProviderPubliclyEligible(
@@ -252,6 +253,7 @@ export const publishProviderPackage = onCall(
             {reason: "OCCASION_UNAVAILABLE"});
         }
 
+        commitSubscriptionProjection();
         recordMaintenanceAdmission(transaction, db);
         transaction.update(
           packageReference,

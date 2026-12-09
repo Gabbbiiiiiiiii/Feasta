@@ -1,46 +1,10 @@
 "use client";
 
 import {useActionState, useId, useState} from "react";
-import {Check, Copy, Printer} from "lucide-react";
+import {Check} from "lucide-react";
 import {Button} from "@/components/ui/button";
 import {Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger} from "@/components/ui/dialog";
 import {saveWalkIn, type WalkInActionState} from "./actions";
-import {printBookingSheet, type PrintableBookingSheet} from "@/lib/provider/print-booking-sheet";
-
-export function PrintWalkInButton({sheet}: {sheet: PrintableBookingSheet}) {
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      size="compact"
-      data-print-hidden=""
-      className="print:hidden"
-      onClick={() => printBookingSheet(sheet)}
-    >
-      <Printer aria-hidden="true" className="size-4" />
-      Print
-    </Button>
-  );
-}
-
-export function CopyWalkInReference({reference}: {reference: string}) {
-  const [message, setMessage] = useState("");
-  return <span data-print-hidden="" className="inline-flex items-center gap-1 print:hidden">
-    <button type="button" aria-label="Copy booking reference" title="Copy booking reference"
-      className="inline-flex size-7 items-center justify-center rounded hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(reference);
-          setMessage("Reference copied.");
-        } catch {
-          setMessage("Could not copy. You can select the reference and copy it.");
-        }
-      }}>
-      <Copy aria-hidden="true" className="size-4" />
-    </button>
-    <span role="status" className="text-xs">{message}</span>
-  </span>;
-}
 
 export function WalkInStatusForm({id}: {id: string}) {
   const [open, setOpen] = useState(false);

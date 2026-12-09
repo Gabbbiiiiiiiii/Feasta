@@ -3,7 +3,9 @@ import {join} from "node:path";
 
 import {render, screen, waitFor, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {ProviderReviewDetailDrawer} from "@/app/provider/reviews/provider-review-detail-drawer";
+import {buildPrintableProviderReviewSheetHtml} from "@/lib/provider/print-review-sheet";
 
 import type {
   ProviderReview,
@@ -99,6 +101,13 @@ beforeEach(() => {
   mocks.loadReview.mockResolvedValue(review());
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const frame of document.querySelectorAll("iframe[data-feasta-print-frame]")) {
+    frame.remove();
+  }
+});
+
 describe("provider reviews route contract", () => {
   const root = process.cwd();
   const pageSource = readFileSync(
@@ -135,6 +144,14 @@ describe("provider reviews workspace", () => {
     expect(screen.getByText("Customer feedback")).toBeVisible();
     expect(screen.getByText("4.2", {selector: "p"})).toBeVisible();
     expect(screen.getByText(/Based on/iu)).toHaveTextContent("10 reviews");
+    const averageStars = screen.getByLabelText("4.2 out of 5 stars");
+    expect(averageStars).toBeVisible();
+    // Average uses a clipped partial star (20%), not a rounded-up full fifth star.
+    expect(
+      [...averageStars.querySelectorAll("[style]")].some(
+        (node) => (node as HTMLElement).style.width === "20%",
+      ),
+    ).toBe(true);
 
     for (const [rating, count] of [[5, 6], [4, 2], [3, 1], [2, 0], [1, 1]]) {
       expect(screen.getByLabelText(`${rating} stars: ${count} reviews`)).toBeVisible();
@@ -268,6 +285,13 @@ describe("provider reviews workspace", () => {
     )).toBeVisible();
     expect(within(drawer).queryByRole("button", {name: /reply/iu}))
       .not.toBeInTheDocument();
+    expect(within(drawer).getByRole("button", {name: "Full view"})).toBeVisible();
+    expect(within(drawer).getByRole("button", {name: "Print"})).toBeVisible();
+    await user.click(within(drawer).getByRole("button", {name: "Full view"}));
+    expect(drawer).toHaveAttribute("data-drawer-mode", "full");
+    expect(within(drawer).getByRole("button", {name: "Back to Reviews"})).toBeVisible();
+    expect(within(drawer).getByRole("button", {name: "Side view"})).toBeVisible();
+    expect(within(drawer).getByRole("button", {name: "Print"})).toBeVisible();
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", {name: "Review details"}))
@@ -335,5 +359,120 @@ describe("provider reviews workspace", () => {
       "Review details could not be loaded. Please try again.",
     )).toBeVisible();
     expect(screen.queryByText("Firestore permission-denied")).not.toBeInTheDocument();
+  });
+
+  it("renders container-responsive review skeleton loading without viewport-forced side-drawer columns", () => {
+    render(
+      <ProviderReviewDetailDrawer
+        review={null}
+        open
+        loading
+        error={null}
+        onOpenChange={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    const drawer = screen.getByRole("dialog", {name: "Review details"});
+    expect(drawer).toHaveAttribute("data-drawer-mode", "side");
+    const skeleton = within(drawer).getByRole("status", {
+      name: "Loading review details",
+    });
+    expect(skeleton).toHaveAttribute("aria-busy", "true");
+    expect(skeleton.className).toContain("@2xl:grid-cols-");
+    expect(skeleton.className).not.toContain("lg:grid-cols-");
+    expect(within(drawer).queryByRole("button", {name: "Print"})).not.toBeInTheDocument();
+  });
+
+  it("uses container queries, shows side-view footer metadata, and prints an isolated A4 review sheet in both side and full view", async () => {
+    const user = userEvent.setup();
+    const mainWindowPrintSpy = vi
+      .spyOn(window, "print")
+      .mockImplementation(() => {});
+    const iframePrintSpies: ReturnType<typeof vi.fn>[] = [];
+    vi.spyOn(document.body, "appendChild").mockImplementation((node: Node) => {
+      const appended = Node.prototype.appendChild.call(document.body, node);
+      if (node instanceof HTMLIFrameElement && node.contentWindow) {
+        const framePrintSpy = vi.fn();
+        iframePrintSpies.push(framePrintSpy);
+        Object.defineProperty(node.contentWindow, "print", {
+          value: framePrintSpy,
+          configurable: true,
+        });
+      }
+      return appended as never;
+    });
+
+    const escapedHtml = buildPrintableProviderReviewSheetHtml({
+      documentTitle: "Provider Review Sheet",
+      fileTitle: "FEASTA - Review",
+      customerDisplayName: '<script>alert("xss")</script>',
+      rating: 4,
+      comment: "Great food & <service>!",
+      visibility: "visible",
+      visibilityLabel: "Visible",
+      visibilityDescription: "Visible to customers on your public provider profile.",
+      receivedDate: "Oct 22, 2026",
+      eventType: "Birthday",
+      eventDate: "October 21, 2026",
+      serviceSummary: "Test 2",
+      createdAt: "Oct 22, 2026, 8:27 PM",
+      updatedAt: "Oct 22, 2026, 8:27 PM",
+      providerReply: null,
+      footerText: "FEASTA Provider Copy · Last updated Oct 22, 2026, 8:27 PM",
+    });
+    expect(escapedHtml).toContain("@page");
+    expect(escapedHtml).toContain("margin: 0;");
+    expect(escapedHtml).toContain('data-feasta-logo="true"');
+    expect(escapedHtml).toContain("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;");
+    expect(escapedHtml).toContain("Great food &amp; &lt;service&gt;!");
+    expect(escapedHtml).not.toContain("<script>alert");
+
+    render(
+      <ProviderReviewDetailDrawer
+        review={review()}
+        open
+        loading={false}
+        error={null}
+        onOpenChange={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    const drawer = screen.getByRole("dialog", {name: "Review details"});
+    expect(drawer).toHaveAttribute("data-drawer-mode", "side");
+    expect(within(drawer).getByText(/Last updated/iu)).toBeVisible();
+    expect(drawer.innerHTML).toContain("@2xl:grid-cols-");
+    expect(drawer.innerHTML).not.toContain("lg:grid-cols-");
+
+    // Print from side view
+    await user.click(within(drawer).getByRole("button", {name: "Print"}));
+    expect(mainWindowPrintSpy).not.toHaveBeenCalled();
+    expect(iframePrintSpies).toHaveLength(1);
+    expect(iframePrintSpies[0]).toHaveBeenCalledTimes(1);
+
+    const sideFrame = document.querySelector<HTMLIFrameElement>(
+      "iframe[data-feasta-print-frame='true']",
+    )!;
+    const printedHtml = sideFrame.contentDocument?.documentElement.outerHTML ?? "";
+    expect(printedHtml).toContain("Provider Review Sheet");
+    expect(printedHtml).toContain('data-feasta-logo="true"');
+    expect(printedHtml).toContain("Ana Reyes");
+    expect(printedHtml).toContain("Birthday Party");
+    expect(printedHtml).toContain("Celebration Package");
+    expect(printedHtml).toContain("The team made our celebration feel effortless and memorable.");
+    expect(printedHtml).toContain("Thank you for trusting our team with your celebration.");
+    expect(printedHtml).not.toContain("review-event_customer");
+
+    sideFrame.contentWindow?.dispatchEvent(new Event("afterprint"));
+    expect(document.querySelector("iframe[data-feasta-print-frame='true']")).toBeNull();
+
+    // Switch to full view and print again
+    await user.click(within(drawer).getByRole("button", {name: "Full view"}));
+    expect(drawer).toHaveAttribute("data-drawer-mode", "full");
+    await user.click(within(drawer).getByRole("button", {name: "Print"}));
+    expect(mainWindowPrintSpy).not.toHaveBeenCalled();
+    expect(iframePrintSpies).toHaveLength(2);
+    expect(iframePrintSpies[1]).toHaveBeenCalledTimes(1);
   });
 });

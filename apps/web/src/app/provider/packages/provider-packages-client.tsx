@@ -43,8 +43,10 @@ import {
 } from "@/components/ui/button";
 import {
   archiveProviderPackage,
+  deleteArchivedProviderPackage,
   listProviderPackages,
   publishProviderPackage,
+  unarchiveProviderPackage,
   type ProviderPackage,
 } from "@/lib/provider/provider-package-client";
 import {
@@ -259,6 +261,8 @@ export function ProviderPackagesClient({
   ] = useState<ProviderPackage | null>(
     null,
   );
+  const [unarchivePackage, setUnarchivePackage] = useState<ProviderPackage | null>(null);
+  const [deletePackage, setDeletePackage] = useState<ProviderPackage | null>(null);
 
   const [
     actionError,
@@ -353,7 +357,7 @@ export function ProviderPackagesClient({
     return result;
   }, [packages, appliedSearch, eventFilter, statusFilter, sort]);
 
-  const packagePageSize = 6;
+  const packagePageSize = 8;
 
   const paginationKey = JSON.stringify([
     appliedSearch,
@@ -537,7 +541,7 @@ export function ProviderPackagesClient({
         </div>)}
       </section> : null}
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Package overview">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3" aria-label="Package overview">
         {[
           {label: "Total packages", value: packages.length},
           {label: "Published", value: publishedCount},
@@ -547,13 +551,13 @@ export function ProviderPackagesClient({
           <section
             key={stat.label}
             aria-label={stat.label}
-            className="flex min-h-16 min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2 sm:px-4"
+            className="flex min-h-16 min-w-0 items-center justify-between gap-3 rounded-[16px] border border-feasta-border-soft bg-white px-3.5 py-2.5 shadow-[0_4px_16px_rgb(0_75_59/0.03)] sm:px-4"
           >
-            <span className="min-w-0 text-xs font-semibold text-muted-foreground sm:text-sm">
+            <span className="min-w-0 text-xs font-semibold text-feasta-text-secondary sm:text-sm">
               {stat.label}
             </span>
-            <strong className="text-xl font-bold tabular-nums text-primary-strong">
-              {loading ? "..." : error ? "?" : stat.value}
+            <strong className="text-xl font-extrabold tabular-nums text-primary-strong">
+              {loading ? "..." : error ? "—" : stat.value}
             </strong>
           </section>
         ))}
@@ -622,9 +626,13 @@ export function ProviderPackagesClient({
         </div>
       ) : null}
 
-      <div role="search" aria-label="Filter packages" className="grid gap-2">
+      <div
+        role="search"
+        aria-label="Filter packages"
+        className="grid gap-2.5 rounded-[18px] border border-feasta-border-soft bg-white p-3.5 shadow-[0_4px_16px_rgb(0_75_59/0.03)] sm:p-4"
+      >
         <div className="grid items-end gap-3 sm:grid-cols-2 md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
-          <label className="grid min-w-0 gap-1 text-sm font-semibold">Search packages
+          <label className="grid min-w-0 gap-1 text-xs font-bold text-foreground sm:text-sm">Search packages
             <SearchInput
               aria-label="Search packages"
               placeholder="Search packages..."
@@ -645,25 +653,25 @@ export function ProviderPackagesClient({
               }}
             />
           </label>
-          <label className="grid min-w-0 gap-1 text-sm font-semibold">Event type
+          <label className="grid min-w-0 gap-1 text-xs font-bold text-foreground sm:text-sm">Event type
             <Select value={eventFilter} onChange={(event) => setEventFilter(event.target.value)}>
               <option value="">All event types</option>
               {eventTypes.map((event) => <option key={event} value={event}>{formatEventType(event)}</option>)}
             </Select>
           </label>
-          <label className="grid min-w-0 gap-1 text-sm font-semibold">Status
+          <label className="grid min-w-0 gap-1 text-xs font-bold text-foreground sm:text-sm">Status
             <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
               <option value="">All statuses</option><option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option>
             </Select>
           </label>
-          <label className="grid min-w-0 gap-1 text-sm font-semibold">Sort packages
+          <label className="grid min-w-0 gap-1 text-xs font-bold text-foreground sm:text-sm">Sort packages
             <Select value={sort} onChange={(event) => setSort(event.target.value)}>
-              <option value="newest">Newest</option><option value="oldest">Oldest</option><option value="price-low">Price low to high</option><option value="price-high">Price high to low</option><option value="name">Name A?Z</option>
+              <option value="newest">Newest</option><option value="oldest">Oldest</option><option value="price-low">Price low to high</option><option value="price-high">Price high to low</option><option value="name">Name A–Z</option>
             </Select>
           </label>
         </div>
-        {filtersActive ? <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="min-w-0 break-words text-muted-foreground">{[search && 'Search: ' + search, eventFilter && 'Event: ' + formatEventType(eventFilter), statusFilter && 'Status: ' + formatEventType(statusFilter), sort !== "newest" && "Custom sort"].filter(Boolean).join(" ? ")}</span>
+        {filtersActive ? <div className="flex flex-wrap items-center gap-3 border-t border-feasta-divider pt-2.5 text-sm">
+          <span className="min-w-0 break-words text-xs font-medium text-feasta-text-secondary sm:text-sm">{[search && "Search: " + search, eventFilter && "Event: " + formatEventType(eventFilter), statusFilter && "Status: " + formatEventType(statusFilter), sort !== "newest" && "Custom sort"].filter(Boolean).join(" · ")}</span>
           <Button variant="ghost" size="compact" onClick={clearFilters}>Clear filters</Button>
         </div> : null}
       </div>
@@ -672,28 +680,32 @@ export function ProviderPackagesClient({
         <ProviderPackageResultsSkeleton />
       ) : !error ? (
         <section aria-label="Provider package results">
-          {filteredPackages.length ? <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
+          {filteredPackages.length ? <div className="grid min-w-0 auto-rows-fr grid-cols-1 items-stretch gap-2.5 sm:grid-cols-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-4">
             {visiblePackages.map((item) => <ProviderPackageCard key={item.id} item={item}
               customOccasionLabels={customOccasionsByPackage[item.id]}
               onRecovered={loadPackages}
               serviceCategoryLabel={packageCategoryOptions.find((category) => category.code === item.serviceCategoryCode)?.name}
               onEdit={(event) => { packageOpener.current = event.currentTarget; setResumeProgress(null); setEditingPackage(item); setCreateOpen(true); }}
               onPublish={() => { setActionError(null); setPublishPackage(item); }}
-              onArchive={() => { setActionError(null); setArchivePackage(item); }} />)}
-          </div> : <div className="grid justify-items-center gap-3 rounded-card border border-dashed border-border bg-card px-5 py-10 text-center">
-            <PackageOpen aria-hidden="true" className="size-8 text-primary-strong" />
-            <h2 className="text-lg font-bold">{packages.length ? "No packages match your filters." : "No packages yet"}</h2>
+              onArchive={() => { setActionError(null); setArchivePackage(item); }}
+              onUnarchive={() => { setActionError(null); setUnarchivePackage(item); }}
+              onDelete={() => { setActionError(null); setDeletePackage(item); }} />)}
+          </div> : <div className="grid justify-items-center gap-3 rounded-[22px] border border-dashed border-feasta-border-soft bg-white px-5 py-12 text-center shadow-[0_4px_16px_rgb(0_75_59/0.03)]">
+            <span className="grid size-12 place-items-center rounded-2xl bg-secondary text-primary-strong">
+              <PackageOpen aria-hidden="true" className="size-6" />
+            </span>
+            <h2 className="text-lg font-extrabold tracking-[-0.02em] text-foreground">{packages.length ? "No packages match your filters." : "No packages yet"}</h2>
             {packages.length ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : <>
-              <p className="max-w-md text-sm text-muted-foreground">Create your first package so customers can discover and book your services.</p>
+              <p className="max-w-md text-sm text-feasta-text-secondary">Create your first package so customers can discover and book your services.</p>
               <Button onClick={(event) => { packageOpener.current = event.currentTarget; openNewPackage(); }}>Create package</Button>
             </>}
           </div>}
           {totalPackagePages > 1 ? (
             <nav
               aria-label="Package pagination"
-              className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-feasta-border-soft bg-white px-4 py-3 shadow-[0_4px_16px_rgb(0_75_59/0.03)] sm:px-5"
             >
-              <p className="text-sm text-muted-foreground" aria-live="polite">
+              <p className="text-xs font-medium text-feasta-text-secondary sm:text-sm" aria-live="polite">
                 Showing {(currentPackagePage - 1) * packagePageSize + 1}–
                 {Math.min(currentPackagePage * packagePageSize, filteredPackages.length)}
                 {" "}of {filteredPackages.length} packages
@@ -708,7 +720,7 @@ export function ProviderPackagesClient({
                 >
                   Previous
                 </Button>
-                <span className="text-sm font-medium">
+                <span className="text-xs font-bold text-foreground sm:text-sm">
                   Page {currentPackagePage} of {totalPackagePages}
                 </span>
                 <Button
@@ -788,7 +800,7 @@ export function ProviderPackagesClient({
         title="Archive package?"
         description={
           archivePackage
-            ? `"${archivePackage.name}" will be removed from active package management and will no longer be available for publishing.`
+            ? `"${archivePackage.name}" will be removed from customer discovery. Packages with active customer bookings cannot be archived.`
             : "This package will be archived."
         }
         confirmLabel="Archive package"
@@ -821,10 +833,76 @@ export function ProviderPackagesClient({
               "[FEASTA archive package]",
               caught,
             );
-
+            const message = caught instanceof Error ? caught.message : "";
             setActionError(
-              "The package could not be archived. Please try again.",
+              /active customer bookings|cannot be archived/iu.test(message)
+                ? "This package has active customer bookings and cannot be archived."
+                : "The package could not be archived. Please try again.",
             );
+            setArchivePackage(null);
+          }
+        }}
+      />
+
+      <ConfirmationDialog
+        open={unarchivePackage !== null}
+        onOpenChange={(open) => {
+          if (!open) setUnarchivePackage(null);
+        }}
+        title="Unarchive package?"
+        description={
+          unarchivePackage
+            ? `"${unarchivePackage.name}" will return as a private draft. Review it, then publish again when ready.`
+            : "This package will return as a draft."
+        }
+        confirmLabel="Unarchive to draft"
+        loadingLabel="Unarchiving"
+        onConfirm={async () => {
+          if (!unarchivePackage) return;
+          try {
+            setActionError(null);
+            await unarchiveProviderPackage(unarchivePackage.id);
+            setUnarchivePackage(null);
+            await loadPackages();
+          } catch (caught) {
+            console.error("[FEASTA unarchive package]", caught);
+            setActionError("The package could not be unarchived. Please try again.");
+            setUnarchivePackage(null);
+          }
+        }}
+      />
+
+      <ConfirmationDialog
+        open={deletePackage !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletePackage(null);
+        }}
+        title="Delete package?"
+        description={
+          deletePackage
+            ? `"${deletePackage.name}" will be permanently removed from your package list. This cannot be undone.`
+            : "This package will be deleted."
+        }
+        confirmLabel="Delete package"
+        loadingLabel="Deleting"
+        destructive
+        onConfirm={async () => {
+          if (!deletePackage) return;
+          try {
+            setActionError(null);
+            await deleteArchivedProviderPackage(deletePackage.id);
+            setDeletePackage(null);
+            if (editingPackage?.id === deletePackage.id) setEditingPackage(null);
+            await loadPackages();
+          } catch (caught) {
+            console.error("[FEASTA delete archived package]", caught);
+            const message = caught instanceof Error ? caught.message : "";
+            setActionError(
+              /active customer bookings/iu.test(message)
+                ? "This package still has active customer bookings and cannot be deleted."
+                : "The package could not be deleted. Please try again.",
+            );
+            setDeletePackage(null);
           }
         }}
       />

@@ -245,7 +245,10 @@ export async function countPublishedPackagesInTransaction(
       .where("providerId", "==", providerId)
       .limit(500),
   );
-  return snapshot.docs.filter((doc) => doc.data()?.status === "published").length;
+  return snapshot.docs.filter((doc) => {
+    const data = doc.data();
+    return data?.isDeleted !== true && data?.status === "published";
+  }).length;
 }
 
 export async function countPublishedAddonServicesInTransaction(
@@ -260,8 +263,9 @@ export async function countPublishedAddonServicesInTransaction(
       .limit(500),
   );
   return snapshot.docs.filter((doc) => {
-    const status = doc.data()?.status;
-    return status === "published" || status === "active";
+    const data = doc.data();
+    const status = data?.status;
+    return data?.isDeleted !== true && (status === "published" || status === "active");
   }).length;
 }
 
@@ -308,8 +312,8 @@ export async function assertProviderCanPublishPackage(input: {
   db: Firestore;
   providerId: string;
   packageAlreadyPublished?: boolean;
-}): Promise<void> {
-  if (input.packageAlreadyPublished) return;
+}): Promise<() => void> {
+  if (input.packageAlreadyPublished) return () => undefined;
 
   const [catalog, entitlement, publishedCount] = await Promise.all([
     readSubscriptionCatalogInTransaction(input.transaction, input.db),
@@ -318,12 +322,6 @@ export async function assertProviderCanPublishPackage(input: {
   ]);
 
   const features = resolveEffectiveSubscriptionFeatures(catalog, entitlement);
-  writeProviderSubscriptionProjection(
-    input.transaction,
-    input.db,
-    input.providerId,
-    features,
-  );
 
   if (
     canPublishAnotherPackage({
@@ -332,7 +330,14 @@ export async function assertProviderCanPublishPackage(input: {
       publishedPackageCount: publishedCount,
     })
   ) {
-    return;
+    // Caller must invoke only after all transaction reads have completed.
+    return () =>
+      writeProviderSubscriptionProjection(
+        input.transaction,
+        input.db,
+        input.providerId,
+        features,
+      );
   }
 
   const limit = catalog.basic.maxPublishedPackages ?? 5;
@@ -348,8 +353,8 @@ export async function assertProviderCanPublishAddonService(input: {
   db: Firestore;
   providerId: string;
   serviceAlreadyPublished?: boolean;
-}): Promise<void> {
-  if (input.serviceAlreadyPublished) return;
+}): Promise<() => void> {
+  if (input.serviceAlreadyPublished) return () => undefined;
 
   const [catalog, entitlement, publishedCount] = await Promise.all([
     readSubscriptionCatalogInTransaction(input.transaction, input.db),
@@ -358,12 +363,6 @@ export async function assertProviderCanPublishAddonService(input: {
   ]);
 
   const features = resolveEffectiveSubscriptionFeatures(catalog, entitlement);
-  writeProviderSubscriptionProjection(
-    input.transaction,
-    input.db,
-    input.providerId,
-    features,
-  );
 
   if (
     canPublishAnotherAddonService({
@@ -372,7 +371,14 @@ export async function assertProviderCanPublishAddonService(input: {
       publishedAddonServiceCount: publishedCount,
     })
   ) {
-    return;
+    // Caller must invoke only after all transaction reads have completed.
+    return () =>
+      writeProviderSubscriptionProjection(
+        input.transaction,
+        input.db,
+        input.providerId,
+        features,
+      );
   }
 
   const limit = catalog.basic.maxPublishedAddonServices ?? 5;

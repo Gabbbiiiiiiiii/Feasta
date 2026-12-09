@@ -43,8 +43,8 @@ it.skipIf(!fixture.host || !/^127\.0\.0\.1:\d+$/.test(fixture.host))(
     const create = (key = randomUUID()) => fields({
       action: "create", "full name": "Sample Customer", "contact number": "09123456789",
       "event type": "Wedding", "event date": date, "start time": "09:00",
-      "end time": "12:00", "venue name": "Hall", "venue address": "Manila", "number of guests": "50",
-      "custom service": "Photography", "agreement date": dateKey(-1), "agreement time": "10:00",
+      "end time": "12:00", "venue address": "Manila", "number of guests": "50",
+      "custom service": "Photography", "agreement date": dateKey(0), "agreement time": "00:01",
       acknowledgment: "on", "submission key": key,
     });
     await provider.set({

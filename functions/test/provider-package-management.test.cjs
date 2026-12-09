@@ -34,6 +34,14 @@ const archivePackage = source(
   "packages/archive-provider-package.ts",
 );
 
+const unarchivePackage = source(
+  "packages/unarchive-provider-package.ts",
+);
+
+const deleteArchivedPackage = source(
+  "packages/delete-archived-provider-package.ts",
+);
+
 const index = source("index.ts");
 
 test(
@@ -44,6 +52,8 @@ test(
       "updateProviderPackage",
       "publishProviderPackage",
       "archiveProviderPackage",
+      "unarchiveProviderPackage",
+      "deleteArchivedProviderPackage",
     ]) {
       assert.ok(
         index.includes(name),
@@ -75,6 +85,14 @@ test(
       [
         "archiveProviderPackage",
         archivePackage,
+      ],
+      [
+        "unarchiveProviderPackage",
+        unarchivePackage,
+      ],
+      [
+        "deleteArchivedProviderPackage",
+        deleteArchivedPackage,
       ],
     ]) {
       for (const control of [
@@ -385,6 +403,12 @@ test(
         "assertPublishedPackage",
       ),
     );
+    assert.ok(
+      archivePackage.includes(
+        "assertNoActiveCustomerBookingsForPackage",
+      ),
+      "archiveProviderPackage must block packages with active customer bookings",
+    );
 
     for (const projection of [
       'status: "archived"',
@@ -401,6 +425,28 @@ test(
         `archiveProviderPackage must set ${projection}`,
       );
     }
+  },
+);
+
+test(
+  "package unarchive restores archived packages to private drafts",
+  () => {
+    assert.ok(unarchivePackage.includes("assertArchivedPackage"));
+    assert.ok(unarchivePackage.includes('status: "draft"'));
+    assert.ok(unarchivePackage.includes("isPublished: false"));
+    assert.ok(unarchivePackage.includes("providerPubliclyVisible: false"));
+  },
+);
+
+test(
+  "draft or archived package delete is soft-delete only",
+  () => {
+    assert.ok(deleteArchivedPackage.includes("assertDeletablePackage"));
+    assert.ok(deleteArchivedPackage.includes("isDeleted: true"));
+    assert.ok(deleteArchivedPackage.includes("provider_draft_delete"));
+    assert.ok(deleteArchivedPackage.includes("provider_archived_delete"));
+    assert.ok(deleteArchivedPackage.includes("assertNoActiveCustomerBookingsForPackage"));
+    assert.ok(!deleteArchivedPackage.includes(".delete("));
   },
 );
 

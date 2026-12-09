@@ -66,6 +66,8 @@ describe("customer package marketplace", () => {
       minimumGuests: null, maximumGuests: null, description: null,
     }, customization: {foods: [], decorations: [], furniture: [], services: []}}} />);
     expect(screen.getAllByRole("link", {name: "Customize & request"})).toHaveLength(1);
+    expect(screen.queryByRole("button", {name: "Special Request"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", {name: "Special Request"})).not.toBeInTheDocument();
     expect(screen.getByRole("complementary", {name: "Price and booking"}))
       .toHaveTextContent("Requesting does not confirm a booking or charge you.");
     expect(screen.queryByText(/public marketplace listing|plan your event/i)).not.toBeInTheDocument();
@@ -513,6 +515,8 @@ describe("customer package marketplace", () => {
     expect(screen.getByRole("heading", {name: "Explore the available visual styles"})).toBeVisible();
     expect(screen.getByRole("heading", {name: "Garden"})).toBeVisible();
     expect(screen.getByText("No reference images available.")).toBeVisible();
+    expect(screen.queryByRole("button", {name: "Special Request"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", {name: "Special Request"})).not.toBeInTheDocument();
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });

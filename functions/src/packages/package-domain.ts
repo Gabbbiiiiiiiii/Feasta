@@ -3,6 +3,8 @@ import {verifyProviderServiceImage} from "../shared/cloudinary.js";
 import type {
   DocumentData,
   DocumentSnapshot,
+  Firestore,
+  Transaction,
 } from "firebase-admin/firestore";
 import {HttpsError} from "firebase-functions/v2/https";
 
@@ -696,6 +698,85 @@ export function assertPublishedPackage(
       "failed-precondition",
       "Only published packages can be archived.",
     );
+  }
+}
+
+export function assertArchivedPackage(
+  packageRecord: AuthorizedPackage,
+): void {
+  if (packageRecord.status !== "archived") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Only archived packages can use this operation.",
+    );
+  }
+}
+
+export function assertDeletablePackage(
+  packageRecord: AuthorizedPackage,
+): void {
+  if (
+    packageRecord.status !== "draft" &&
+    packageRecord.status !== "archived"
+  ) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Only draft or archived packages can be deleted.",
+    );
+  }
+}
+
+export function assertPackageNotDeleted(
+  packageRecord: AuthorizedPackage,
+): void {
+  if (packageRecord.packageData.isDeleted === true) {
+    throw new HttpsError(
+      "failed-precondition",
+      "This package has already been deleted.",
+    );
+  }
+}
+
+/** Customer bookings that still depend on the live package catalog entry. */
+export const PACKAGE_ACTIVE_CUSTOMER_BOOKING_STATUSES = [
+  "pending",
+  "accepted",
+  "waiting_for_down_payment",
+  "payment_processing",
+  "confirmed",
+  "in_progress",
+] as const;
+
+export async function assertNoActiveCustomerBookingsForPackage(
+  input: {
+    transaction: Transaction;
+    db: Firestore;
+    providerId: string;
+    packageId: string;
+    action?: "archived" | "deleted";
+  },
+): Promise<void> {
+  const {transaction, db, providerId, packageId, action = "archived"} = input;
+  const bookings = await transaction.get(
+    db.collection("providerRequests")
+      .where("packageId", "==", packageId)
+      .limit(40),
+  );
+  for (const document of bookings.docs) {
+    const data = document.data() ?? {};
+    if (data.providerId !== providerId) continue;
+    if (
+      PACKAGE_ACTIVE_CUSTOMER_BOOKING_STATUSES.includes(
+        data.status as (typeof PACKAGE_ACTIVE_CUSTOMER_BOOKING_STATUSES)[number],
+      )
+    ) {
+      throw new HttpsError(
+        "failed-precondition",
+        action === "deleted"
+          ? "This package has active customer bookings and cannot be deleted."
+          : "This package has active customer bookings and cannot be archived.",
+      );
+    }
   }
 }
 

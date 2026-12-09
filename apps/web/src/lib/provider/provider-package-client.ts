@@ -175,13 +175,14 @@ export async function listProviderPackages(
   const snapshot =
     await getDocs(packagesQuery);
 
-  return snapshot.docs.map(
-    (document) =>
+  return snapshot.docs
+    .filter((document) => document.data()?.isDeleted !== true)
+    .map((document) =>
       parseProviderPackage(
         document.id,
         document.data(),
       ),
-  );
+    );
 }
 
 export async function createProviderPackage(
@@ -256,6 +257,34 @@ export async function archiveProviderPackage(
           "packageId",
         ),
     },
+  );
+}
+
+export async function unarchiveProviderPackage(
+  packageId: string,
+): Promise<PackageMutationResponse> {
+  await requireProviderAuthUser();
+
+  return callPackageMutation(
+    "unarchiveProviderPackage",
+    {
+      packageId: requireDocumentId(packageId, "packageId"),
+    },
+    "draft",
+  );
+}
+
+export async function deleteArchivedProviderPackage(
+  packageId: string,
+): Promise<PackageMutationResponse> {
+  await requireProviderAuthUser();
+
+  return callPackageMutation(
+    "deleteArchivedProviderPackage",
+    {
+      packageId: requireDocumentId(packageId, "packageId"),
+    },
+    ["draft", "archived"],
   );
 }
 
@@ -601,9 +630,11 @@ async function callPackageMutation(
     | "createProviderPackage"
     | "updateProviderPackage"
     | "publishProviderPackage"
-    | "archiveProviderPackage",
+    | "archiveProviderPackage"
+    | "unarchiveProviderPackage"
+    | "deleteArchivedProviderPackage",
   data: Record<string, unknown>,
-  expectedStatus?: "draft" | "published" | "archived",
+  expectedStatus?: ProviderPackageStatus | readonly ProviderPackageStatus[],
 ): Promise<PackageMutationResponse> {
   const callable = httpsCallable<
     Record<string, unknown>,
@@ -623,7 +654,9 @@ async function callPackageMutation(
         ? "published"
         : name === "archiveProviderPackage"
           ? "archived"
-          : "draft"),
+          : name === "deleteArchivedProviderPackage"
+            ? ["draft", "archived"]
+            : "draft"),
     data.packageId,
   );
   return response.data;

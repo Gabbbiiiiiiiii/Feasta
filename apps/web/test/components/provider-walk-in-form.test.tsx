@@ -7,6 +7,13 @@ vi.mock("next/navigation", () => ({useRouter: () => ({push: actions.push})}));
 
 import {WalkInForm} from "@/app/provider/bookings/walk-in/walk-in-form";
 
+const sampleOccasions = [
+  {id: "birthday", label: "Birthday"},
+  {id: "wedding", label: "Wedding"},
+  {id: "corporate_event", label: "Corporate Event"},
+  {id: "catering_only", label: "Catering Only"},
+] as const;
+
 const eventDate = (offset: number) => new Date(Date.now() + (8 + offset * 24) * 3600000).toISOString().slice(0, 10);
 
 beforeEach(() => {
@@ -30,15 +37,37 @@ it("checks availability automatically and shows one free slot", async () => {
   expect(screen.getByRole("button", {name: "Save & Confirm Booking"})).toBeDisabled();
 });
 
-it("pre-fills the agreement, defaults to custom service for empty catalogs, and offers Other event type", () => {
-  render(<WalkInForm packages={[]} agreementDefaults={{date: "2026-11-19", time: "09:30"}} />);
+it("pre-fills the agreement, defaults to custom service for empty catalogs, and lists system event types", () => {
+  render(
+    <WalkInForm
+      packages={[]}
+      occasionOptions={sampleOccasions}
+      agreementDefaults={{date: "2026-11-19", time: "09:30"}}
+    />,
+  );
   expect(screen.getByLabelText("Date of agreement")).toHaveValue("2026-11-19");
   expect(screen.getByLabelText("Time of agreement")).toHaveValue("09:30");
   expect(screen.getAllByRole("checkbox")).toHaveLength(1);
   expect(screen.getByLabelText("Service selection")).toHaveValue("custom");
   expect(screen.getByLabelText("Service name")).toBeRequired();
-  fireEvent.change(screen.getByLabelText("Event type"), {target: {value: "other"}});
-  expect(screen.getByLabelText("Specify event type")).toBeRequired();
+  expect(screen.getByRole("option", {name: "Birthday"})).toBeInTheDocument();
+  expect(screen.getByRole("option", {name: "Wedding"})).toBeInTheDocument();
+  expect(screen.getByRole("option", {name: "Create custom occasion"})).toBeInTheDocument();
+  expect(screen.queryByLabelText("Custom occasion name")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Venue name")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Venue address")).toBeRequired();
+  fireEvent.change(screen.getByLabelText("Event type"), {
+    target: {value: "__create_custom_occasion__"},
+  });
+  expect(screen.getByLabelText("Custom occasion name")).toBeRequired();
+});
+
+it("shows a hint when system occasions are unavailable", () => {
+  render(<WalkInForm packages={[]} occasionOptions={[]} />);
+  expect(
+    screen.getByText(/System occasions are unavailable right now/i),
+  ).toBeVisible();
+  expect(screen.getByRole("option", {name: "Create custom occasion"})).toBeInTheDocument();
 });
 
 it("shows invalid customer details and guest counts before submitting", () => {
@@ -66,13 +95,14 @@ it("returns to the walk-in list with the saved reference", async () => {
   const reference = "abcdefghijklmnopqrst";
   actions.saveWalkIn.mockResolvedValueOnce({message: "Walk-in booking recorded successfully.", reference});
   const tomorrow = new Date(Date.now() + 32 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  render(<WalkInForm packages={[]} />);
+  const agreementToday = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  render(<WalkInForm packages={[]} occasionOptions={sampleOccasions} />);
   fireEvent.change(screen.getByLabelText("Service selection"), {target: {value: "custom"}});
   for (const [label, value] of [
     ["Full name", "Sample Customer"], ["Contact number", "09123456789"],
-    ["Event type", "Birthday"], ["Event date", tomorrow], ["Event Start Time", "09:00"],
-    ["Event End Time", "12:00"], ["Venue name", "Sample Hall"], ["Complete venue address", "Ormoc City"],
-    ["Service name", "Catering"], ["Date of agreement", "2025-01-01"], ["Time of agreement", "10:00"],
+    ["Event type", "birthday"], ["Event date", tomorrow], ["Event Start Time", "09:00"],
+    ["Event End Time", "12:00"], ["Venue address", "Ormoc City"],
+    ["Service name", "Catering"], ["Date of agreement", agreementToday], ["Time of agreement", "00:01"],
   ]) {
     fireEvent.change(screen.getByLabelText(label), {target: {value}});
   }
@@ -80,6 +110,8 @@ it("returns to the walk-in list with the saved reference", async () => {
   await screen.findByText("Available (1 slot free)");
   fireEvent.submit(screen.getByRole("button", {name: "Save & Confirm Booking"}).closest("form")!);
   await waitFor(() => expect(actions.push).toHaveBeenCalledWith(`/provider/bookings/walk-in?saved=${reference}`));
+  const savedFields = actions.saveWalkIn.mock.calls[0]?.[1] as FormData;
+  expect(savedFields.get("event type")).toBe("Birthday");
 });
 
 it("shows guests and inclusions without description text and supports switching to a custom service", () => {

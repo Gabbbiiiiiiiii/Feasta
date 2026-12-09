@@ -5,14 +5,14 @@ export default function ProviderPaymentsLoading() {
     <div className="grid min-w-0 gap-6" aria-busy="true">
       <PageHeading
         eyebrow="Provider finance"
-        title="Payments"
-        description="Track customer payments, manage your earnings, and check payout status."
+        title="Payments & Payouts"
+        description="Manage your linked PayMongo payout account, review live direct-split earnings totals, and open earnings statements."
       />
 
-      <p className="sr-only" role="status">Loading booking payments</p>
+      <p className="sr-only" role="status">Loading payments and payouts</p>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
-        {["Paid", "Processing", "Failed", "Refunded"].map((label) => (
+      <div className="grid gap-3 sm:grid-cols-3" aria-hidden="true">
+        {["Total net earnings", "Direct payouts settled", "Refund reversals"].map((label) => (
           <section
             key={label}
             className="min-h-32 animate-pulse rounded-card border border-border bg-card p-5 shadow-card motion-reduce:animate-none"

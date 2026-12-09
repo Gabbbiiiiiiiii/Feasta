@@ -203,13 +203,11 @@ function mapCalendarEvent(
     return null;
   }
 
-  const eventLocation = stringOrNull(data.eventLocation);
-  const eventAddress = stringOrNull(data.eventAddress);
-
-  const submittedVenue = [
-    eventLocation,
-    eventAddress,
-  ].filter(Boolean).join(", ");
+  const venueAddress = uniqueVenueParts(
+    stringOrNull(data.eventLocation),
+    stringOrNull(data.eventAddress),
+    stringOrNull(data.venueAddress),
+  );
 
   return {
     id,
@@ -248,12 +246,10 @@ function mapCalendarEvent(
           data.guestCount,
         ),
 
-      venueAddress:
-        submittedVenue ||
-        stringOrNull(data.venueAddress),
+      venueAddress,
 
       city:
-        submittedVenue
+        venueAddress
           ? null
           : stringOrNull(data.city),
     },
@@ -483,6 +479,22 @@ function stringOrNull(
 
   return normalized ||
     null;
+}
+
+/** Join venue fields without repeating the same address twice. */
+function uniqueVenueParts(
+  ...parts: Array<string | null>
+): string | null {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const part of parts) {
+    if (!part) continue;
+    const key = part.trim().toLowerCase().replace(/\s+/g, " ");
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(part.trim());
+  }
+  return unique.length > 0 ? unique.join(", ") : null;
 }
 
 function isIsoDate(

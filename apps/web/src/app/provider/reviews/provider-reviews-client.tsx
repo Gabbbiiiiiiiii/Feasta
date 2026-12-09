@@ -446,23 +446,60 @@ function ReviewMobileCard({
 }
 
 function StarRating({rating}: {rating: number}) {
-  const roundedRating = Math.max(0, Math.min(5, Math.round(rating)));
+  const clamped = Math.max(
+    0,
+    Math.min(5, Number.isFinite(rating) ? rating : 0),
+  );
 
   return (
     <span
       className="inline-flex items-center gap-2"
-      aria-label={`${formatAverageRating(rating)} out of 5 stars`}
+      aria-label={`${formatAverageRating(clamped)} out of 5 stars`}
     >
       <span className="inline-flex gap-0.5" aria-hidden="true">
         {starRatings.map((star) => (
-          <Star
+          <RatingStar
             key={star}
-            className={`size-4 ${star <= roundedRating ? filledRatingStarClassName : emptyRatingStarClassName}`}
+            fill={Math.max(0, Math.min(1, clamped - (star - 1)))}
           />
         ))}
       </span>
       <span className="text-sm font-semibold" aria-hidden="true">
-        {formatAverageRating(rating)}/5
+        {formatAverageRating(clamped)}/5
+      </span>
+    </span>
+  );
+}
+
+function RatingStar({fill}: {fill: number}) {
+  if (fill >= 1) {
+    return (
+      <Star
+        aria-hidden="true"
+        className={`size-4 ${filledRatingStarClassName}`}
+      />
+    );
+  }
+
+  if (fill <= 0) {
+    return (
+      <Star
+        aria-hidden="true"
+        className={`size-4 ${emptyRatingStarClassName}`}
+      />
+    );
+  }
+
+  return (
+    <span className="relative inline-block size-4 shrink-0" aria-hidden="true">
+      <Star
+        className={`absolute inset-0 size-4 ${emptyRatingStarClassName}`}
+      />
+      <span
+        className="absolute inset-y-0 left-0 overflow-hidden"
+        style={{width: `${Math.round(fill * 100)}%`}}
+      >
+        <Star className={`size-4 ${filledRatingStarClassName}`} />
       </span>
     </span>
   );

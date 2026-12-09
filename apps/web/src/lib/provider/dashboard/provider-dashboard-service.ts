@@ -40,8 +40,15 @@ export async function getProviderDashboardData(): Promise<ProviderDashboardData>
   const select = (view: ProviderDashboardView) => documents.filter(doc => matches(doc, view));
   const upcoming = select("upcoming").sort((a, b) => dashboardEventStart(a.data())!.getTime() - dashboardEventStart(b.data())!.getTime() || a.id.localeCompare(b.id));
   const recent = [...documents].sort((a, b) => (storedDate(b.data().createdAt)?.getTime() ?? 0) - (storedDate(a.data().createdAt)?.getTime() ?? 0) || a.id.localeCompare(b.id));
-  return {summary: {new: select("new").length, upcoming: upcoming.length, payment: select("payment").length, completed: select("completed").length},
-    upcomingEvents: upcoming.slice(0, 5).map(item), recentRequests: recent.slice(0, 5).map(item)};
+  return {
+    summary: {
+      new: select("new").length,
+      upcoming: upcoming.length,
+      payment: select("payment").length,
+    },
+    upcomingEvents: upcoming.slice(0, 5).map(item),
+    recentRequests: recent.slice(0, 5).map(item),
+  };
 }
 function item(document: QueryDocumentSnapshot<DocumentData>): ProviderDashboardItem {
   const data = document.data();

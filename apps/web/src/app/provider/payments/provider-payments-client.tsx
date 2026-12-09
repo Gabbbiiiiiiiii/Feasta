@@ -1,12 +1,13 @@
 "use client";
 
 import {
-  ChevronRight,
+  ArrowUpRight,
   Eye,
   FileClock,
   FileDown,
   Printer,
 } from "lucide-react";
+import Link from "next/link";
 
 import {useEffect, useMemo, useRef, useState} from "react";
 
@@ -27,9 +28,6 @@ import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
 import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
 import {buildProviderPaymentsReportSpec} from "@/lib/provider/reports/provider-report-specs";
 import type {
-  ProviderFinanceOverview,
-} from "@/lib/provider/payments/provider-finance-types";
-import type {
   ProviderPayment,
   ProviderPaymentDetail,
   ProviderPaymentFilter,
@@ -41,50 +39,12 @@ import {
   loadProviderPaymentAction,
   loadProviderPaymentsAction,
 } from "./actions";
-import {ProviderFinancePanel} from "./provider-finance-panel";
 import {ProviderPaymentDetailDrawer} from "./provider-payment-detail-drawer";
-import {PaymentFlowOverview} from "@/components/shared/payment-flow-overview";
 
 type ProviderPaymentsClientProps = {
   initialPage: ProviderPaymentPage;
   initialFilters: ProviderPaymentFilters;
-  initialFinance?: ProviderFinanceOverview;
   hideHeading?: boolean;
-};
-
-const EMPTY_PROVIDER_FINANCE: ProviderFinanceOverview = {
-  payoutAccount: {
-    setupStatus: "not_started",
-    linkedAccountType: null,
-    invitationStatus: null,
-    activationStatus: null,
-    payoutReady: false,
-    relationshipStatus: null,
-    settlementTransportMode: "disabled",
-    settlementTransportReady: false,
-    paymongoAccountId: null,
-    childAccountPresent: false,
-    activationProfileComplete: false,
-    identityVerificationStatus: null,
-    gatewayLastStatusCode: null,
-    updatedAt: null,
-  },
-  earningSummary: {
-    pendingAmountInCentavos: 0,
-    availableAmountInCentavos: 0,
-    paidAmountInCentavos: 0,
-    reversedAmountInCentavos: 0,
-  },
-  earnings: [],
-  settlementSummary: {
-    awaitingAvailabilityAmountInCentavos: 0,
-    readyAmountInCentavos: 0,
-    reservedAmountInCentavos: 0,
-    paidOutAmountInCentavos: 0,
-    reconciliationRequiredCount: 0,
-  },
-  settlements: [],
-  mockWithdrawals: [],
 };
 
 const FIRST_PAGE_CURSOR = "__first_provider_payment_page__";
@@ -103,7 +63,6 @@ const filterOptions: readonly {
 export function ProviderPaymentsClient({
   initialPage,
   initialFilters,
-  initialFinance = EMPTY_PROVIDER_FINANCE,
   hideHeading = false,
 }: ProviderPaymentsClientProps) {
 
@@ -303,25 +262,69 @@ export function ProviderPaymentsClient({
   const previousCursor = cursorHistory.at(-1) ?? null;
   const emptyCopy = getEmptyCopy(filters.status);
 
-  const printableSpec = useMemo(
-    () =>
-      buildProviderPaymentsReportSpec({
-        payments: page.payments,
-        summary: page.summary,
-        finance: initialFinance,
-        statusFilter: filters.status,
-        pageNumber,
-        hasMore: page.hasMore,
-      }),
-    [
-      filters.status,
-      initialFinance,
-      page.hasMore,
-      page.payments,
-      page.summary,
-      pageNumber,
-    ],
-  );
+  const printableSpec = useMemo(() => {
+    const rows = page.payments.map((payment) => {
+      const earned =
+        payment.status === "paid" ||
+        payment.status === "partially_refunded" ||
+        payment.status === "refunded"
+          ? payment.providerNetAmountInCentavos ?? payment.amountInCentavos
+          : 0;
+      const reversed = payment.status === "refunded" ? earned : 0;
+      return {
+        ...payment,
+        activityDate: activityDate(payment),
+        providerEarnedInCentavos: earned,
+        providerReversedInCentavos: reversed,
+        providerNetAfterReversalsInCentavos: Math.max(0, earned - reversed),
+      };
+    });
+    const grossCustomerPaidInCentavos = rows.reduce(
+      (sum, row) => sum + row.amountInCentavos,
+      0,
+    );
+    const providerEarnedInCentavos = rows.reduce(
+      (sum, row) => sum + row.providerEarnedInCentavos,
+      0,
+    );
+    const providerReversedInCentavos = rows.reduce(
+      (sum, row) => sum + row.providerReversedInCentavos,
+      0,
+    );
+    const providerNetInCentavos = rows.reduce(
+      (sum, row) => sum + row.providerNetAfterReversalsInCentavos,
+      0,
+    );
+    return buildProviderPaymentsReportSpec({
+      generatedAt: new Date().toISOString(),
+      periodLabel: "All time",
+      filters: {
+        datePreset: "all_time",
+        startDate: null,
+        endDate: null,
+        status: filters.status,
+      },
+      availableStatuses: initialPage.availableStatuses
+        ? [...initialPage.availableStatuses]
+        : [],
+      summary: {
+        paymentCount: rows.length,
+        grossCustomerPaidInCentavos,
+        providerEarnedInCentavos,
+        providerReversedInCentavos,
+        providerNetInCentavos,
+        refundAwaitingConfirmation: page.summary.refundAwaitingConfirmation,
+      },
+      rows,
+      skippedMalformedCount: page.skippedMalformedCount,
+    });
+  }, [
+    filters.status,
+    initialPage.availableStatuses,
+    page.payments,
+    page.skippedMalformedCount,
+    page.summary.refundAwaitingConfirmation,
+  ]);
 
   const handleExportPdf = async () => {
     setExportError(null);
@@ -354,28 +357,11 @@ export function ProviderPaymentsClient({
     <div className="grid min-w-0 gap-6">
       {hideHeading ? null : (
         <PageHeading
-          eyebrow="Provider finance"
+          eyebrow="Provider reports"
           title="Payments"
-          description="Track direct customer payments, manage your payout destination, and review settlement history."
+          description="Review customer payment history, filter by status, and export or print structured payment reports."
         />
       )}
-
-      <details className="group rounded-xl border border-border/80 bg-secondary/50 transition-colors duration-fast open:bg-secondary/35">
-        <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 text-sm font-semibold text-muted-foreground hover:text-foreground sm:px-4 [&::-webkit-details-marker]:hidden">
-          <ChevronRight
-            aria-hidden="true"
-            className="size-4 shrink-0 text-primary transition-transform duration-fast group-open:rotate-90 motion-reduce:transition-none"
-          />
-          <span>How direct payments, earnings, and refunds work</span>
-        </summary>
-        <div className="px-3.5 pb-4 pt-1 sm:px-4">
-          <PaymentFlowOverview embedded />
-        </div>
-      </details>
-
-      <ProviderFinancePanel
-        initialFinance={initialFinance}
-      />
 
       {page.summary.refundAwaitingConfirmation > 0 ? (
         <p role="status" aria-label="Refunds awaiting confirmation" className="rounded-md border border-warning/20 bg-warning/5 px-3 py-2 text-sm">
@@ -384,7 +370,17 @@ export function ProviderPaymentsClient({
         </p>
       ) : null}
 
-      <p className="text-sm text-muted-foreground">Customer payments split directly to your linked payout account and FEASTA’s service fee. Reload the page to refresh all financial summaries.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-secondary/40 px-4 py-2.5 text-sm">
+        <p className="text-muted-foreground">
+          Looking for live wallet balances, payout account setup, or withdrawals?
+        </p>
+        <Button asChild variant="secondary" size="compact">
+          <Link href="/provider/payments">
+            Payments &amp; Payouts
+            <ArrowUpRight aria-hidden="true" className="size-4" />
+          </Link>
+        </Button>
+      </div>
 
       <section
         className="rounded-card border border-border bg-card p-3 shadow-card"

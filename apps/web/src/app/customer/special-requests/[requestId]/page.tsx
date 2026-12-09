@@ -1,10 +1,6 @@
-import {SpecialRequestDetails} from "../special-request-details";
+import {redirect} from "next/navigation";
 
-export default async function SpecialRequestDetailsPage({
-  params,
-}: {
-  params: Promise<{requestId: string}>;
-}) {
-  const {requestId} = await params;
-  return <SpecialRequestDetails requestId={requestId} />;
+/** Retired Drop-Off quote detail — new work lives in My Bookings. */
+export default function CustomerSpecialRequestDetailsPage() {
+  redirect("/customer/bookings");
 }

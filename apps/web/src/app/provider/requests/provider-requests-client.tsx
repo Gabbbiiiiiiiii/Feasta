@@ -12,6 +12,7 @@ import {DetailReviewLoadingSkeleton} from "@/components/feedback/detail-review-l
 import {PageHeading} from "@/components/layout/page-heading";
 import {StatusBadge} from "@/components/shared/status-badge";
 import {Button} from "@/components/ui/button";
+import {formatEventTime} from "@/lib/presentation/event-time";
 import {requestStatusLabel} from "@/lib/provider/requests/provider-request-presentation";
 import type {ProviderRequestListItem, ProviderRequestSummary, ProviderRequestPage, ProviderRequestFilters, ProviderRequestFilter} from "@/lib/provider/requests/provider-request-types";
 import {loadProviderRequestsAction, loadProviderRequestDetailAction} from "./actions";
@@ -22,7 +23,12 @@ type ProviderRequestsClientProps = {
   initialRequestId?: string; newRequestsOnly?: boolean; initialRequests?: ProviderRequestListItem[]; initialSummary?: ProviderRequestSummary;
 };
 const statusFilters: {value: ProviderRequestFilter; label: string}[] = [
-  {value: "all", label: "All"}, {value: "new", label: "New"}, {value: "accepted", label: "Accepted"}, {value: "rejected", label: "Declined"}, {value: "cancelled", label: "Cancelled"},
+  {value: "all", label: "All"},
+  {value: "new", label: "New"},
+  /** Filter value stays `accepted` for API/cursor stability; covers post-accept live statuses. */
+  {value: "accepted", label: "Active"},
+  {value: "rejected", label: "Declined"},
+  {value: "cancelled", label: "Cancelled"},
 ];
 export function ProviderRequestsClient({initialPage, initialFilters, initialDetail, initialRequestId, newRequestsOnly, initialRequests = []}: ProviderRequestsClientProps) {
   const router = useRouter();
@@ -172,11 +178,77 @@ export function ProviderRequestsClient({initialPage, initialFilters, initialDeta
 
 
   const columns: readonly DataTableColumn<ProviderRequestListItem>[] = [
-    {id: "customer", header: "Customer", cell: request => <span className="font-semibold">{request.customer.name}</span>},
-    {id: "event", header: "Event", cell: request => <span className="capitalize">{request.event.eventType.replaceAll("_", " ")}</span>},
-    {id: "date", header: "Event Date", cell: request => formatDate(request.event.eventDate)},
-    {id: "status", header: "Status", cell: request => <StatusBadge status={request.status} label={requestStatusLabel(request.status)} />},
-    {id: "action", header: "Action", cell: request => <Button variant="ghost" size="compact" aria-label={`View Details for ${request.customer.name}`} onClick={() => void openRequest(request.id)}><Eye aria-hidden="true" className="size-4" />View Details</Button>},
+    {
+      id: "customer",
+      header: "Customer",
+      cell: (request) => (
+        <span className="font-semibold">{request.customer.name}</span>
+      ),
+    },
+    {
+      id: "event",
+      header: "Event",
+      cell: (request) => {
+        const packageLabel =
+          request.package?.name?.trim() ||
+          request.services[0]?.name?.trim() ||
+          null;
+
+        return (
+          <div className="min-w-[8rem]">
+            <p className="font-medium capitalize">
+              {request.event.eventType.replaceAll("_", " ")}
+            </p>
+            {packageLabel ? (
+              <p className="mt-0.5 truncate text-xs text-muted-foreground" title={packageLabel}>
+                {packageLabel}
+              </p>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
+      id: "date",
+      header: "Event Date",
+      cell: (request) => {
+        const timeLabel = formatEventTime(request.event.eventTime);
+
+        return (
+          <div className="min-w-[7rem]">
+            <p className="font-medium">{formatDate(request.event.eventDate)}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {timeLabel || "Time not provided"}
+            </p>
+          </div>
+        );
+      },
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: (request) => (
+        <StatusBadge
+          status={request.status}
+          label={requestStatusLabel(request.status)}
+        />
+      ),
+    },
+    {
+      id: "action",
+      header: "Action",
+      cell: (request) => (
+        <Button
+          variant="ghost"
+          size="compact"
+          aria-label={`View ${request.customer.name}`}
+          onClick={() => void openRequest(request.id)}
+        >
+          <Eye aria-hidden="true" className="size-4" />
+          View
+        </Button>
+      ),
+    },
   ];
   return <div className="grid min-w-0 gap-6">
     <PageHeading title="Booking Requests" description="Review and respond to customer booking requests." />
@@ -207,7 +279,45 @@ export function ProviderRequestsClient({initialPage, initialFilters, initialDeta
     <DataTable columns={columns} rows={page.requests} getRowId={request => request.id} caption="Booking request results" loading={loading} error={loadError ?? undefined} onRetry={() => void loadPage(filters, history, pageNumber)}
       emptyTitle={page.hasMore ? "No matches in this part of your history" : filters.search || filters.status !== "all" ? "No matching requests" : "No booking requests yet"}
       emptyDescription={page.hasMore ? "Choose Next to continue searching older requests." : "Try another search or choose All to view request history."}
-      renderMobileRow={request => <article className="grid gap-3 rounded-card border border-border bg-card p-4 shadow-card"><div className="flex flex-wrap justify-between gap-2"><h2 className="break-words font-semibold">{request.customer.name}</h2><StatusBadge status={request.status} label={requestStatusLabel(request.status)} /></div><p className="capitalize">{request.event.eventType.replaceAll("_", " ")}</p><p className="text-sm text-muted-foreground">{formatDate(request.event.eventDate)}</p><Button variant="secondary" size="compact" aria-label={`View Details for ${request.customer.name}`} onClick={() => void openRequest(request.id)}>View Details</Button></article>} />
+      renderMobileRow={(request) => {
+        const packageLabel =
+          request.package?.name?.trim() ||
+          request.services[0]?.name?.trim() ||
+          null;
+        const timeLabel = formatEventTime(request.event.eventTime);
+
+        return (
+          <article className="grid gap-3 rounded-card border border-border bg-card p-4 shadow-card">
+            <div className="flex flex-wrap justify-between gap-2">
+              <h2 className="break-words font-semibold">{request.customer.name}</h2>
+              <StatusBadge
+                status={request.status}
+                label={requestStatusLabel(request.status)}
+              />
+            </div>
+            <div>
+              <p className="capitalize">{request.event.eventType.replaceAll("_", " ")}</p>
+              {packageLabel ? (
+                <p className="mt-0.5 text-sm text-muted-foreground">{packageLabel}</p>
+              ) : null}
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {formatDate(request.event.eventDate)}
+              {" · "}
+              {timeLabel || "Time not provided"}
+            </p>
+            <Button
+              variant="secondary"
+              size="compact"
+              aria-label={`View ${request.customer.name}`}
+              onClick={() => void openRequest(request.id)}
+            >
+              View
+            </Button>
+          </article>
+        );
+      }}
+    />
     <CursorPagination previousCursor={history.at(-1) ?? null} nextCursor={page.nextCursor} loading={loading}
       pageLabel={formatPageLabel(pageNumber, page.totalPages, {hasMore: page.hasMore})}
       onNext={cursor => void loadPage({...filters, cursor}, [...history, filters.cursor ?? "first"], pageNumber + 1)}
@@ -294,7 +404,7 @@ export function ProviderRequestsClient({initialPage, initialFilters, initialDeta
                 variant="secondary"
                 asChild
               >
-                <Link href="/provider/reports?tab=payments">
+                <Link href="/provider/payments">
                   Set up payouts
                 </Link>
               </Button>

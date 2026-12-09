@@ -189,4 +189,52 @@ describe("getProviderSubscriptionAnalytics", () => {
       {name: "Wedding Feast", requestCount: 2, paidCount: 2},
     ]);
   });
+
+  it("filters both requests and earnings to the same custom date window", async () => {
+    mocks.requestDocs = [
+      fakeDoc("req_oct", {
+        status: "completed",
+        paymentStatus: "paid",
+        packageName: "October Package",
+        createdAt: "2026-10-15T08:00:00.000Z",
+      }),
+      fakeDoc("req_nov", {
+        status: "completed",
+        paymentStatus: "paid",
+        packageName: "November Package",
+        createdAt: "2026-11-10T08:00:00.000Z",
+      }),
+    ];
+    mocks.earningDocs = [
+      fakeDoc("earn_oct", {
+        status: "paid",
+        earningAmountInCentavos: 400_000,
+        reversedAmountInCentavos: 0,
+        createdAt: "2026-10-15T08:00:00.000Z",
+      }),
+      fakeDoc("earn_nov", {
+        status: "paid",
+        earningAmountInCentavos: 900_000,
+        reversedAmountInCentavos: 0,
+        createdAt: "2026-11-10T08:00:00.000Z",
+      }),
+    ];
+
+    const result = await getProviderSubscriptionAnalytics(makeWorkspace(true), {
+      datePreset: "custom",
+      startDate: "2026-11-01",
+      endDate: "2026-11-30",
+    });
+
+    expect(result.periodLabel).toBe("Nov 1, 2026 – Nov 30, 2026");
+    expect(result.requestCount).toBe(1);
+    expect(result.completedCount).toBe(1);
+    expect(result.totalEarningsInCentavos).toBe(900_000);
+    expect(result.earningsTrend).toEqual([
+      {month: "2026-11", amountInCentavos: 900_000},
+    ]);
+    expect(result.topPackages).toEqual([
+      {name: "November Package", requestCount: 1, paidCount: 1},
+    ]);
+  });
 });

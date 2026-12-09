@@ -1,35 +1,39 @@
 "use client";
 
-import {
-  CalendarCheck2,
-  ExternalLink,
-  FileDown,
-  Printer,
-  Users,
-  Wallet,
-} from "lucide-react";
-import Link from "next/link";
-import {useMemo, useRef, useState, type FormEvent} from "react";
+import {Eye, FileDown, Printer} from "lucide-react";
+import {useEffect, useMemo, useRef, useState} from "react";
 
 import {
-  loadProviderCompletedBookingsExportAction,
-  loadProviderCompletedBookingsReportAction,
-} from "@/app/provider/reports/actions";
-import {
-  CursorPagination,
-  DataTable,
-  SummaryCard,
-  type DataTableColumn,
-} from "@/components/data";
+  loadProviderBookingAction,
+  loadProviderBookingTimelineAction,
+} from "@/app/provider/bookings/actions";
+import {ProviderBookingDetailDrawer} from "@/app/provider/bookings/provider-booking-detail-drawer";
+import {loadProviderCompletedBookingsReportAction} from "@/app/provider/reports/actions";
+import {CursorPagination} from "@/components/data/cursor-pagination";
+import {DataTable, type DataTableColumn} from "@/components/data/data-table";
+import {ProviderReportDateFilterBar} from "@/components/provider/reports/provider-report-date-filter-bar";
 import {Button} from "@/components/ui/button";
 import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
 import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
-import {formatPageLabel} from "@/lib/pagination";
+import {computeTotalPages, formatPageLabel} from "@/lib/pagination";
 import type {
   ProviderBooking,
-  ProviderBookingPage,
+  ProviderBookingTimeline,
 } from "@/lib/provider/bookings/provider-booking-types";
+import {
+  DEFAULT_PROVIDER_COMPLETED_BOOKINGS_FILTERS,
+  type ProviderCompletedBookingsReportFilters,
+  type ProviderCompletedBookingsReportPayload,
+  type ProviderCompletedBookingsReportRow,
+} from "@/lib/provider/reports/provider-completed-bookings-report-types";
+import {validateProviderDateFilter} from "@/lib/provider/reports/provider-report-dates";
 import {buildProviderCompletedBookingsReportSpec} from "@/lib/provider/reports/provider-report-specs";
+
+const PAGE_SIZE = 20;
+
+type ProviderCompletedBookingsReportProps = {
+  initialPayload: ProviderCompletedBookingsReportPayload;
+};
 
 function formatPeso(pesos: number): string {
   return `₱${new Intl.NumberFormat("en-PH", {
@@ -38,14 +42,14 @@ function formatPeso(pesos: number): string {
   }).format(pesos)}`;
 }
 
-function formatEventDate(value: string, time: string | null): string {
-  const ms = Date.parse(value);
-  if (!Number.isFinite(ms)) return value || "—";
-  const datePart = new Intl.DateTimeFormat("en-PH", {
+function formatEventDate(iso: string, time?: string | null): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "—";
+  const formatted = new Intl.DateTimeFormat("en-PH", {
     dateStyle: "medium",
     timeZone: "Asia/Manila",
   }).format(new Date(ms));
-  return time ? `${datePart} · ${time}` : datePart;
+  return time ? `${formatted} · ${time}` : formatted;
 }
 
 function formatEventLabel(value: string): string {
@@ -54,130 +58,139 @@ function formatEventLabel(value: string): string {
     .replace(/\b\w/gu, (char) => char.toUpperCase());
 }
 
-type ProviderCompletedBookingsReportProps = {
-  initialPage: ProviderBookingPage;
-  initialDateFrom?: string;
-  initialDateTo?: string;
-};
-
 export function ProviderCompletedBookingsReport({
-  initialPage,
-  initialDateFrom = "",
-  initialDateTo = "",
+  initialPayload,
 }: ProviderCompletedBookingsReportProps) {
-  const [page, setPage] = useState(initialPage);
-  const [dateFrom, setDateFrom] = useState(initialDateFrom);
-  const [dateTo, setDateTo] = useState(initialDateTo);
-  const [appliedRange, setAppliedRange] = useState({
-    dateFrom: initialDateFrom,
-    dateTo: initialDateTo,
-  });
-  const [cursorHistory, setCursorHistory] = useState<string[]>([]);
-  const [pageNumber, setPageNumber] = useState(1);
+  const [payload, setPayload] = useState(initialPayload);
+  const [draftFilters, setDraftFilters] =
+    useState<ProviderCompletedBookingsReportFilters>(initialPayload.filters);
+  const [pageIndex, setPageIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
-  const [isPrinting, setIsPrinting] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(
+    null,
+  );
+  const [selectedBooking, setSelectedBooking] =
+    useState<ProviderBooking | null>(null);
+  const [selectedTimeline, setSelectedTimeline] =
+    useState<ProviderBookingTimeline | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const requestIdRef = useRef(0);
+  const detailRequestIdRef = useRef(0);
 
-  const summary = useMemo(() => {
-    const shownCount = page.bookings.length;
-    const totalCount = page.totalCount ?? shownCount;
-    const totalGuests = page.bookings.reduce(
-      (sum, booking) => sum + (booking.guestCount || 0),
-      0,
-    );
-    const totalNetPesos = page.bookings.reduce(
-      (sum, booking) => sum + (booking.providerNetAmount || 0),
-      0,
-    );
-    return {shownCount, totalCount, totalGuests, totalNetPesos};
-  }, [page.bookings, page.totalCount]);
+  useEffect(
+    () => () => {
+      requestIdRef.current += 1;
+      detailRequestIdRef.current += 1;
+    },
+    [],
+  );
 
-  async function fetchReport(input: {
-    nextDateFrom: string;
-    nextDateTo: string;
-    cursor: string | null;
-    nextHistory: string[];
-    nextPageNumber: number;
-  }) {
+  const printableSpec = useMemo(
+    () => buildProviderCompletedBookingsReportSpec(payload),
+    [payload],
+  );
+
+  const totalPages = Math.max(
+    1,
+    computeTotalPages(payload.rows.length, PAGE_SIZE) ?? 1,
+  );
+  const safePageIndex = Math.min(pageIndex, totalPages - 1);
+  const visibleRows = useMemo(
+    () =>
+      payload.rows.slice(
+        safePageIndex * PAGE_SIZE,
+        (safePageIndex + 1) * PAGE_SIZE,
+      ),
+    [payload.rows, safePageIndex],
+  );
+
+  function syncUrl(nextFilters: ProviderCompletedBookingsReportFilters) {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    params.set("tab", "completed");
+    params.delete("dateFrom");
+    params.delete("dateTo");
+    if (nextFilters.datePreset !== "all_time") {
+      params.set("preset", nextFilters.datePreset);
+    } else {
+      params.delete("preset");
+    }
+    if (nextFilters.datePreset === "custom" && nextFilters.startDate) {
+      params.set("startDate", nextFilters.startDate);
+    } else {
+      params.delete("startDate");
+    }
+    if (nextFilters.datePreset === "custom" && nextFilters.endDate) {
+      params.set("endDate", nextFilters.endDate);
+    } else {
+      params.delete("endDate");
+    }
+    const query = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      query ? `${window.location.pathname}?${query}` : window.location.pathname,
+    );
+  }
+
+  async function fetchReport(
+    nextFilters: ProviderCompletedBookingsReportFilters,
+  ) {
+    const dateError = validateProviderDateFilter(nextFilters);
+    if (dateError) {
+      setValidationError(dateError);
+      return;
+    }
+
     const requestId = ++requestIdRef.current;
-    setLoading(true);
+    setValidationError(null);
     setError(null);
     setActionError(null);
+    setLoading(true);
+    syncUrl(nextFilters);
 
     try {
-      const result = await loadProviderCompletedBookingsReportAction({
-        pageSize: 20,
-        cursor: input.cursor,
-        dateFrom: input.nextDateFrom || null,
-        dateTo: input.nextDateTo || null,
-      });
+      const result = await loadProviderCompletedBookingsReportAction(nextFilters);
       if (requestId !== requestIdRef.current) return;
-      setPage(result);
-      setAppliedRange({
-        dateFrom: input.nextDateFrom,
-        dateTo: input.nextDateTo,
-      });
-      setCursorHistory(input.nextHistory);
-      setPageNumber(input.nextPageNumber);
-    } catch {
+      setPayload(result);
+      setDraftFilters(result.filters);
+      setPageIndex(0);
+    } catch (loadError) {
       if (requestId !== requestIdRef.current) return;
-      setError("Completed bookings could not be loaded. Please try again.");
+      setError(
+        loadError instanceof Error &&
+          loadError.message.includes("5,000-record safety limit")
+          ? loadError.message
+          : "Completed bookings could not be loaded. Please try again.",
+      );
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
   }
 
-  function onSubmitFilter(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (dateFrom && dateTo && dateFrom > dateTo) {
-      setError("Start date cannot be later than end date.");
-      return;
-    }
-    void fetchReport({
-      nextDateFrom: dateFrom,
-      nextDateTo: dateTo,
-      cursor: null,
-      nextHistory: [],
-      nextPageNumber: 1,
-    });
+  function handleApply() {
+    void fetchReport(draftFilters);
   }
 
-  function onClearFilter() {
-    setDateFrom("");
-    setDateTo("");
-    void fetchReport({
-      nextDateFrom: "",
-      nextDateTo: "",
-      cursor: null,
-      nextHistory: [],
-      nextPageNumber: 1,
-    });
-  }
-
-  async function resolveReportRows(): Promise<readonly ProviderBooking[]> {
-    if (!page.hasMore && cursorHistory.length === 0) {
-      return page.bookings;
-    }
-    return loadProviderCompletedBookingsExportAction({
-      dateFrom: appliedRange.dateFrom || null,
-      dateTo: appliedRange.dateTo || null,
-    });
+  function handleReset() {
+    setDraftFilters(DEFAULT_PROVIDER_COMPLETED_BOOKINGS_FILTERS);
+    void fetchReport(DEFAULT_PROVIDER_COMPLETED_BOOKINGS_FILTERS);
   }
 
   async function handleExportPdf() {
     setActionError(null);
     setIsExportingPdf(true);
     try {
-      const rows = await resolveReportRows();
-      const spec = buildProviderCompletedBookingsReportSpec({
-        bookings: rows,
-        dateFrom: appliedRange.dateFrom,
-        dateTo: appliedRange.dateTo,
+      await downloadSubModuleReportPdf({
+        ...printableSpec,
+        generatedAt: new Date().toISOString(),
       });
-      await downloadSubModuleReportPdf(spec);
     } catch {
       setActionError("The PDF report could not be generated. Please try again.");
     } finally {
@@ -187,49 +200,46 @@ export function ProviderCompletedBookingsReport({
 
   function handlePrintValues() {
     setActionError(null);
-    if (!page.hasMore && cursorHistory.length === 0) {
-      try {
-        const spec = buildProviderCompletedBookingsReportSpec({
-          bookings: page.bookings,
-          dateFrom: appliedRange.dateFrom,
-          dateTo: appliedRange.dateTo,
-        });
-        printSubModuleReport(spec);
-      } catch {
-        setActionError("Print preview could not be opened. Please try again.");
-      }
-      return;
-    }
-
-    setIsPrinting(true);
-    void resolveReportRows()
-      .then((rows) => {
-        const spec = buildProviderCompletedBookingsReportSpec({
-          bookings: rows,
-          dateFrom: appliedRange.dateFrom,
-          dateTo: appliedRange.dateTo,
-        });
-        printSubModuleReport(spec);
-      })
-      .catch(() => {
-        setActionError("Print preview could not be opened. Please try again.");
-      })
-      .finally(() => {
-        setIsPrinting(false);
+    try {
+      printSubModuleReport({
+        ...printableSpec,
+        generatedAt: new Date().toISOString(),
       });
+    } catch {
+      setActionError("Print preview could not be opened. Please try again.");
+    }
   }
 
-  const currentSpecPreview = useMemo(
-    () =>
-      buildProviderCompletedBookingsReportSpec({
-        bookings: page.bookings,
-        dateFrom: appliedRange.dateFrom,
-        dateTo: appliedRange.dateTo,
-      }),
-    [appliedRange.dateFrom, appliedRange.dateTo, page.bookings],
-  );
+  async function openBookingDetail(providerRequestId: string) {
+    const requestId = ++detailRequestIdRef.current;
+    setSelectedRequestId(providerRequestId);
+    setSelectedBooking(null);
+    setSelectedTimeline(null);
+    setDetailError(null);
+    setDetailLoading(true);
+    setDrawerOpen(true);
 
-  const columns = useMemo<readonly DataTableColumn<ProviderBooking>[]>(
+    try {
+      const [booking, timeline] = await Promise.all([
+        loadProviderBookingAction(providerRequestId),
+        loadProviderBookingTimelineAction(providerRequestId).catch(() => null),
+      ]);
+      if (requestId !== detailRequestIdRef.current) return;
+      setSelectedBooking(booking);
+      setSelectedTimeline(timeline);
+    } catch {
+      if (requestId !== detailRequestIdRef.current) return;
+      setDetailError(
+        "The latest booking details could not be loaded. Please try again.",
+      );
+    } finally {
+      if (requestId === detailRequestIdRef.current) setDetailLoading(false);
+    }
+  }
+
+  const columns = useMemo<
+    readonly DataTableColumn<ProviderCompletedBookingsReportRow>[]
+  >(
     () => [
       {
         id: "customer",
@@ -270,6 +280,8 @@ export function ProviderCompletedBookingsReport({
       {
         id: "guests",
         header: "Guests",
+        headerClassName: "text-right",
+        cellClassName: "text-right",
         cell: (booking) => (
           <span className="whitespace-nowrap text-sm tabular-nums text-foreground">
             {booking.guestCount.toLocaleString("en-PH")} pax
@@ -278,48 +290,38 @@ export function ProviderCompletedBookingsReport({
       },
       {
         id: "net",
-        header: "Provider Net",
+        header: "Booking Value",
+        headerClassName: "text-right",
+        cellClassName: "text-right",
         cell: (booking) => (
           <span className="whitespace-nowrap font-semibold tabular-nums text-primary-strong">
             {formatPeso(booking.providerNetAmount)}
           </span>
         ),
       },
-      {
-        id: "action",
-        header: "Record",
-        cell: (booking) => (
-          <Link
-            href={`/provider/bookings?request=${encodeURIComponent(booking.providerRequestId)}`}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-link hover:text-link-hover"
-          >
-            View
-            <ExternalLink className="size-3.5" aria-hidden />
-          </Link>
-        ),
-      },
     ],
     [],
   );
 
-  const hasFilters = Boolean(appliedRange.dateFrom || appliedRange.dateTo);
+  const hasFilters = payload.filters.datePreset !== "all_time";
 
   return (
-    <div className="grid min-w-0 gap-6">
+    <div className="grid min-w-0 gap-5">
       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h2
             id="completed-bookings-report-heading"
-            className="text-lg font-black tracking-tight text-foreground"
+            className="text-xl font-bold text-foreground"
           >
             Completed Bookings Report
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Settled and fulfilled event records with guest totals and provider net
-            amounts.
-          </p>
-          <p className="mt-1.5 text-xs font-semibold text-primary-strong">
-            Period: {currentSpecPreview.periodLabel}
+            Fulfilled event records and completed booking value (provider share)
+            for{" "}
+            <span className="font-semibold text-foreground">
+              {payload.periodLabel}
+            </span>
+            .
           </p>
         </div>
 
@@ -327,7 +329,7 @@ export function ProviderCompletedBookingsReport({
           <Button
             type="button"
             size="compact"
-            disabled={loading || Boolean(error) || isExportingPdf || isPrinting}
+            disabled={loading || Boolean(error) || isExportingPdf}
             onClick={() => {
               void handleExportPdf();
             }}
@@ -339,14 +341,36 @@ export function ProviderCompletedBookingsReport({
             type="button"
             variant="secondary"
             size="compact"
-            disabled={loading || Boolean(error) || isExportingPdf || isPrinting}
+            disabled={loading || Boolean(error)}
             onClick={handlePrintValues}
           >
             <Printer aria-hidden="true" className="size-4" />
-            {isPrinting ? "Preparing print..." : "Print"}
+            Print
           </Button>
         </div>
       </div>
+
+      <ProviderReportDateFilterBar
+        value={draftFilters}
+        onChange={setDraftFilters}
+        onApply={handleApply}
+        onReset={handleReset}
+        loading={loading}
+        hasActiveFilters={hasFilters}
+        dateLabel="Event period"
+        startDateLabel="From event date"
+        endDateLabel="To event date"
+        ariaLabel="Completed bookings report filters"
+      />
+
+      {validationError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive-subtle px-4 py-3 text-sm font-semibold text-destructive"
+        >
+          {validationError}
+        </div>
+      ) : null}
 
       {actionError ? (
         <div
@@ -356,85 +380,6 @@ export function ProviderCompletedBookingsReport({
           {actionError}
         </div>
       ) : null}
-
-      <section
-        className="grid gap-4 sm:grid-cols-3"
-        aria-label="Completed bookings summary"
-      >
-        <SummaryCard
-          label="Completed bookings"
-          value={summary.totalCount.toLocaleString("en-PH")}
-          supportingMetric={
-            hasFilters ? "Within selected date range" : "All completed events"
-          }
-          icon={<CalendarCheck2 className="size-5" aria-hidden="true" />}
-        />
-        <SummaryCard
-          label="Guests served (page)"
-          value={summary.totalGuests.toLocaleString("en-PH")}
-          supportingMetric={`Across ${summary.shownCount} shown ${summary.shownCount === 1 ? "booking" : "bookings"}`}
-          icon={<Users className="size-5" aria-hidden="true" />}
-        />
-        <SummaryCard
-          label="Provider net (page)"
-          value={formatPeso(summary.totalNetPesos)}
-          supportingMetric="Net provider share for shown records"
-          icon={<Wallet className="size-5" aria-hidden="true" />}
-        />
-      </section>
-
-      <section
-        className="flex flex-col gap-4 rounded-card border border-border bg-card p-4 shadow-card lg:flex-row lg:items-end lg:justify-between"
-        aria-label="Completed bookings report filters"
-      >
-        <form
-          onSubmit={onSubmitFilter}
-          className="flex flex-wrap items-end gap-3"
-        >
-          <label className="grid gap-1 text-xs font-semibold text-muted-foreground">
-            From event date
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(event) => setDateFrom(event.target.value)}
-              disabled={loading}
-              className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </label>
-          <label className="grid gap-1 text-xs font-semibold text-muted-foreground">
-            To event date
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(event) => setDateTo(event.target.value)}
-              disabled={loading}
-              className="h-10 rounded-lg border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </label>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="submit"
-              size="compact"
-              disabled={loading}
-              className="h-10 min-h-10 rounded-full px-4 text-xs font-semibold"
-            >
-              Apply
-            </Button>
-            {dateFrom || dateTo || hasFilters ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="compact"
-                disabled={loading}
-                className="h-10 min-h-10 rounded-full px-4 text-xs font-semibold"
-                onClick={onClearFilter}
-              >
-                Clear
-              </Button>
-            ) : null}
-          </div>
-        </form>
-      </section>
 
       {error ? (
         <div
@@ -446,37 +391,51 @@ export function ProviderCompletedBookingsReport({
             type="button"
             variant="secondary"
             size="compact"
-            className="h-9 min-h-9 rounded-full px-3.5 text-xs"
-            onClick={() =>
-              void fetchReport({
-                nextDateFrom: appliedRange.dateFrom,
-                nextDateTo: appliedRange.dateTo,
-                cursor: null,
-                nextHistory: [],
-                nextPageNumber: 1,
-              })
-            }
+            onClick={() => void fetchReport(draftFilters)}
           >
             Try again
           </Button>
         </div>
       ) : null}
 
+      <section aria-label="Completed bookings summary">
+        <dl className="grid gap-3 sm:grid-cols-2">
+          {printableSpec.summary.map((item) => {
+            const helper =
+              item.label === "Completed Bookings"
+                ? "Fulfilled events in selected period"
+                : "Provider share of completed events only; excludes upcoming & cancelled bookings";
+            return (
+              <div
+                key={item.label}
+                className="rounded-card border border-border bg-card px-4 py-3.5 shadow-card"
+              >
+                <dt className="text-xs font-semibold text-muted-foreground">
+                  {item.label}
+                </dt>
+                <dd className="mt-1 truncate text-xl font-black tabular-nums text-primary-strong">
+                  {item.value}
+                </dd>
+                <p className="mt-1 text-xs text-muted-foreground">{helper}</p>
+              </div>
+            );
+          })}
+        </dl>
+      </section>
+
       <section
         className="grid min-w-0 gap-3"
         aria-labelledby="completed-bookings-report-heading"
       >
-        <div className="flex flex-wrap items-baseline justify-end gap-2">
-          <p className="text-xs font-medium text-muted-foreground" role="status">
-            {loading
-              ? "Loading completed bookings…"
-              : `${page.bookings.length} ${page.bookings.length === 1 ? "booking" : "bookings"} shown`}
-          </p>
-        </div>
+        <p className="text-sm text-muted-foreground" role="status">
+          {loading
+            ? "Loading completed bookings..."
+            : `${payload.summary.completedCount.toLocaleString("en-PH")} completed ${payload.summary.completedCount === 1 ? "booking" : "bookings"} in ${payload.periodLabel}.`}
+        </p>
 
         <DataTable
           columns={columns}
-          rows={loading || error ? [] : page.bookings}
+          rows={loading || error ? [] : visibleRows}
           getRowId={(booking) => booking.providerRequestId}
           caption="Completed bookings report"
           updating={loading}
@@ -487,43 +446,90 @@ export function ProviderCompletedBookingsReport({
           }
           emptyDescription={
             hasFilters
-              ? "Try widening or clearing the event date filter."
+              ? "Try widening or resetting the event date filter."
               : "Completed customer events will appear here once fulfilled."
           }
+          rowActionsLabel="Record"
+          rowActions={(booking) => (
+            <Button
+              type="button"
+              variant="secondary"
+              size="compact"
+              onClick={() => void openBookingDetail(booking.providerRequestId)}
+              aria-label={`View booking for ${booking.customerDisplayName}`}
+            >
+              <Eye aria-hidden="true" className="size-4" />
+              View
+            </Button>
+          )}
+          renderMobileRow={(booking) => (
+            <article className="grid gap-3 rounded-card border border-border bg-card p-4 shadow-card">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="break-words font-semibold text-foreground">
+                    {booking.customerDisplayName}
+                  </p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    {formatEventLabel(booking.eventType)} ·{" "}
+                    {booking.packageName ?? booking.serviceSummary}
+                  </p>
+                </div>
+                <span className="font-bold tabular-nums text-primary-strong">
+                  {formatPeso(booking.providerNetAmount)}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
+                <span>
+                  {formatEventDate(booking.eventDate, booking.eventTime)} ·{" "}
+                  {booking.guestCount.toLocaleString("en-PH")} pax
+                </span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="compact"
+                  onClick={() =>
+                    void openBookingDetail(booking.providerRequestId)
+                  }
+                  aria-label={`View booking for ${booking.customerDisplayName}`}
+                >
+                  <Eye aria-hidden="true" className="size-4" />
+                  View
+                </Button>
+              </div>
+            </article>
+          )}
         />
 
-        {page.hasMore || cursorHistory.length > 0 ? (
+        {totalPages > 1 ? (
           <CursorPagination
-            pageLabel={formatPageLabel(pageNumber, page.totalPages ?? null)}
-            previousCursor={
-              cursorHistory.length > 0
-                ? (cursorHistory.slice(0, -1).at(-1) ?? "")
-                : null
-            }
-            nextCursor={page.hasMore ? page.nextCursor : null}
+            pageLabel={formatPageLabel(safePageIndex + 1, totalPages)}
+            previousCursor={safePageIndex > 0 ? safePageIndex - 1 : null}
+            nextCursor={safePageIndex + 1 < totalPages ? safePageIndex + 1 : null}
             loading={loading}
-            onPrevious={(targetCursor) => {
-              const priorHistory = cursorHistory.slice(0, -1);
-              void fetchReport({
-                nextDateFrom: appliedRange.dateFrom,
-                nextDateTo: appliedRange.dateTo,
-                cursor: targetCursor || null,
-                nextHistory: priorHistory,
-                nextPageNumber: Math.max(1, pageNumber - 1),
-              });
-            }}
-            onNext={(nextCursor) => {
-              void fetchReport({
-                nextDateFrom: appliedRange.dateFrom,
-                nextDateTo: appliedRange.dateTo,
-                cursor: nextCursor,
-                nextHistory: [...cursorHistory, nextCursor],
-                nextPageNumber: pageNumber + 1,
-              });
-            }}
+            onPrevious={(prev) => setPageIndex(prev)}
+            onNext={(next) => setPageIndex(next)}
           />
         ) : null}
       </section>
+
+      <ProviderBookingDetailDrawer
+        booking={selectedBooking}
+        timeline={selectedTimeline}
+        open={drawerOpen}
+        loading={detailLoading}
+        error={detailError}
+        backLabel="Back to Reports"
+        onOpenChange={(open) => {
+          setDrawerOpen(open);
+          if (!open) {
+            detailRequestIdRef.current += 1;
+            setDetailLoading(false);
+          }
+        }}
+        onRetry={() => {
+          if (selectedRequestId) void openBookingDetail(selectedRequestId);
+        }}
+      />
     </div>
   );
 }

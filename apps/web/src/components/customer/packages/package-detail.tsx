@@ -2,7 +2,6 @@ import {
   evaluateProviderServiceAreaCoverage,
   formatProviderServiceAreasSummary,
 } from "@feasta/shared-types";
-import {dropOffOrderLimit} from "@feasta/shared-types/provider-package-v2";
 import {ImageGallery} from "@/components/customer/discovery/image-gallery";
 import {VisualStyleImageCarousel} from "@/components/customer/packages/visual-style-image-carousel";
 import {
@@ -25,7 +24,6 @@ import {
   PackageInclusions,
   PackageProvider,
 } from "./package-detail-sections";
-import {SpecialRequestForm, type SpecialRequestAccessState} from "./special-request-form";
 import {CustomerAuthLink} from "@/components/customer/layout/customer-auth-provider";
 import {PackagePaymentTerms} from "@/components/shared/package-payment-terms";
 import {PriceDisplay} from "@/components/shared/price-display";
@@ -62,14 +60,12 @@ export function PackageDetail({
   planningContext = null,
   bestFitReturnHref,
   serviceCategoryOptions = [],
-  specialRequestAccess = "ready",
 }: {
   detail: PublicPackageDetail;
   eventContext?: CustomerEventContext | null;
   planningContext?: CustomerPlanningContext | null;
   bestFitReturnHref?: string;
   serviceCategoryOptions?: readonly ServiceCategoryOption[];
-  specialRequestAccess?: SpecialRequestAccessState;
 }) {
   const {
     packageRecord,
@@ -124,10 +120,6 @@ export function PackageDetail({
           : [];
       },
     );
-  const specialRequestPrice =
-    provider.serviceType === "catering" || provider.serviceType === "both"
-      ? serviceOptions.find(({tier}) => tier === "drop_off")?.option.price
-      : undefined;
   const themeOptions =
     packageRecord.themeOptions ?? [];
 
@@ -140,9 +132,6 @@ export function PackageDetail({
   );
   if (bestFitReturnHref) bookingQuery.set("returnTo", bestFitReturnHref);
   const eventContextQuery = bookingQuery.toString();
-  const packageHref = eventContextQuery
-    ? `${packagePath}?${eventContextQuery}`
-    : packagePath;
   const bookingHref = eventContextQuery
     ? `${bookingPath}?${eventContextQuery}`
     : bookingPath;
@@ -352,20 +341,6 @@ export function PackageDetail({
                 className="size-4 transition-transform duration-normal group-hover:translate-x-0.5 motion-reduce:transform-none"
               />
             </CustomerAuthLink>
-          )}
-
-          {specialRequestPrice != null && specialRequestPrice > 0 && (
-            <SpecialRequestForm
-              packageId={packageRecord.id}
-              providerId={provider.id}
-              price={specialRequestPrice}
-              maxQuantity={dropOffOrderLimit(
-                packageRecord.pricingModel,
-                packageRecord.maxDropOffOrderQuantity,
-              )}
-              accessState={specialRequestAccess}
-              returnTo={packageHref}
-            />
           )}
 
           <p className="mt-3 text-[11px] leading-4 text-feasta-text-secondary">

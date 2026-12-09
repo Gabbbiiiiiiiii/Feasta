@@ -36,15 +36,18 @@ type ProviderBookingDetailDrawerProps = {
   open: boolean;
   loading: boolean;
   error: string | null;
-  actionPending: boolean;
+  backLabel?: string;
+  actionPending?: boolean;
   onOpenChange: (open: boolean) => void;
   onRetry: () => void;
-  onStart: () => void;
-  onComplete: () => void;
-  onPreparationStarted: () => void;
+  onStart?: () => void;
+  onComplete?: () => void;
+  onPreparationStarted?: () => void;
   onConfirmDirectBalance?: () => void;
   onCancelOverdue?: () => void;
 };
+
+const noop = () => {};
 
 export function ProviderBookingDetailDrawer({
   booking: canonicalBooking,
@@ -52,12 +55,13 @@ export function ProviderBookingDetailDrawer({
   open,
   loading,
   error,
-  actionPending,
+  backLabel = "Back to Bookings",
+  actionPending = false,
   onOpenChange,
   onRetry,
-  onStart,
-  onComplete,
-  onPreparationStarted,
+  onStart = noop,
+  onComplete = noop,
+  onPreparationStarted = noop,
   onConfirmDirectBalance,
   onCancelOverdue,
 }: ProviderBookingDetailDrawerProps) {
@@ -261,7 +265,7 @@ export function ProviderBookingDetailDrawer({
       open={open}
       onOpenChange={onOpenChange}
       fullScreen
-      backLabel="Back to Bookings"
+      backLabel={backLabel}
       printable={Boolean(booking)}
       onPrint={booking ? handlePrintBooking : undefined}
       title="Booking details"

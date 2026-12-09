@@ -3,7 +3,6 @@
 import {
   CalendarDays,
   ChevronDown,
-  FileText,
   Heart,
   LogOut,
   MessageSquareText,
@@ -46,7 +45,6 @@ const CUSTOMER_HOME_PATH = "/customer";
 const MARKETPLACE_HEADER_HEIGHT = "--feasta-marketplace-header-height";
 const CUSTOMER_FAVORITES_PATH = "/customer/favorites";
 const CUSTOMER_BOOKINGS_PATH = "/customer/bookings";
-const CUSTOMER_SPECIAL_REQUESTS_PATH = "/customer/special-requests";
 const CUSTOMER_MESSAGES_PATH = "/customer/messages";
 
 export function CustomerMarketplaceHeader({
@@ -498,27 +496,6 @@ function CustomerAccountMenu({
 }) {
   const pathname = usePathname();
   const [expanded, setExpanded] = useState(false);
-  const [offersToReview, setOffersToReview] = useState(0);
-  useEffect(() => {
-    if (!expanded) return;
-    let cancelled = false;
-    void Promise.all([import("firebase/functions"), import("@/lib/firebase/client")])
-      .then(async ([{httpsCallable}, {auth, functions, initializeBrowserAppCheck}]) => {
-        await auth.authStateReady();
-        const uid = auth.currentUser?.uid;
-        if (!uid || cancelled) return;
-        initializeBrowserAppCheck();
-        const {data} = await httpsCallable<{view: "customer"}, {requests: {status: string}[]}>(
-          functions, "listSpecialRequests",
-        )({view: "customer"});
-        if (!cancelled && auth.currentUser?.uid === uid) {
-          setOffersToReview(data.requests.filter(request => request.status === "quotation_sent").length);
-        }
-      }).catch(() => {
-        if (!cancelled) setOffersToReview(0);
-      });
-    return () => {cancelled = true;};
-  }, [expanded]);
   const trustedFirstName = firstName.trim();
   const trustedLastName = lastName.trim();
   const trustedEmail = email.trim() || (/^[^@\s]+@[^@\s]+$/u.test(accountLabel.trim()) ? accountLabel.trim() : "");
@@ -581,7 +558,6 @@ function CustomerAccountMenu({
         </div>
         {[
           {href: CUSTOMER_BOOKINGS_PATH, label: "My Bookings", icon: <CalendarDays aria-hidden="true" />},
-          {href: CUSTOMER_SPECIAL_REQUESTS_PATH, label: "My Special Requests", icon: <FileText aria-hidden="true" />, count: offersToReview},
           {href: CUSTOMER_MESSAGES_PATH, label: "Messages", icon: <MessageSquareText aria-hidden="true" />},
           {href: CUSTOMER_FAVORITES_PATH, label: "Favorites", icon: <Heart aria-hidden="true" />},
           {href: "/customer/account", label: "Account Settings", icon: <Settings aria-hidden="true" />},

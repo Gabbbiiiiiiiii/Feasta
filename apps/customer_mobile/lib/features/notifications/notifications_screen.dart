@@ -12,7 +12,6 @@ import '../customer/account/presentation/customer_account_management_screen.dart
 import '../customer/addon_payment_required_screen.dart';
 import '../customer/booking_details_screen.dart';
 import '../customer/customer_main_screen.dart';
-import '../customer/special_request_screen.dart';
 import 'announcements_screen.dart';
 import 'customer_notification_destination.dart';
 
@@ -798,13 +797,6 @@ class _NotificationCardState extends State<NotificationCard> {
       }
 
       switch (target.kind) {
-        case CustomerNotificationDestinationKind.specialRequest:
-          await Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) =>
-                  SpecialRequestTracker(initialRequestId: target.relatedId),
-            ),
-          );
         case CustomerNotificationDestinationKind.chatRoom:
           await _openChatNotification(context, chatRoomId: target.relatedId!);
         case CustomerNotificationDestinationKind.bookingDetail:

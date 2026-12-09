@@ -39,6 +39,14 @@ function parseDate(date: string) {
 
 export const walkInReferencePattern = /^(?:[A-Za-z0-9]{20}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 
+/** Status values walk-in bookings can hold in Firestore. */
+export const WALK_IN_BOOKING_STATUSES = ["confirmed", "completed", "cancelled"] as const;
+export type WalkInBookingStatus = (typeof WALK_IN_BOOKING_STATUSES)[number];
+
+export function isWalkInBookingStatus(value: string | null | undefined): value is WalkInBookingStatus {
+  return WALK_IN_BOOKING_STATUSES.includes(value as WalkInBookingStatus);
+}
+
 function reservationCounts(data: Record<string, unknown>, today: string): Record<string, number> {
   const counts = data.walkInReservedCounts;
   if (counts && typeof counts === "object" && !Array.isArray(counts)) {
@@ -148,6 +156,14 @@ export const readWalkInProvider = cache(async () => {
   approvedOwner((await provider.get()).data(), account.uid);
   return provider;
 });
+
+export async function getWalkInBooking(reference: string) {
+  if (!walkInReferencePattern.test(reference)) return null;
+  const provider = await readWalkInProvider();
+  const snapshot = await provider.collection("walkInBookings").doc(reference).get();
+  const booking = snapshot.data();
+  return snapshot.exists && booking ? {id: snapshot.id, booking} : null;
+}
 
 async function readProvider(transaction: Transaction, provider: DocumentReference, uid: string) {
   return approvedOwner((await transaction.get(provider)).data(), uid);
@@ -300,9 +316,14 @@ export async function mutateWalkIn(form: FormData) {
     const agreementTime = field(form, "agreement time", 5);
     const agreementAt = new Date(`${agreementDate}T${agreementTime}:00+08:00`);
     parseDate(agreementDate);
-    if (!timePattern.test(agreementTime) || !Number.isFinite(agreementAt.getTime()) ||
-        agreementAt.getTime() > Date.now() || form.get("acknowledgment") !== "on") {
-      throw new WalkInInputError("Record the customer's acknowledgment and agreement date.");
+    if (
+      !timePattern.test(agreementTime) ||
+      !Number.isFinite(agreementAt.getTime()) ||
+      agreementDate !== manilaToday() ||
+      agreementAt.getTime() > Date.now() ||
+      form.get("acknowledgment") !== "on"
+    ) {
+      throw new WalkInInputError("Record the customer's acknowledgment with today's agreement date and time.");
     }
     const email = field(form, "email", 254, false);
     const phone = field(form, "contact number", 40);
@@ -313,9 +334,12 @@ export async function mutateWalkIn(form: FormData) {
     const submissionKey = field(form, "submission key", 36);
     if (!walkInReferencePattern.test(submissionKey)) throw new WalkInInputError("Invalid booking submission.");
     const reference = records.doc(submissionKey);
-    const venueName = field(form, "venue name", 160);
     const venueAddress = field(form, "venue address", 300);
-    const eventType = field(form, "event type", 100);
+    const selectedEventType = field(form, "event type", 100);
+    const eventType =
+      selectedEventType === "__create_custom_occasion__"
+        ? field(form, "custom event type", 60)
+        : selectedEventType;
     const booking = {
       providerId: provider.id,
       bookingReference: reference.id,
@@ -326,7 +350,7 @@ export async function mutateWalkIn(form: FormData) {
       phone,
       email: email || null,
       additionalContact: field(form, "additional contact", 300, false),
-      eventType: eventType === "other" ? field(form, "custom event type", 100) : eventType,
+      eventType,
       eventDate: Timestamp.fromDate(start),
       eventDateKey,
       eventTime,
@@ -334,9 +358,9 @@ export async function mutateWalkIn(form: FormData) {
       ...(optionId === "drop_off" || optionId === "buffet_setup" || optionId === "full_service"
         ? {serviceTier: optionId}
         : {}),
-      venueName,
+      venueName: null,
       venueAddress,
-      eventLocation: venueName,
+      eventLocation: null,
       eventAddress: venueAddress,
       packageId: offer?.[1] === "packages" ? selectionId : null,
       serviceId: offer?.[1] === "addons" ? selectionId : null,
@@ -350,7 +374,7 @@ export async function mutateWalkIn(form: FormData) {
       agreementTime,
       agreementAt: Timestamp.fromDate(agreementAt),
       agreementConfirmedAt: FieldValue.serverTimestamp(),
-      agreementNotes: field(form, "agreement notes", 1000, false),
+      agreementNotes: null,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     };

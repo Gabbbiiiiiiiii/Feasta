@@ -50,9 +50,36 @@ const SCAN_BATCH_SIZE = 30;
 const MAX_FILTER_SCAN = 150;
 const FILTERS = ["all", "new", "accepted", "rejected", "cancelled"];
 
+/** Post-accept live request statuses shown under the Active (`accepted`) filter. */
+const ACTIVE_REQUEST_STATUSES = new Set<ProviderRequestStatus>([
+  "accepted",
+  "waiting_for_down_payment",
+  "payment_processing",
+  "confirmed",
+  "in_progress",
+]);
+
 export function normalizeRequestFilters(input: Partial<ProviderRequestFilters>): ProviderRequestFilters {
   return {status: FILTERS.includes(String(input.status)) ? input.status as ProviderRequestFilter : "all",
     search: typeof input.search === "string" ? input.search.trim().slice(0, 160) : "", cursor: input.cursor ?? null};
+}
+
+function matchesRequestStatusFilter(
+  filters: ProviderRequestFilters,
+  request: ProviderRequestListItem,
+  data: DocumentData,
+  parent: DocumentData | null,
+  current: boolean,
+  now: Date,
+): boolean {
+  if (filters.status === "all") return true;
+  if (filters.status === "new") {
+    return current && dashboardMatches("new", data, parent, now);
+  }
+  if (filters.status === "accepted") {
+    return ACTIVE_REQUEST_STATUSES.has(request.status);
+  }
+  return request.status === filters.status;
 }
 
 /** Bounded, provider-scoped server search. Continuation preserves access to the entire history. */
@@ -62,11 +89,19 @@ export async function getProviderRequestPage(input: Partial<ProviderRequestFilte
   if (!providerId) throw invalidProviderRequest();
   const filters = normalizeRequestFilters(input);
   const now = new Date();
-  const batchSize = filters.search || filters.status === "new" ? SCAN_BATCH_SIZE : PAGE_SIZE + 1;
+  const needsScan =
+    Boolean(filters.search) ||
+    filters.status === "new" ||
+    filters.status === "accepted";
+  const batchSize = needsScan ? SCAN_BATCH_SIZE : PAGE_SIZE + 1;
   let base = adminDb.collection(COLLECTIONS.providerRequests).where("providerId", "==", providerId);
-  if (filters.status !== "all") base = base.where("status", "==", filters.status === "new" ? "pending" : filters.status);
+  if (filters.status === "new") {
+    base = base.where("status", "==", "pending");
+  } else if (filters.status !== "all" && filters.status !== "accepted") {
+    base = base.where("status", "==", filters.status);
+  }
   base = base.orderBy("createdAt", "desc").orderBy(FieldPath.documentId(), "desc");
-  const canCountDirectly = !filters.search && filters.status !== "new";
+  const canCountDirectly = !needsScan;
   const totalCountPromise = canCountDirectly ? countFirestoreQuery(base) : Promise.resolve(null);
   const cursor = decodeRequestCursor(filters.cursor, providerId, filters);
   if (cursor) base = base.startAfter(Timestamp.fromMillis(cursor.time), cursor.id);
@@ -89,7 +124,12 @@ export async function getProviderRequestPage(input: Partial<ProviderRequestFilte
         if (parent) request.responseUnavailableReason = responseUnavailableReason({...data, providerRequestId: data.providerRequestId ?? document.id}, parent, now);
         const current = parent != null && parent.customerId === data.customerId &&
           (!Array.isArray(parent.providerRequestIds) || parent.providerRequestIds.includes(document.id));
-        if ((filters.status !== "new" || (current && dashboardMatches("new", data, parent, now))) && matchesRequestSearch(request, filters.search)) matches.push({document, request});
+        if (
+          matchesRequestStatusFilter(filters, request, data, parent, current, now) &&
+          matchesRequestSearch(request, filters.search)
+        ) {
+          matches.push({document, request});
+        }
       } catch {skippedMalformedCount++;}
       if (matches.length > PAGE_SIZE || scanned >= MAX_FILTER_SCAN) break;
     }

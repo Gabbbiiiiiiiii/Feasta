@@ -1,3 +1,4 @@
+import type {Transaction} from "firebase-admin/firestore";
 import {
   offerNameError, offerDescriptionError, serviceGuestLimitsError,
 } from "./service-offer-policy.js";
@@ -45,6 +46,7 @@ import {
   serverTimestamp,
 } from "../shared/timestamps.js";
 import {stableOccasionPublicationGeneration} from "../packages/occasion-publication-generation.js";
+import {PACKAGE_ACTIVE_CUSTOMER_BOOKING_STATUSES} from "../packages/package-domain.js";
 
 import {parseFreelanceServiceDetails, supportsServicePackageDetails, type FreelanceServiceDetails} from "@feasta/shared-types/freelance-service-details";
 import {assertProviderCanPublishAddonService} from "../provider-subscription/provider-subscription-domain.js";
@@ -52,6 +54,7 @@ import {assertProviderCanPublishAddonService} from "../provider-subscription/pro
 const COLLECTIONS = {
   providers: "providers",
   addons: "addons",
+  providerRequests: "providerRequests",
 } as const;
 
 const ADDON_PRICING_TYPES = [
@@ -633,12 +636,13 @@ export const publishProviderService = onCall(
           );
         }
 
-        await assertProviderCanPublishAddonService({
-          transaction,
-          db,
-          providerId: provider.id,
-          serviceAlreadyPublished: false,
-        });
+        const commitSubscriptionProjection =
+          await assertProviderCanPublishAddonService({
+            transaction,
+            db,
+            providerId: provider.id,
+            serviceAlreadyPublished: false,
+          });
 
         const category =
           parseServiceCategory(
@@ -678,6 +682,7 @@ export const publishProviderService = onCall(
           );
         }
 
+        commitSubscriptionProjection();
         commitName();
         recordMaintenanceAdmission(transaction, db);
         transaction.update(
@@ -864,6 +869,13 @@ export const archiveProviderService = onCall(
           );
         }
 
+        await assertNoActiveCustomerBookingsForService({
+          transaction,
+          providerId: provider.id,
+          serviceId,
+          action: "archived",
+        });
+
         transaction.update(
           reference,
           {
@@ -879,11 +891,17 @@ export const archiveProviderService = onCall(
             isAvailable:
               false,
 
+            publishedAt:
+              null,
+
             archivedAt:
               serverTimestamp(),
 
             updatedAt:
               serverTimestamp(),
+
+            updatedBy:
+              actor.uid,
           },
         );
 
@@ -952,6 +970,464 @@ export const archiveProviderService = onCall(
     };
   },
 );
+
+/* ========================================================================== */
+/* UNARCHIVE                                                                  */
+/* ========================================================================== */
+
+export const unarchiveProviderService = onCall(
+  {
+    ...appCheckCallableOptions,
+    timeoutSeconds: 30,
+  },
+  async (request) => {
+    const actor =
+      requireAuth(request);
+
+    await requireRole(
+      actor.uid,
+      [USER_ROLES.provider],
+    );
+
+    await enforceCallableRateLimit(
+      request,
+      {
+        scope:
+          "services.unarchiveProviderService",
+        limit: 30,
+        windowSeconds: 60 * 60,
+      },
+    );
+
+    const rawInput =
+      requireObject(request.data);
+
+    rejectUnknownFields(
+      rawInput,
+      SERVICE_ID_FIELDS,
+    );
+
+    const serviceId =
+      requireDocumentId(
+        rawInput.serviceId,
+        "serviceId",
+      );
+
+    const provider =
+      await requireOwnedServiceProvider(
+        actor.uid,
+      );
+
+    const reference =
+      db
+        .collection(COLLECTIONS.addons)
+        .doc(serviceId);
+
+    await db.runTransaction(
+      async (transaction) => {
+        const snapshot =
+          await transaction.get(
+            reference,
+          );
+
+        if (!snapshot.exists) {
+          throw new HttpsError(
+            "not-found",
+            "The event service does not exist.",
+          );
+        }
+
+        const current =
+          snapshot.data() ?? {};
+
+        assertOwnedService(
+          current,
+          provider.id,
+          actor.uid,
+        );
+
+        if (
+          current.isDeleted === true
+        ) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Deleted event services cannot be unarchived.",
+          );
+        }
+
+        if (
+          current.status !== "archived"
+        ) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Only archived event services can be unarchived.",
+          );
+        }
+
+        transaction.update(
+          reference,
+          {
+            status:
+              "draft",
+
+            isPublished:
+              false,
+
+            isActive:
+              false,
+
+            isAvailable:
+              false,
+
+            publishedAt:
+              null,
+
+            archivedAt:
+              null,
+
+            updatedAt:
+              serverTimestamp(),
+
+            updatedBy:
+              actor.uid,
+          },
+        );
+
+        writeAuditLogInTransaction(
+          transaction,
+          {
+            actorId:
+              actor.uid,
+
+            actorRole:
+              USER_ROLES.provider,
+
+            action:
+              "provider_service.unarchived",
+
+            targetCollection:
+              COLLECTIONS.addons,
+
+            targetId:
+              serviceId,
+
+            source:
+              "cloud_function",
+
+            before: {
+              status:
+                current.status ?? null,
+
+              isPublished:
+                current.isPublished === true,
+
+              isActive:
+                current.isActive === true,
+
+              isAvailable:
+                current.isAvailable === true,
+            },
+
+            after: {
+              status:
+                "draft",
+
+              isPublished:
+                false,
+
+              isActive:
+                false,
+
+              isAvailable:
+                false,
+            },
+
+            metadata: {
+              providerId:
+                provider.id,
+            },
+          },
+        );
+      },
+    );
+
+    return {
+      success: true,
+      serviceId,
+      status: "draft" as const,
+    };
+  },
+);
+
+/* ========================================================================== */
+/* DELETE (SOFT-DELETE FOR DRAFT OR ARCHIVED)                                 */
+/* ========================================================================== */
+
+export const deleteProviderService = onCall(
+  {
+    ...appCheckCallableOptions,
+    timeoutSeconds: 30,
+  },
+  async (request) => {
+    const actor =
+      requireAuth(request);
+
+    await requireRole(
+      actor.uid,
+      [USER_ROLES.provider],
+    );
+
+    await enforceCallableRateLimit(
+      request,
+      {
+        scope:
+          "services.deleteProviderService",
+        limit: 20,
+        windowSeconds: 60 * 60,
+      },
+    );
+
+    const rawInput =
+      requireObject(request.data);
+
+    rejectUnknownFields(
+      rawInput,
+      SERVICE_ID_FIELDS,
+    );
+
+    const serviceId =
+      requireDocumentId(
+        rawInput.serviceId,
+        "serviceId",
+      );
+
+    const provider =
+      await requireOwnedServiceProvider(
+        actor.uid,
+      );
+
+    const reference =
+      db
+        .collection(COLLECTIONS.addons)
+        .doc(serviceId);
+
+    const deletedStatus = await db.runTransaction(
+      async (transaction) => {
+        const snapshot =
+          await transaction.get(
+            reference,
+          );
+
+        if (!snapshot.exists) {
+          throw new HttpsError(
+            "not-found",
+            "The event service does not exist.",
+          );
+        }
+
+        const current =
+          snapshot.data() ?? {};
+
+        assertOwnedService(
+          current,
+          provider.id,
+          actor.uid,
+        );
+
+        if (
+          current.isDeleted === true
+        ) {
+          throw new HttpsError(
+            "failed-precondition",
+            "This event service has already been deleted.",
+          );
+        }
+
+        if (
+          current.status !== "draft" &&
+          current.status !== "archived"
+        ) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Only draft or archived event services can be deleted.",
+          );
+        }
+
+        await assertNoActiveCustomerBookingsForService({
+          transaction,
+          providerId: provider.id,
+          serviceId,
+          action: "deleted",
+        });
+
+        const status = current.status;
+        const deletionReason =
+          status === "draft"
+            ? "provider_draft_delete"
+            : "provider_archived_delete";
+
+        transaction.update(
+          reference,
+          {
+            status,
+
+            isDeleted:
+              true,
+
+            isPublished:
+              false,
+
+            isActive:
+              false,
+
+            isAvailable:
+              false,
+
+            publishedAt:
+              null,
+
+            deletedAt:
+              serverTimestamp(),
+
+            deletedBy:
+              actor.uid,
+
+            deletionReason,
+
+            updatedAt:
+              serverTimestamp(),
+
+            updatedBy:
+              actor.uid,
+          },
+        );
+
+        writeAuditLogInTransaction(
+          transaction,
+          {
+            actorId:
+              actor.uid,
+
+            actorRole:
+              USER_ROLES.provider,
+
+            action:
+              "provider_service.deleted",
+
+            targetCollection:
+              COLLECTIONS.addons,
+
+            targetId:
+              serviceId,
+
+            source:
+              "cloud_function",
+
+            before: {
+              status,
+              isDeleted: false,
+            },
+
+            after: {
+              status,
+              isDeleted: true,
+              deletionReason,
+            },
+
+            metadata: {
+              providerId:
+                provider.id,
+            },
+          },
+        );
+
+        return status;
+      },
+    );
+
+    return {
+      success: true,
+      serviceId,
+      status: deletedStatus,
+      isDeleted: true as const,
+    };
+  },
+);
+
+async function assertNoActiveCustomerBookingsForService(input: {
+  transaction: Transaction;
+  providerId: string;
+  serviceId: string;
+  action: "archived" | "deleted";
+}): Promise<void> {
+  const {transaction, providerId, serviceId, action} = input;
+  const bookings = await transaction.get(
+    db
+      .collection(COLLECTIONS.providerRequests)
+      .where("providerId", "==", providerId)
+      .where("status", "in", [...PACKAGE_ACTIVE_CUSTOMER_BOOKING_STATUSES])
+      .select("providerId", "status", "serviceId", "services", "selectedAddOns"),
+  );
+
+  for (const document of bookings.docs) {
+    const data = (document.data() ?? {}) as Record<string, unknown>;
+    if (data.providerId !== providerId) {
+      continue;
+    }
+
+    if (
+      !PACKAGE_ACTIVE_CUSTOMER_BOOKING_STATUSES.includes(
+        data.status as (typeof PACKAGE_ACTIVE_CUSTOMER_BOOKING_STATUSES)[number],
+      )
+    ) {
+      continue;
+    }
+
+    if (providerRequestReferencesService(data, serviceId)) {
+      throw new HttpsError(
+        "failed-precondition",
+        action === "deleted"
+          ? "This event service has active customer bookings and cannot be deleted."
+          : "This event service has active customer bookings and cannot be archived.",
+      );
+    }
+  }
+}
+
+export function providerRequestReferencesService(
+  data: Record<string, unknown>,
+  serviceId: string,
+): boolean {
+  if (data.serviceId === serviceId) {
+    return true;
+  }
+
+  if (
+    Array.isArray(data.services) &&
+    data.services.some(
+      (entry) =>
+        entry !== null &&
+        typeof entry === "object" &&
+        (entry as Record<string, unknown>).serviceId === serviceId,
+    )
+  ) {
+    return true;
+  }
+
+  if (
+    Array.isArray(data.selectedAddOns) &&
+    data.selectedAddOns.some(
+      (entry) =>
+        entry !== null &&
+        typeof entry === "object" &&
+        (entry as Record<string, unknown>).addonId === serviceId,
+    )
+  ) {
+    return true;
+  }
+
+  return false;
+}
 
 /* ========================================================================== */
 /* PROVIDER AUTHORIZATION                                                     */

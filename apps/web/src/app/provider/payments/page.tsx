@@ -1,33 +1,51 @@
-import {PAYMENT_STATUSES} from "@feasta/shared-types";
-import {redirect} from "next/navigation";
+import {ChartNoAxesCombined, ChevronRight} from "lucide-react";
+import type {Metadata} from "next";
+import Link from "next/link";
 
-import type {ProviderPaymentFilter} from "@/lib/provider/payments/provider-payment-types";
+import {PageHeading} from "@/components/layout/page-heading";
+import {PaymentFlowOverview} from "@/components/shared/payment-flow-overview";
+import {Button} from "@/components/ui/button";
+import {getProviderFinanceOverview} from "@/lib/provider/payments/provider-finance-service";
 
-type ProviderPaymentsPageProps = {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+import {ProviderFinancePanel} from "./provider-finance-panel";
+
+export const metadata: Metadata = {
+  title: "Payments & Payouts | FEASTA",
 };
 
-const VALID_STATUSES: readonly ProviderPaymentFilter[] = [
-  "all",
-  ...PAYMENT_STATUSES,
-];
+export default async function ProviderPaymentsPage() {
+  const finance = await getProviderFinanceOverview();
 
-export default async function ProviderPaymentsPage({
-  searchParams,
-}: ProviderPaymentsPageProps) {
-  const values = await searchParams;
-  const requestedStatus = Array.isArray(values.status)
-    ? values.status[0]
-    : values.status;
+  return (
+    <div className="grid min-w-0 gap-6">
+      <PageHeading
+        eyebrow="Provider finance"
+        title="Payments & Payouts"
+        description="Manage your linked PayMongo payout account, review live direct-split earnings totals, and open earnings statements."
+        actions={
+          <Button asChild variant="secondary" size="compact">
+            <Link href="/provider/reports?tab=payments">
+              <ChartNoAxesCombined aria-hidden="true" className="size-4" />
+              Payment reports
+            </Link>
+          </Button>
+        }
+      />
 
-  const query = new URLSearchParams({tab: "payments"});
-  if (
-    requestedStatus &&
-    requestedStatus !== "all" &&
-    VALID_STATUSES.includes(requestedStatus as ProviderPaymentFilter)
-  ) {
-    query.set("status", requestedStatus);
-  }
+      <details className="group rounded-xl border border-border/80 bg-secondary/50 transition-colors duration-fast open:bg-secondary/35">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 text-sm font-semibold text-muted-foreground hover:text-foreground sm:px-4 [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 shrink-0 text-primary transition-transform duration-fast group-open:rotate-90 motion-reduce:transition-none"
+          />
+          <span>How direct payments, earnings, and refunds work</span>
+        </summary>
+        <div className="px-3.5 pb-4 pt-1 sm:px-4">
+          <PaymentFlowOverview embedded />
+        </div>
+      </details>
 
-  redirect(`/provider/reports?${query.toString()}`);
+      <ProviderFinancePanel initialFinance={finance} />
+    </div>
+  );
 }

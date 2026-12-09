@@ -132,7 +132,7 @@ function DetailDrawer({
         className={
           isFullView
             ? "inset-0 left-0 right-0 top-0 flex h-dvh max-h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-0 bg-background p-0 shadow-none transition-opacity duration-200 ease-out data-[state=closed]:opacity-0 data-[state=open]:opacity-100"
-            : "inset-y-0 right-0 left-auto top-0 h-dvh max-h-dvh w-[min(100vw,32rem)] max-w-[100vw] translate-x-0 translate-y-0 content-start overflow-x-hidden rounded-none border-y-0 border-r-0 p-0 transition-[transform,opacity] duration-200 ease-out data-[state=closed]:translate-x-4 data-[state=closed]:opacity-0 data-[state=open]:translate-x-0 data-[state=open]:opacity-100 sm:rounded-l-dialog"
+            : "inset-y-0 right-0 left-auto top-0 flex h-dvh max-h-dvh w-[min(100vw,32rem)] max-w-[100vw] translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden overflow-x-hidden rounded-none border-y-0 border-r-0 p-0 transition-[transform,opacity] duration-200 ease-out data-[state=closed]:translate-x-4 data-[state=closed]:opacity-0 data-[state=open]:translate-x-0 data-[state=open]:opacity-100 sm:rounded-l-dialog"
         }
       >
         <DialogHeader
@@ -140,7 +140,7 @@ function DetailDrawer({
           className={
             isFullView
               ? "shrink-0 border-b border-border bg-card p-0"
-              : "border-b border-border p-4 pr-14 sm:p-6 sm:pr-16"
+              : "shrink-0 border-b border-border bg-card p-4 pr-14 sm:p-5 sm:pr-16"
           }
         >
           <div
@@ -196,8 +196,8 @@ function DetailDrawer({
                     aria-pressed={expandedFullView}
                     className={
                       isFullView
-                        ? "min-h-9 rounded-lg px-3 text-sm font-medium shadow-none"
-                        : "min-h-8 rounded-lg px-2.5 text-xs font-semibold shadow-none"
+                        ? "h-9 min-h-9 rounded-lg px-3 text-sm font-medium shadow-none"
+                        : "h-8 min-h-8 rounded-lg px-2.5 text-xs font-semibold shadow-none"
                     }
                     onClick={() => setExpandedFullView((current) => !current)}
                   >
@@ -221,8 +221,8 @@ function DetailDrawer({
                     size="compact"
                     className={
                       isFullView
-                        ? "min-h-9 rounded-lg px-3 text-sm font-medium shadow-none"
-                        : "min-h-8 rounded-lg px-2.5 text-xs font-semibold shadow-none"
+                        ? "h-9 min-h-9 rounded-lg px-3 text-sm font-medium shadow-none"
+                        : "h-8 min-h-8 rounded-lg px-2.5 text-xs font-semibold shadow-none"
                     }
                     onClick={handlePrint}
                   >
@@ -240,7 +240,7 @@ function DetailDrawer({
           className={
             isFullView
               ? "min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-background px-4 py-5 sm:px-6 sm:py-6"
-              : "@container min-h-0 min-w-0 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6"
+              : "@container min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden bg-background px-4 py-4 sm:px-5 sm:py-5"
           }
         >
           {isFullView ? (
@@ -251,7 +251,7 @@ function DetailDrawer({
                     type="button"
                     variant="secondary"
                     size="compact"
-                    className="rounded-full px-3.5 text-sm font-medium shadow-none"
+                    className="h-9 min-h-9 rounded-full px-3.5 text-sm font-medium shadow-none"
                   >
                     <ArrowLeft aria-hidden="true" className="size-4" />
                     {backLabel}
@@ -270,7 +270,7 @@ function DetailDrawer({
             className={
               isFullView
                 ? "mt-auto shrink-0 border-t border-border bg-card px-4 py-3.5 sm:px-6 print:hidden"
-                : "mt-auto border-t border-border p-4 print:hidden"
+                : "mt-auto shrink-0 border-t border-border bg-card px-4 py-3 sm:px-5 print:hidden"
             }
           >
             {isFullView ? (
@@ -283,7 +283,16 @@ function DetailDrawer({
                 ) : null}
               </div>
             ) : (
-              footer
+              <div className="flex w-full flex-col gap-2">
+                {footerMeta ? (
+                  <div className="min-w-0 text-xs text-muted-foreground">{footerMeta}</div>
+                ) : null}
+                {footer ? (
+                  <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+                    {footer}
+                  </div>
+                ) : null}
+              </div>
             )}
           </DialogFooter>
         ) : null}

@@ -1,13 +1,11 @@
-import type {ProviderBooking} from "@/lib/provider/bookings/provider-booking-types";
 import type {ProviderEarningsStatement} from "@/lib/provider/payments/provider-earnings-statement-types";
-import type {ProviderFinanceOverview} from "@/lib/provider/payments/provider-finance-types";
-import type {
-  ProviderPayment,
-  ProviderPaymentFilter,
-  ProviderPaymentSummary,
-} from "@/lib/provider/payments/provider-payment-types";
+import {formatPaymentPurpose} from "@/lib/payments/payment-purpose";
+import type {ProviderPayment} from "@/lib/provider/payments/provider-payment-types";
 import type {ProviderSubscriptionAnalytics} from "@/lib/provider/subscription/provider-subscription-analytics-service";
 import type {StructuredReportSpec} from "@/lib/reports/structured-report-types";
+
+import type {ProviderCompletedBookingsReportPayload} from "./provider-completed-bookings-report-types";
+import type {ProviderPaymentsReportPayload} from "./provider-payments-report-types";
 
 const PROVIDER_FOOTER_LABEL = "FEASTA Provider Report — Confidential";
 
@@ -29,7 +27,8 @@ function formatInteger(value: number): string {
   return new Intl.NumberFormat("en-PH").format(value);
 }
 
-function formatLabel(value: string): string {
+function formatLabel(value: string | null | undefined): string {
+  if (!value) return "—";
   return value
     .replace(/[_-]+/gu, " ")
     .replace(/\b\w/gu, (char) => char.toUpperCase());
@@ -54,16 +53,6 @@ function formatManilaDateTime(value: string | null): string {
     timeStyle: "short",
     timeZone: "Asia/Manila",
   }).format(new Date(ms));
-}
-
-function formatIsoDate(value: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return value;
-  const date = new Date(`${value}T00:00:00+08:00`);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("en-PH", {
-    dateStyle: "medium",
-    timeZone: "Asia/Manila",
-  }).format(date);
 }
 
 function formatMonthKey(monthKey: string): string {
@@ -95,140 +84,92 @@ function paymentStatusLabel(payment: ProviderPayment): string {
   return formatLabel(payment.status);
 }
 
-export function buildProviderPaymentsReportSpec(input: {
-  payments: readonly ProviderPayment[];
-  summary: ProviderPaymentSummary;
-  finance: ProviderFinanceOverview;
-  statusFilter: ProviderPaymentFilter;
-  pageNumber: number;
-  hasMore: boolean;
-  generatedAt?: string;
-}): StructuredReportSpec {
+export function buildProviderPaymentsReportSpec(
+  payload: ProviderPaymentsReportPayload,
+): StructuredReportSpec {
   const statusLabel =
-    input.statusFilter === "all"
+    payload.filters.status === "all"
       ? "All statuses"
-      : formatLabel(input.statusFilter);
-  const scopeNote =
-    input.hasMore || input.pageNumber > 1
-      ? `Page ${input.pageNumber} (${formatInteger(input.payments.length)} records shown)`
-      : `${formatInteger(input.payments.length)} payment records`;
-
-  const paidOutInCentavos =
-    input.finance.earningSummary.paidAmountInCentavos > 0
-      ? input.finance.earningSummary.paidAmountInCentavos
-      : input.finance.settlementSummary.paidOutAmountInCentavos;
-  const pendingInCentavos = input.finance.earningSummary.pendingAmountInCentavos;
-  const availableInCentavos =
-    input.finance.earningSummary.availableAmountInCentavos;
-  const totalNetEarningsInCentavos =
-    pendingInCentavos + availableInCentavos + paidOutInCentavos;
+      : formatLabel(payload.filters.status);
 
   return {
     fileSlug: "feasta-provider-payments-report",
     title: "Provider Payments Report",
     subtitle:
-      "Customer payment activity, reconciled net earnings, payouts, and refund reversals.",
-    periodLabel: "Current payment records",
-    filterSummary: `Status: ${statusLabel} | ${scopeNote}`,
-    generatedAt: input.generatedAt ?? new Date().toISOString(),
+      "Customer payment activity, provider earnings, refund reversals, and net earnings for the selected period.",
+    periodLabel: payload.periodLabel,
+    filterSummary: `Status: ${statusLabel} | ${formatInteger(payload.summary.paymentCount)} ${payload.summary.paymentCount === 1 ? "payment" : "payments"}`,
+    generatedAt: payload.generatedAt,
     footerLabel: PROVIDER_FOOTER_LABEL,
-    emptyMessage: "No customer payments match the selected status filter.",
+    emptyMessage: "No customer payments match the selected period and status filter.",
     summary: [
       {
-        label: "Total Net Earnings",
-        value: formatPesoFromCentavos(totalNetEarningsInCentavos),
+        label: "Payments",
+        value: formatInteger(payload.summary.paymentCount),
       },
       {
-        label: "Available for Withdrawal",
-        value: formatPesoFromCentavos(availableInCentavos),
+        label: "Earned",
+        value: formatPesoFromCentavos(payload.summary.providerEarnedInCentavos),
       },
       {
-        label: "Pending Release",
-        value: formatPesoFromCentavos(pendingInCentavos),
+        label: "Refunded / Reversed",
+        value: formatPesoFromCentavos(payload.summary.providerReversedInCentavos),
       },
       {
-        label: "Paid Out & Withdrawn",
-        value: formatPesoFromCentavos(paidOutInCentavos),
-      },
-      {
-        label: "Refund Reversals",
-        value: formatPesoFromCentavos(
-          input.finance.earningSummary.reversedAmountInCentavos,
-        ),
+        label: "Net Earnings",
+        value: formatPesoFromCentavos(payload.summary.providerNetInCentavos),
       },
     ],
     columns: [
-      {key: "customer", header: "Customer", weight: 1.4},
-      {key: "eventService", header: "Event / Service", weight: 1.8},
-      {key: "eventDate", header: "Event Date", weight: 1.05},
+      {key: "customer", header: "Customer", weight: 1.35},
+      {key: "eventService", header: "Event / Service", weight: 1.75},
+      {key: "eventDate", header: "Event Date", weight: 1.0},
       {key: "paymentType", header: "Type", weight: 0.95},
-      {key: "amount", header: "Customer Paid", weight: 1.15, align: "right"},
-      {key: "providerNet", header: "Provider Net", weight: 1.15, align: "right"},
-      {key: "status", header: "Status", weight: 0.95},
-      {key: "activityDate", header: "Activity Date", weight: 1.35},
+      {key: "amount", header: "Customer Paid", weight: 1.05, align: "right"},
+      {key: "earned", header: "Earned", weight: 1.0, align: "right"},
+      {key: "reversed", header: "Reversed", weight: 0.95, align: "right"},
+      {key: "net", header: "Net Earnings", weight: 1.0, align: "right"},
+      {key: "status", header: "Status", weight: 0.9},
+      {key: "activityDate", header: "Activity Date", weight: 1.25},
     ],
-    rows: input.payments.map((payment) => ({
+    rows: payload.rows.map((payment) => ({
       customer: payment.customerDisplayName,
       eventService: `${formatLabel(payment.eventType)} — ${payment.serviceSummary}`,
       eventDate: formatManilaDate(payment.eventDate),
-      paymentType: formatLabel(payment.paymentType),
+      paymentType: formatPaymentPurpose(payment),
       amount: formatPesoFromCentavos(payment.amountInCentavos),
-      providerNet:
-        payment.providerNetAmountInCentavos !== null
-          ? formatPesoFromCentavos(payment.providerNetAmountInCentavos)
-          : payment.formattedProviderNetAmount ?? "—",
+      earned: formatPesoFromCentavos(payment.providerEarnedInCentavos),
+      reversed: formatPesoFromCentavos(payment.providerReversedInCentavos),
+      net: formatPesoFromCentavos(payment.providerNetAfterReversalsInCentavos),
       status: paymentStatusLabel(payment),
-      activityDate: formatManilaDateTime(paymentActivityDate(payment)),
+      activityDate: formatManilaDateTime(
+        payment.activityDate ?? paymentActivityDate(payment),
+      ),
     })),
   };
 }
 
-export function buildProviderCompletedBookingsReportSpec(input: {
-  bookings: readonly ProviderBooking[];
-  dateFrom: string;
-  dateTo: string;
-  generatedAt?: string;
-}): StructuredReportSpec {
-  const periodLabel =
-    input.dateFrom && input.dateTo
-      ? `${formatIsoDate(input.dateFrom)} – ${formatIsoDate(input.dateTo)}`
-      : input.dateFrom
-        ? `From ${formatIsoDate(input.dateFrom)}`
-        : input.dateTo
-          ? `Through ${formatIsoDate(input.dateTo)}`
-          : "All completed events";
-
-  const totalGuests = input.bookings.reduce(
-    (sum, booking) => sum + (booking.guestCount || 0),
-    0,
-  );
-  const totalNetPesos = input.bookings.reduce(
-    (sum, booking) => sum + (booking.providerNetAmount || 0),
-    0,
-  );
-
+export function buildProviderCompletedBookingsReportSpec(
+  payload: ProviderCompletedBookingsReportPayload,
+): StructuredReportSpec {
   return {
     fileSlug: "feasta-provider-completed-bookings-report",
     title: "Completed Bookings Report",
     subtitle:
-      "Fulfilled customer event bookings with guest counts and provider net totals.",
-    periodLabel,
-    filterSummary: `Status: Completed | ${formatInteger(input.bookings.length)} records`,
-    generatedAt: input.generatedAt ?? new Date().toISOString(),
+      "Fulfilled event records and completed booking value (provider share of completed events only).",
+    periodLabel: payload.periodLabel,
+    filterSummary: `Status: Completed | ${formatInteger(payload.summary.completedCount)} ${payload.summary.completedCount === 1 ? "booking" : "bookings"}`,
+    generatedAt: payload.generatedAt,
     footerLabel: PROVIDER_FOOTER_LABEL,
     emptyMessage: "No completed bookings match the selected date range.",
     summary: [
       {
         label: "Completed Bookings",
-        value: formatInteger(input.bookings.length),
+        value: formatInteger(payload.summary.completedCount),
       },
       {
-        label: "Total Guests Served",
-        value: `${formatInteger(totalGuests)} pax`,
-      },
-      {
-        label: "Total Provider Net",
-        value: formatPeso(totalNetPesos),
+        label: "Completed Booking Value",
+        value: formatPeso(payload.summary.totalNetPesos),
       },
     ],
     columns: [
@@ -237,10 +178,10 @@ export function buildProviderCompletedBookingsReportSpec(input: {
       {key: "packageName", header: "Package / Service", weight: 1.85},
       {key: "eventDate", header: "Event Date", weight: 1.3},
       {key: "guests", header: "Guests", weight: 0.75, align: "right"},
-      {key: "providerNet", header: "Provider Net", weight: 1.15, align: "right"},
+      {key: "providerNet", header: "Booking Value", weight: 1.15, align: "right"},
       {key: "completedAt", header: "Completed At", weight: 1.25},
     ],
-    rows: input.bookings.map((booking) => ({
+    rows: payload.rows.map((booking) => ({
       customer: booking.customerDisplayName,
       eventType: formatLabel(booking.eventType),
       packageName: booking.packageName ?? booking.serviceSummary,
@@ -278,11 +219,12 @@ export function buildProviderAnalyticsReportSpec(input: {
   );
 
   const periodLabel =
-    months.length >= 2
+    analytics.periodLabel ??
+    (months.length >= 2
       ? `${formatMonthKey(months[0])} – ${formatMonthKey(months[months.length - 1])}`
       : months.length === 1
         ? formatMonthKey(months[0])
-        : "All available history";
+        : "All time");
 
   const acceptanceRate =
     analytics.requestCount > 0

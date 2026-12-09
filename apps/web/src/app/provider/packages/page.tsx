@@ -60,7 +60,26 @@ export default async function ProviderPackagesPage() {
 
   return (
     <div className="grid gap-6">
-    {account.provider.providerServiceType === "both" ? <nav aria-label="Packages and services" className="flex flex-wrap gap-4"><Link href="/provider/packages" aria-current="page" className="font-semibold underline">Packages</Link><Link href="/provider/services" className="font-semibold underline">Event Services</Link></nav> : null}
+    {account.provider.providerServiceType === "both" ? (
+      <nav
+        aria-label="Packages and services"
+        className="inline-flex w-fit flex-wrap items-center gap-1 rounded-full border border-feasta-border-soft bg-white p-1 shadow-[0_4px_16px_rgb(0_75_59/0.03)]"
+      >
+        <Link
+          href="/provider/packages"
+          aria-current="page"
+          className="inline-flex min-h-9 items-center rounded-full bg-primary px-4 text-sm font-bold text-primary-foreground transition-colors"
+        >
+          Packages
+        </Link>
+        <Link
+          href="/provider/services"
+          className="inline-flex min-h-9 items-center rounded-full px-4 text-sm font-bold text-feasta-text-secondary transition-colors hover:bg-secondary hover:text-primary-strong"
+        >
+          Event Services
+        </Link>
+      </nav>
+    ) : null}
     {capabilities.packages ? <ProviderPackagesClient
       occasionCatalog={occasionCatalog}
       packageCategoryOptions={packageCategoryOptions}

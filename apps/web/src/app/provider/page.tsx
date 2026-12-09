@@ -1,4 +1,4 @@
-import {CalendarCheck2, ClipboardCheck, CircleDollarSign, CheckCircle2} from "lucide-react";
+import {CalendarCheck2, ClipboardCheck, CircleDollarSign} from "lucide-react";
 import Link from "next/link";
 import {Suspense} from "react";
 import ProviderDashboardLoading from "./provider-dashboard-loading";
@@ -30,12 +30,11 @@ async function ProviderDashboardContent() {
     {key: "new", label: "New Requests", href: "/provider/requests?dashboard=new", icon: ClipboardCheck},
     {key: "upcoming", label: "Upcoming Events", href: "/provider/bookings?status=upcoming&dashboard=upcoming", icon: CalendarCheck2},
     {key: "payment", label: "Waiting for Payment", href: "/provider/bookings?status=accepted&dashboard=payment", icon: CircleDollarSign},
-    {key: "completed", label: "Completed Events", href: "/provider/bookings?status=completed&dashboard=completed", icon: CheckCircle2},
   ] as const;
   return <div className="grid min-w-0 gap-6">
     <PageHeading title="Dashboard" description="Your booking requests and upcoming events at a glance." />
     {subscription?.promo ? <ProviderDashboardPremiumPromo promo={subscription.promo} /> : null}
-    <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Booking overview">
+    <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Booking overview">
       {cards.map(({key, label, href, icon: Icon}) => <Link key={key} href={href} className="rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <SummaryCard label={label} value={dashboard.summary[key]} icon={<Icon className="size-5" aria-hidden="true" />} />
       </Link>)}

@@ -62,8 +62,9 @@ function finance(trigger = "completed_booking"): ProviderFinanceOverview {
 it("hides legacy escrow payout updates and internal gateway identifiers on the direct-split provider panel", () => {
   render(<ProviderFinancePanel initialFinance={finance()} />);
 
-  expect(screen.getByLabelText("Total net earnings")).toBeVisible();
-  expect(screen.getByLabelText("Paid out & withdrawn")).toBeVisible();
+  expect(screen.getByLabelText("Total Net Earnings")).toBeVisible();
+  expect(screen.getByLabelText("Direct Payouts Settled")).toBeVisible();
+  expect(screen.queryByLabelText("Pending release")).not.toBeInTheDocument();
   expect(
     screen.getByRole("heading", {name: "Direct payout account"}),
   ).toBeVisible();

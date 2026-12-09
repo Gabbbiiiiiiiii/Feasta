@@ -94,7 +94,18 @@ export async function getProviderBookingPage(input: Partial<ProviderBookingFilte
   const sortField = status === "upcoming" ? "eventDate" : "createdAt";
   const sortDirection = status === "upcoming" ? "asc" : "desc";
   let query: Query<DocumentData> = adminDb.collection(COLLECTIONS.providerRequests).where("providerId", "==", providerId);
-  if (status === "upcoming") query = query.where("status", "in", ["confirmed", "in_progress"]);
+  // Narrow Firestore candidates before the joined in-memory view filter. Waiting for
+  // Payment used to scan every provider request (and payment join) up to the 150 cap.
+  if (status === "upcoming") {
+    query = query.where("status", "in", ["confirmed", "in_progress"]);
+  } else if (status === "waiting_payment") {
+    query = query.where("status", "in", [
+      "waiting_for_down_payment",
+      "payment_processing",
+      "confirmed",
+      "in_progress",
+    ]);
+  }
   query = query.orderBy(sortField, sortDirection).orderBy(FieldPath.documentId(), sortDirection);
   const canCountDirectly = (status === "all" || status === "upcoming") && secondary === "all" && !search && !filters.dateFrom && !filters.dateTo;
   const totalCountPromise = canCountDirectly ? countFirestoreQuery(query) : Promise.resolve(null);
@@ -270,12 +281,16 @@ async function loadPayments(
   >();
   const ambiguousRequestIds = new Set<string>();
 
-  for (const chunk of chunkValues(providerRequestIds, 30)) {
-    const snapshot = await adminDb
-      .collection(COLLECTIONS.payments)
-      .where("providerRequestId", "in", chunk)
-      .get();
+  const paymentSnapshots = await Promise.all(
+    chunkValues(providerRequestIds, 30).map((chunk) =>
+      adminDb
+        .collection(COLLECTIONS.payments)
+        .where("providerRequestId", "in", chunk)
+        .get(),
+    ),
+  );
 
+  for (const snapshot of paymentSnapshots) {
     for (const document of snapshot.docs) {
       const data = document.data();
       const providerRequestId = optionalDocumentId(

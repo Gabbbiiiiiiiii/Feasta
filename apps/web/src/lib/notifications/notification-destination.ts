@@ -33,8 +33,8 @@ export function resolveNotificationDestination(
     return "/provider/tax-profile";
   }
 
-  if (role === "provider" && type === "special_request" && collection === "specialrequests" && relatedId) {
-    return "/provider/special-requests";
+  if (role === "provider" && type === "special_request" && collection === "specialrequests") {
+    return "/provider/requests";
   }
 
   if (

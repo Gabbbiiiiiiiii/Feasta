@@ -7,14 +7,14 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
-import {ProviderPaymentsClient} from "@/app/provider/payments/provider-payments-client";
 import {PageHeading} from "@/components/layout/page-heading";
 import {ProviderCompletedBookingsReport} from "@/components/provider/reports/provider-completed-bookings-report";
+import {ProviderPaymentsReport} from "@/components/provider/reports/provider-payments-report";
 import {ProviderPremiumAnalyticsPanel} from "@/components/provider/reports/provider-premium-analytics-panel";
-import {getProviderBookingPage} from "@/lib/provider/bookings/provider-booking-service";
-import {getProviderFinanceOverview} from "@/lib/provider/payments/provider-finance-service";
-import {getProviderPaymentPage} from "@/lib/provider/payments/provider-payment-service";
 import type {ProviderPaymentFilter} from "@/lib/provider/payments/provider-payment-types";
+import {getProviderCompletedBookingsReport} from "@/lib/provider/reports/provider-completed-bookings-report-service";
+import {getProviderPaymentsReport} from "@/lib/provider/reports/provider-payments-report-service";
+import {parseProviderDateFilterFromParams} from "@/lib/provider/reports/provider-report-dates";
 import {getProviderSubscriptionAnalytics} from "@/lib/provider/subscription/provider-subscription-analytics-service";
 import {getProviderSubscriptionWorkspace} from "@/lib/provider/subscription/provider-subscription-service";
 import {cn} from "@/lib/utils";
@@ -39,12 +39,6 @@ function parseReportTab(raw: string | undefined): ReportTab {
   return "payments";
 }
 
-function parseIsoDateParam(raw: string | undefined): string | null {
-  if (!raw || !/^\d{4}-\d{2}-\d{2}$/u.test(raw)) return null;
-  const parsed = Date.parse(`${raw}T00:00:00Z`);
-  return Number.isFinite(parsed) ? raw : null;
-}
-
 export default async function ProviderReportsPage({
   searchParams,
 }: ProviderReportsPageProps) {
@@ -57,38 +51,32 @@ export default async function ProviderReportsPage({
     ? (requestedStatus as ProviderPaymentFilter)
     : "all";
 
-  const parsedFrom = parseIsoDateParam(firstParam(params.dateFrom));
-  const parsedTo = parseIsoDateParam(firstParam(params.dateTo));
-  const validRange = !parsedFrom || !parsedTo || parsedFrom <= parsedTo;
-  const dateFrom = validRange ? parsedFrom : null;
-  const dateTo = validRange ? parsedTo : null;
+  const initialDateFilter = parseProviderDateFilterFromParams({
+    preset: firstParam(params.preset),
+    startDate: firstParam(params.startDate),
+    endDate: firstParam(params.endDate),
+    dateFrom: firstParam(params.dateFrom),
+    dateTo: firstParam(params.dateTo),
+  });
 
   let workspace: Awaited<ReturnType<typeof getProviderSubscriptionWorkspace>>;
   let tabContent: React.ReactNode;
 
   if (activeTab === "completed") {
-    const [resolvedWorkspace, completedPage] = await Promise.all([
+    const [resolvedWorkspace, completedReport] = await Promise.all([
       getProviderSubscriptionWorkspace(),
-      getProviderBookingPage({
-        status: "completed",
-        secondary: "completed",
-        pageSize: 20,
-        cursor: null,
-        dateFrom,
-        dateTo,
-      }),
+      getProviderCompletedBookingsReport(initialDateFilter),
     ]);
     workspace = resolvedWorkspace;
     tabContent = (
-      <ProviderCompletedBookingsReport
-        initialPage={completedPage}
-        initialDateFrom={dateFrom ?? ""}
-        initialDateTo={dateTo ?? ""}
-      />
+      <ProviderCompletedBookingsReport initialPayload={completedReport} />
     );
   } else if (activeTab === "analytics") {
     workspace = await getProviderSubscriptionWorkspace();
-    const analytics = await getProviderSubscriptionAnalytics(workspace);
+    const analytics = await getProviderSubscriptionAnalytics(
+      workspace,
+      initialDateFilter,
+    );
     tabContent = (
       <ProviderPremiumAnalyticsPanel
         analytics={analytics}
@@ -96,24 +84,16 @@ export default async function ProviderReportsPage({
       />
     );
   } else {
-    const initialFilters = {
-      status: paymentStatus,
-      pageSize: 10,
-      cursor: null,
-    } as const;
-    const [resolvedWorkspace, initialPage, initialFinance] = await Promise.all([
+    const [resolvedWorkspace, initialPaymentsReport] = await Promise.all([
       getProviderSubscriptionWorkspace(),
-      getProviderPaymentPage(initialFilters),
-      getProviderFinanceOverview(),
+      getProviderPaymentsReport({
+        ...initialDateFilter,
+        status: paymentStatus,
+      }),
     ]);
     workspace = resolvedWorkspace;
     tabContent = (
-      <ProviderPaymentsClient
-        initialFilters={initialFilters}
-        initialPage={initialPage}
-        initialFinance={initialFinance}
-        hideHeading
-      />
+      <ProviderPaymentsReport initialPayload={initialPaymentsReport} />
     );
   }
 

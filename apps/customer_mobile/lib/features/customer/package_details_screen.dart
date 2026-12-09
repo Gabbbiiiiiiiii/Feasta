@@ -19,7 +19,6 @@ import '../../shared/widgets/loading_skeleton.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
 import 'event_customization_screen.dart';
 import 'best_fit_controller.dart';
-import 'special_request_screen.dart';
 import '../../core/helpers/booking_preparation.dart';
 
 class PackageDetailsScreen extends StatefulWidget {
@@ -138,51 +137,6 @@ class _PackageDetailsScreenState extends State<PackageDetailsScreen> {
         });
       }
     }
-  }
-
-  Future<void> _openSpecialRequest() async {
-    if (_checkingPackage || _checkingPhoneForBooking) return;
-    if (isGuestUser) {
-      final loggedIn = await requireLogin(
-        context,
-        message:
-            'Please log in or create an account to submit a special request.',
-      );
-      if (!loggedIn || !mounted) return;
-    }
-
-    setState(() => _checkingPhoneForBooking = true);
-
-    bool verifiedForBooking = false;
-    try {
-      final verify =
-          widget.bookingEligibilityCheck ?? requireVerifiedPhoneForBooking;
-      verifiedForBooking = await verify(context);
-    } catch (_) {
-      if (mounted) {
-        FeastaSnackbars.show(
-          context,
-          message: 'Could not verify your booking eligibility. Please retry.',
-          tone: FeastaSnackbarTone.error,
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _checkingPhoneForBooking = false);
-      }
-    }
-
-    if (!mounted ||
-        !verifiedForBooking ||
-        !(ModalRoute.of(context)?.isCurrent ?? false)) {
-      return;
-    }
-
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => SpecialRequestForm(package: eventPackage),
-      ),
-    );
   }
 
   Future<void> _customizeEvent() async {
@@ -479,13 +433,6 @@ class _PackageDetailsScreenState extends State<PackageDetailsScreen> {
         onPressed: _checkingPackage || _checkingPhoneForBooking
             ? null
             : _customizeEvent,
-        onSpecialRequest:
-            {'catering', 'both'}.contains(provider.providerServiceType) &&
-                specialRequestDropOffPrice(eventPackage) != null
-            ? (_checkingPackage || _checkingPhoneForBooking
-                  ? null
-                  : _openSpecialRequest)
-            : null,
       ),
     );
   }
@@ -1271,12 +1218,10 @@ class _PackageBottomAction extends StatelessWidget {
   const _PackageBottomAction({
     required this.price,
     required this.onPressed,
-    required this.onSpecialRequest,
     this.unitLabel = 'Package price',
   });
 
   final double price;
-  final VoidCallback? onSpecialRequest;
   final String unitLabel;
   final VoidCallback? onPressed;
 
@@ -1332,19 +1277,14 @@ class _PackageBottomAction extends StatelessWidget {
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [priceSummary, const SizedBox(height: 8), button,
-                  if (onSpecialRequest != null) OutlinedButton(onPressed: onSpecialRequest, child: const Text("Special Request"))],
+                children: [priceSummary, const SizedBox(height: 8), button],
               );
             }
             return Row(
               children: [
                 Expanded(flex: 4, child: priceSummary),
                 const SizedBox(width: 12),
-                Expanded(flex: 6, child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [button, if (onSpecialRequest != null) OutlinedButton(onPressed: onSpecialRequest, child: const Text("Special Request"))],
-                )),
+                Expanded(flex: 6, child: button),
               ],
             );
           },

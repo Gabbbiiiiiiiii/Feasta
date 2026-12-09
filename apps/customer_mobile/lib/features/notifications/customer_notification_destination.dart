@@ -7,7 +7,6 @@ library;
 final _safeDocumentId = RegExp(r'^[A-Za-z0-9_-]{1,160}$');
 
 enum CustomerNotificationDestinationKind {
-  specialRequest,
   chatRoom,
   bookingDetail,
   bookingsList,
@@ -35,10 +34,9 @@ CustomerNotificationDestination? resolveCustomerNotificationDestination({
   final id = _safeRelatedId(relatedId);
 
   if (normalizedType == 'special_request') {
-    return collection == 'specialrequests' && id != null
-        ? CustomerNotificationDestination(
-            CustomerNotificationDestinationKind.specialRequest,
-            relatedId: id,
+    return collection == 'specialrequests'
+        ? const CustomerNotificationDestination(
+            CustomerNotificationDestinationKind.bookingsList,
           )
         : null;
   }

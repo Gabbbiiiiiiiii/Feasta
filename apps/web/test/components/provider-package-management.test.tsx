@@ -10,9 +10,9 @@ import {uploadProviderServiceImage} from "@/lib/provider/provider-media-client";
 
 vi.mock("@/app/provider/packages/dish-library-actions",()=>({loadDishLibrary:async()=>({revision:1,categories:["Chicken","House Drinks"],dishes:[{id:"chicken",name:"Provider chicken dish",category:"Chicken"},{id:"drink",name:"Lemonade",category:"House Drinks"}]})}));
 async function openSavedDishChooser(){fireEvent.click(screen.getByRole("button",{name:"Choose from Dish List"}));return within(await screen.findByRole("dialog",{name:"Dish Library"}));}
-const mocks = vi.hoisted(() => ({createV2: vi.fn(), list: vi.fn(), publish: vi.fn(), archive: vi.fn(), load: vi.fn(), account: vi.fn()}));
+const mocks = vi.hoisted(() => ({createV2: vi.fn(), list: vi.fn(), publish: vi.fn(), archive: vi.fn(), unarchive: vi.fn(), deleteArchived: vi.fn(), load: vi.fn(), account: vi.fn()}));
 vi.mock("@/lib/provider/provider-package-v2-client", () => ({packageV2Enabled:false,packageV2PublicationEnabled:false,createV2PackageDraft:mocks.createV2,hasPendingV2Draft:()=>false}));
-vi.mock("@/lib/provider/provider-package-client", () => ({listProviderPackages: mocks.list, publishProviderPackage: mocks.publish, archiveProviderPackage: mocks.archive, createProviderPackage: vi.fn(), updateProviderPackage: vi.fn()}));
+vi.mock("@/lib/provider/provider-package-client", () => ({listProviderPackages: mocks.list, publishProviderPackage: mocks.publish, archiveProviderPackage: mocks.archive, unarchiveProviderPackage: mocks.unarchive, deleteArchivedProviderPackage: mocks.deleteArchived, createProviderPackage: vi.fn(), updateProviderPackage: vi.fn()}));
 vi.mock("@/app/provider/packages/menu-actions", () => ({loadProviderMenuAction: mocks.load, saveProviderMenuAction: vi.fn()}));
 vi.mock("@/app/provider/packages/setup-gallery-actions", () => ({
   loadPrivateProviderSetupGalleryV2Action: vi.fn().mockResolvedValue({
@@ -112,8 +112,10 @@ beforeEach(() => {
   vi.mocked(updateProviderPackage).mockReset();
   vi.mocked(uploadProviderServiceImage).mockReset();
   mocks.list.mockReset().mockResolvedValue(records);
-  mocks.publish.mockReset().mockResolvedValue({success: true});
-  mocks.archive.mockReset().mockResolvedValue({success: true});
+  mocks.publish.mockReset().mockResolvedValue({success: true, packageId: "newest", status: "published"});
+  mocks.archive.mockReset().mockResolvedValue({success: true, packageId: "newest", status: "archived"});
+  mocks.unarchive.mockReset().mockResolvedValue({success: true, packageId: "newest", status: "draft"});
+  mocks.deleteArchived.mockReset().mockResolvedValue({success: true, packageId: "newest", status: "archived"});
   mocks.load.mockReset().mockResolvedValue(menu);
 });
 const cardNames = () => screen.getAllByRole("article").map((element) => element.getAttribute("aria-label"));
@@ -382,16 +384,20 @@ it("renders real package metrics, media, prices, guests and lifecycle actions", 
   expect(within(draft).getByRole("img")).toHaveAttribute("src", base.imageUrls![0]);
   expect(within(draft).getByText("20–80 guests")).toBeVisible();
   expect(within(draft).getByText(/12,000/)).toBeVisible();
-  expect(within(draft).getByText("20% Down Payment")).toBeVisible();
+  expect(within(draft).getByText("Down Payment")).toBeVisible();
   expect(within(draft).getByRole("button", {name: `Edit ${base.name}`})).toBeEnabled();
+  expect(within(draft).getByRole("button", {name: `Delete ${base.name}`})).toBeEnabled();
   const published = screen.getByRole("article", {name: "Alpha wedding"});
   expect(within(published).getByRole("img")).toHaveAttribute("src", base.imageUrl);
   expect(within(published).getByRole("button", {name: "Edit Alpha wedding"})).toBeEnabled();
   expect(within(published).queryByRole("button", {name: /Publish/})).not.toBeInTheDocument();
   expect(within(published).getByRole("button", {name: "Archive Alpha wedding"})).toBeEnabled();
+  expect(within(published).queryByRole("button", {name: "Delete Alpha wedding"})).not.toBeInTheDocument();
   const archived = screen.getByRole("article", {name: "Beta reunion"});
-  expect(within(archived).getByRole("img", {name: "No package image"})).toBeVisible();
-  expect(within(archived).queryByRole("button")).not.toBeInTheDocument();
+  expect(within(archived).getByText("Package image")).toBeVisible();
+  expect(within(archived).getByRole("button", {name: "Unarchive Beta reunion"})).toBeEnabled();
+  expect(within(archived).getByRole("button", {name: "Delete Beta reunion"})).toBeEnabled();
+  expect(within(archived).queryByRole("button", {name: "Edit Beta reunion"})).not.toBeInTheDocument();
 });
 
 it("filters loaded records by actual events, status, name and description, and clears empty results", async () => {
@@ -443,6 +449,16 @@ it("uses existing confirmed mutations and reloads summary counts", async () => {
   await user.click(screen.getByRole("button", {name: "Archive package"}));
   await waitFor(() => expect(mocks.archive).toHaveBeenCalledWith(base.id));
   await waitFor(() => expect(screen.getByRole("region", {name: "Archived"})).toHaveTextContent("2"));
+  await user.click(screen.getByRole("button", {name: `Unarchive ${base.name}`}));
+  mocks.list.mockResolvedValue(records.map((item) => item.id === base.id ? {...item, status: "draft"} : item));
+  await user.click(screen.getByRole("button", {name: "Unarchive to draft"}));
+  await waitFor(() => expect(mocks.unarchive).toHaveBeenCalledWith(base.id));
+  await waitFor(() => expect(screen.getByRole("region", {name: "Drafts"})).toHaveTextContent("1"));
+  await user.click(screen.getByRole("button", {name: `Delete ${base.name}`}));
+  mocks.list.mockResolvedValue(records.filter((item) => item.id !== base.id));
+  await user.click(screen.getByRole("button", {name: "Delete package"}));
+  await waitFor(() => expect(mocks.deleteArchived).toHaveBeenCalledWith(base.id));
+  await waitFor(() => expect(screen.getByRole("region", {name: "Total packages"})).toHaveTextContent("2"));
 });
 
 it("offers creation from the truthful empty state", async () => {
@@ -502,31 +518,31 @@ it.each([
   }
 });
 
-it("keeps six packages per page and resets pagination after filtering and sorting", async () => {
+it("keeps eight packages per page and resets pagination after filtering and sorting", async () => {
   const user = userEvent.setup();
-  mocks.list.mockResolvedValue(Array.from({length: 8}, (_, index) => ({
+  mocks.list.mockResolvedValue(Array.from({length: 10}, (_, index) => ({
     ...base, id: `page-${index}`, name: `Package ${index + 1}`,
-    status: index < 6 ? "draft" : "published",
-    eventType: index < 6 ? "birthday" : "wedding",
+    status: index < 8 ? "draft" : "published",
+    eventType: index < 8 ? "birthday" : "wedding",
   })));
   render(<ProviderPackagesClient {...props} />);
   await screen.findByRole("article", {name: "Package 1"});
-  expect(cardNames()).toHaveLength(6);
+  expect(cardNames()).toHaveLength(8);
   await user.click(screen.getByRole("button", {name: "Next"}));
-  expect(cardNames()).toEqual(["Package 7", "Package 8"]);
+  expect(cardNames()).toEqual(["Package 9", "Package 10"]);
   fireEvent.change(screen.getByLabelText("Sort packages"), {target: {value: "oldest"}});
-  expect(cardNames()).toEqual(["Package 8", "Package 7", "Package 6", "Package 5", "Package 4", "Package 3"]);
+  expect(cardNames()).toEqual(["Package 10", "Package 9", "Package 8", "Package 7", "Package 6", "Package 5", "Package 4", "Package 3"]);
   await user.click(screen.getByRole("button", {name: "Next"}));
   fireEvent.change(screen.getByLabelText("Status"), {target: {value: "published"}});
-  expect(cardNames()).toEqual(["Package 8", "Package 7"]);
+  expect(cardNames()).toEqual(["Package 10", "Package 9"]);
   expect(screen.queryByRole("navigation", {name: "Package pagination"})).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Status"), {target: {value: ""}});
   fireEvent.change(screen.getByLabelText("Event type"), {target: {value: "wedding"}});
   expect(cardNames()).toHaveLength(2);
   fireEvent.change(screen.getByLabelText("Event type"), {target: {value: ""}});
   await user.click(screen.getByRole("button", {name: "Next"}));
-  fireEvent.change(screen.getByLabelText("Search packages"), {target: {value: "Package 8"}});
-  await waitFor(() => expect(cardNames()).toEqual(["Package 8"]));
+  fireEvent.change(screen.getByLabelText("Search packages"), {target: {value: "Package 10"}});
+  await waitFor(() => expect(cardNames()).toEqual(["Package 10"]));
   expect(mocks.list).toHaveBeenCalledTimes(1);
 });
 

@@ -13,6 +13,8 @@ const toneBorderClasses: Record<StatusTone, string> = {
 
 const statusMap: Record<string, {label: string; tone: StatusTone}> = {
   draft: {label: "Draft", tone: "neutral"},
+  published: {label: "Published", tone: "success"},
+  archived: {label: "Archived", tone: "neutral"},
   pending: {label: "Pending", tone: "warning"},
   pending_provider_approval: {label: "Awaiting provider", tone: "warning"},
   needs_provider_replacement: {label: "Provider rejected", tone: "destructive"},

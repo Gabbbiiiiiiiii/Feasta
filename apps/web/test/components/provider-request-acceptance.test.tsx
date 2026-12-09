@@ -70,6 +70,10 @@ describe("provider request acceptance copy", () => {
     render(<ProviderRequestsClient initialRequests={[request({status})]} />);
     expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByRole("columnheader").map(cell => cell.textContent)).toEqual(["Customer", "Event", "Event Date", "Status", "Action"]);
+    expect(screen.getAllByText("Fiesta").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/6:00\s*PM/u).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("button", {name: "View Ana Reyes"}).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", {name: "View Details for Ana Reyes"})).not.toBeInTheDocument();
   });
   it("accepts the selected request through the trusted action and closes details", async () => {
     const user = userEvent.setup();
@@ -85,7 +89,7 @@ describe("provider request acceptance copy", () => {
     const user = userEvent.setup();
     detail.mockRejectedValueOnce(new Error("offline"));
     render(<ProviderRequestsClient initialRequests={[request()]} />);
-    await user.click(screen.getAllByRole("button", {name: "View Details for Ana Reyes"})[0]);
+    await user.click(screen.getAllByRole("button", {name: "View Ana Reyes"})[0]);
     expect(await screen.findByText("This booking request could not be loaded. Please refresh or try again.")).toBeVisible();
     expect(screen.queryByRole("button", {name: "Accept Request"})).toBeNull();
   });
@@ -113,6 +117,8 @@ describe("provider request acceptance copy", () => {
   it("combines filters and search, paginates, and clears search while retaining status", async () => {
     load.mockReset().mockResolvedValue({requests: [], nextCursor: "older", hasMore: true, skippedMalformedCount: 0});
     render(<ProviderRequestsClient initialFilters={{status: "accepted", search: "buffet", cursor: null}} />);
+    expect(screen.getByRole("button", {name: "Active"})).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", {name: "Accepted"})).not.toBeInTheDocument();
     await act(async () => {fireEvent.submit(screen.getByRole("search"));});
     expect(load).toHaveBeenLastCalledWith({status: "accepted", search: "buffet", cursor: null});
     expect(screen.getByText("No matches in this part of your history")).toBeVisible();
@@ -164,7 +170,7 @@ describe("provider request acceptance copy", () => {
     expect(screen.getByRole("button", {name: "All"})).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText(/Page 1/)).toBeVisible();
     expect(screen.getByRole("button", {name: "Previous"})).toBeDisabled();
-    await user.click(screen.getAllByRole("button", {name: "View Details for Ana Reyes"})[0]);
+    await user.click(screen.getAllByRole("button", {name: "View Ana Reyes"})[0]);
     expect(detail).toHaveBeenCalledWith("request_one");
     expect(await screen.findByRole("dialog")).toBeVisible();
     expect(within(screen.getByRole("dialog")).getByText("Ana Reyes")).toBeVisible();
@@ -239,7 +245,7 @@ describe("provider request acceptance copy", () => {
     );
 
     detail.mockResolvedValue(request());
-    await user.click(screen.getAllByRole("button", {name: "View Details for Ana Reyes"})[0]);
+    await user.click(screen.getAllByRole("button", {name: "View Ana Reyes"})[0]);
     await user.click(await screen.findByRole("button", {name: "Accept Request"}));
 
     const dialog = screen.getByRole("dialog", {name: "Accept this request?"});
@@ -254,7 +260,7 @@ describe("provider request acceptance copy", () => {
     );
     expect(screen.getByRole("link", {name: "Set up payouts"})).toHaveAttribute(
       "href",
-      "/provider/reports?tab=payments",
+      "/provider/payments",
     );
     expect(screen.queryByText(/400/)).not.toBeInTheDocument();
     expect(screen.queryByText(/FAILED_PRECONDITION/)).not.toBeInTheDocument();
@@ -294,7 +300,7 @@ describe("provider request acceptance copy", () => {
     );
 
     detail.mockResolvedValue(request({paymentPolicy: "deposit_then_balance", downPaymentAmount: 2000, initialPaymentPresentation: providerInitialPaymentPresentation(savedPayment("deposit_eligible"))}));
-    await user.click(screen.getAllByRole("button", {name: "View Details for Ana Reyes"})[0]);
+    await user.click(screen.getAllByRole("button", {name: "View Ana Reyes"})[0]);
     await user.click(await screen.findByRole("button", {name: "Accept Request"}));
 
     expect(screen.getByRole("dialog", {name: "Accept this request?"})).toHaveTextContent(

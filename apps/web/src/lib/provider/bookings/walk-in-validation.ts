@@ -8,6 +8,7 @@ export function walkInInputError(name: string, value: string, now = Date.now()):
     case "event type":
     case "custom event type":
     case "custom service":
+    case "venue address":
       return /\p{L}/u.test(text) ? "" : "Enter a name that includes letters.";
     case "contact number":
       return /^09\d{9}$/.test(text)
@@ -26,6 +27,10 @@ export function walkInInputError(name: string, value: string, now = Date.now()):
       const earliest = today.toISOString().slice(0, 10);
       const latest = new Date(today.getTime() + 731 * 86400000).toISOString().slice(0, 10);
       return text < earliest || text > latest ? "Choose an event date within the next two years." : "";
+    }
+    case "agreement date": {
+      const today = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+      return text === today ? "" : "Agreement date must be today.";
     }
     default:
       return "";

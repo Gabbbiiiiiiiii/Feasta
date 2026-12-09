@@ -42,7 +42,7 @@ function form(overrides: Record<string, string> = {}) {
   for (const [name, value] of Object.entries({
     action: "create", "full name": "Sample Customer", "contact number": "09123456789",
     "event type": "Wedding", "event date": "2026-11-24", "start time": "09:00",
-    "end time": "12:00", "venue name": "Hall", "venue address": "Manila", "number of guests": "50",
+    "end time": "12:00", "venue address": "Manila", "number of guests": "50",
     "custom service": "Photography", "agreed price": "8000.25",
     "agreement date": "2026-11-19", "agreement time": "10:00", acknowledgment: "on", "submission key": id, ...overrides,
   })) data.set(name, value);
@@ -248,13 +248,34 @@ it("rejects a forged tier or a multi-price booking with no tier or agreed amount
   expect(mocks.create).not.toHaveBeenCalled();
 });
 
-it("records a custom event type with the single booking acknowledgment", async () => {
-  expect(await mutateWalkIn(form({"event type": "other", "custom event type": "Community celebration"})))
+it("records the selected event type with the single booking acknowledgment", async () => {
+  expect(await mutateWalkIn(form({"event type": "Corporate Event"})))
     .toHaveProperty("reference", id);
   expect(mocks.create).toHaveBeenCalledWith({id}, expect.objectContaining({
-    eventType: "Community celebration", customerAcknowledged: true,
+    eventType: "Corporate Event",
+    venueName: null,
+    venueAddress: "Manila",
+    eventLocation: null,
+    eventAddress: "Manila",
+    customerAcknowledged: true,
   }));
   expect(mocks.create.mock.calls[0][1]).not.toHaveProperty("customerRecordConsent");
+});
+
+it("records a create-custom occasion name", async () => {
+  expect(await mutateWalkIn(form({
+    "event type": "__create_custom_occasion__",
+    "custom event type": "Barangay Fiesta",
+  }))).toHaveProperty("reference", id);
+  expect(mocks.create).toHaveBeenCalledWith({id}, expect.objectContaining({
+    eventType: "Barangay Fiesta",
+  }));
+});
+
+it("rejects agreement dates that are not today", async () => {
+  expect(await mutateWalkIn(form({"agreement date": "2026-11-18"})))
+    .toEqual({error: "Agreement date must be today."});
+  expect(mocks.create).not.toHaveBeenCalled();
 });
 
 it("rejects a walk-in when the provider has no operating days configured", async () => {

@@ -88,11 +88,27 @@ describe("provider request search and pagination", () => {
     expect((await getProviderRequestPage({search})).requests).toHaveLength(1);
   });
   it("combines canonical status filters with search and leaves expired history in All", async () => {
-    mocks.documents = [document(0, {status: "accepted"}), document(1, {status: "rejected"}), document(2, {status: "cancelled"}), document(3, {status: "expired"}), document(4, {status: "waiting_for_down_payment"})];
-    expect((await getProviderRequestPage({status: "accepted", search: "buffet"})).requests.map(item => item.status)).toEqual(["accepted"]);
+    mocks.documents = [
+      document(0, {status: "accepted"}),
+      document(1, {status: "rejected"}),
+      document(2, {status: "cancelled"}),
+      document(3, {status: "expired"}),
+      document(4, {status: "waiting_for_down_payment"}),
+      document(5, {status: "confirmed"}),
+      document(6, {status: "completed"}),
+    ];
+    expect(
+      (await getProviderRequestPage({status: "accepted", search: "buffet"})).requests.map(
+        (item) => item.status,
+      ),
+    ).toEqual(["accepted", "waiting_for_down_payment", "confirmed"]);
     expect((await getProviderRequestPage({status: "rejected"})).requests.map(item => item.status)).toEqual(["rejected"]);
     expect((await getProviderRequestPage({status: "cancelled"})).requests.map(item => item.status)).toEqual(["cancelled"]);
     expect((await getProviderRequestPage()).requests.map(item => item.status)).toContain("expired");
+    expect((await getProviderRequestPage()).requests.map(item => item.status)).toContain("completed");
+    expect(
+      (await getProviderRequestPage({status: "accepted"})).requests.map((item) => item.status),
+    ).not.toContain("completed");
   });
   it("paginates without missing or duplicating results and binds cursors to provider and filters", async () => {
     mocks.documents = Array.from({length: 25}, (_, index) => document(index));

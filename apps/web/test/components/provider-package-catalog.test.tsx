@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({create: vi.fn(), update: vi.fn(), upload: vi.fn
 vi.mock("@/lib/provider/provider-package-client", () => ({
   createProviderPackage: mocks.create, updateProviderPackage: mocks.update,
   listProviderPackages: mocks.list, publishProviderPackage: vi.fn(), archiveProviderPackage: vi.fn(),
+  unarchiveProviderPackage: vi.fn(), deleteArchivedProviderPackage: vi.fn(),
 }));
 vi.mock("@/lib/provider/provider-media-client", () => ({uploadProviderServiceImage: mocks.upload}));
 
@@ -56,8 +57,8 @@ function goToStep(target: number) {
 
 describe("provider package modal and media", () => {
   it.each(["deposit_then_balance", "full_payment"] as const)("renders compact canonical %s terms", (paymentPolicy) => {
-    render(<ProviderPackageCard item={{...record, paymentPolicy, depositPercentage: paymentPolicy === "full_payment" ? 100 : 50, balanceDueDaysBeforeEvent: null}} onEdit={vi.fn()} onPublish={vi.fn()} onArchive={vi.fn()} />);
-    expect(screen.getByText(paymentPolicy === "full_payment" ? "Full Payment" : "50% Down Payment")).toBeVisible();
+    render(<ProviderPackageCard item={{...record, paymentPolicy, depositPercentage: paymentPolicy === "full_payment" ? 100 : 50, balanceDueDaysBeforeEvent: null}} onEdit={vi.fn()} onPublish={vi.fn()} onArchive={vi.fn()} onUnarchive={vi.fn()} onDelete={vi.fn()} />);
+    expect(screen.getByText(paymentPolicy === "full_payment" ? "Full payment" : "Down Payment")).toBeVisible();
     expect(screen.queryByText("Down payment")).not.toBeInTheDocument();
     expect(screen.queryByText("Balance due")).not.toBeInTheDocument();
     expect(screen.queryByText("Short notice")).not.toBeInTheDocument();

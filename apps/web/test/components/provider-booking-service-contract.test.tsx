@@ -82,6 +82,25 @@ describe("provider booking service contract", () => {
     expect(service).not.toContain("getProviderDashboardRecords");
   });
 
+  it("narrows Waiting for Payment candidates before payment joins", () => {
+    expect(service).toContain('status === "waiting_payment"');
+    expect(service).toContain('"waiting_for_down_payment"');
+    expect(service).toContain('"payment_processing"');
+    expect(service).toContain("chunkValues(providerRequestIds, 30).map");
+    const parsed = JSON.parse(indexes) as {
+      indexes: Array<{
+        collectionGroup: string;
+        fields: Array<{fieldPath: string; order?: string}>;
+      }>;
+    };
+    const paymentQueueIndex = parsed.indexes.find((index) =>
+      index.collectionGroup === "providerRequests" &&
+      index.fields.map((field) => `${field.fieldPath}:${field.order ?? ""}`).join(",") ===
+        "providerId:ASCENDING,status:ASCENDING,createdAt:DESCENDING,__name__:DESCENDING"
+    );
+    expect(paymentQueueIndex).toBeDefined();
+  });
+
   it("uses the canonical event timeline after ownership checks", () => {
     expect(service).toContain('.collection("timeline")');
     expect(service).toContain("requestData.providerId !== providerId");

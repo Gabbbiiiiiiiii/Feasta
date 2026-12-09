@@ -1,27 +1,83 @@
-import Link from "next/link";
-import {ArrowLeft, Plus} from "lucide-react";
+import {listWalkInOffers, getWalkInBooking} from "@/lib/provider/bookings/walk-in-booking-service";
+import {currentWalkInAgreement} from "@/lib/provider/bookings/walk-in-validation";
+import {validProviderCalendarDate} from "@/lib/provider/calendar/provider-calendar-types";
+import {getPackageOccasionOptions} from "@/lib/provider/package-occasion-options-service";
 
-import {Button} from "@/components/ui/button";
-import {WalkInBookingRecords, type WalkInSearch} from "./walk-in-booking-records";
+import {
+  WalkInBookingRecords,
+  WalkInDetails,
+  buildWalkInPrintSheet,
+  walkInRecordedLabel,
+  type WalkInSearch,
+} from "./walk-in-booking-records";
+import {WalkInPageClient} from "./walk-in-page-client";
 
-export default async function WalkInBookingsPage({searchParams}: {searchParams: Promise<WalkInSearch>}) {
+export default async function WalkInBookingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<WalkInSearch>;
+}) {
   const filters = await searchParams;
+  const reference =
+    typeof filters.reference === "string" ? filters.reference : undefined;
+  const openNew = filters.new === "1" || filters.new === "true";
+  const initialEventDate =
+    typeof filters.date === "string" && validProviderCalendarDate(filters.date)
+      ? filters.date
+      : undefined;
+
+  const [catalog, agreementDefaults, detail, occasionCatalog] = await Promise.all([
+    listWalkInOffers().then(
+      (packages) => ({packages, catalogUnavailable: false as const}),
+      () => ({packages: [], catalogUnavailable: true as const}),
+    ),
+    Promise.resolve(currentWalkInAgreement()),
+    reference ? getWalkInBooking(reference) : Promise.resolve(null),
+    getPackageOccasionOptions(),
+  ]);
+  const occasionOptions =
+    occasionCatalog?.options.map(({id, label}) => ({id, label})) ?? [];
+
+  const detailTitle = detail ? "Booking details" : "Walk-in booking details";
+  const detailDescription = detail
+    ? `Review the recorded walk-in booking for ${String(detail.booking.customerName ?? "this customer")}.`
+    : reference
+      ? "This walk-in booking could not be found."
+      : "Review the recorded walk-in booking.";
+  const detailMeta = detail
+    ? {
+        reference: detail.id,
+        status:
+          typeof detail.booking.status === "string" ? detail.booking.status : "unknown",
+        recordedLabel: walkInRecordedLabel(detail.booking) || null,
+      }
+    : null;
+  const printSheet = detail ? buildWalkInPrintSheet(detail.id, detail.booking) : null;
+
   return (
-    <div className="grid min-w-0 gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid gap-1">
-          {filters.reference && <Link className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-primary"
-            href="/provider/bookings/walk-in">
-            <ArrowLeft aria-hidden="true" className="size-3.5" /> Back to Walk-ins
-          </Link>}
-          <h1 className="text-2xl font-semibold">{filters.reference ? "Walk-in booking details" : "Walk-in Bookings"}</h1>
-          {!filters.reference && <p className="text-muted-foreground">View and manage bookings arranged outside FEASTA.</p>}
-        </div>
-        {!filters.reference && <Button asChild size="compact">
-          <Link href="/provider/bookings/walk-in/new"><Plus aria-hidden="true" className="size-4" /> New Walk-in</Link>
-        </Button>}
-      </header>
+    <WalkInPageClient
+      openNew={openNew}
+      initialEventDate={initialEventDate}
+      packages={catalog.packages}
+      catalogUnavailable={catalog.catalogUnavailable}
+      occasionOptions={occasionOptions}
+      agreementDefaults={agreementDefaults}
+      detailOpen={Boolean(reference)}
+      detailTitle={detailTitle}
+      detailDescription={detailDescription}
+      detailMeta={detailMeta}
+      printSheet={printSheet}
+      detail={
+        detail ? (
+          <WalkInDetails id={detail.id} booking={detail.booking} />
+        ) : reference ? (
+          <p className="rounded-card border border-border bg-card p-5">
+            Walk-in booking not found.
+          </p>
+        ) : null
+      }
+    >
       <WalkInBookingRecords filters={filters} />
-    </div>
+    </WalkInPageClient>
   );
 }

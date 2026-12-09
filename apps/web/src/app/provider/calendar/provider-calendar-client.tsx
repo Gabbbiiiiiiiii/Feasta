@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Eye,
   MapPin,
   Settings2,
   Ticket,
@@ -656,8 +657,18 @@ function CalendarEventCard({
   event: ProviderCalendarEvent;
   highlighted: boolean;
 }) {
-  const venue = [event.event.venueAddress, event.event.city]
-    .filter(Boolean).join(", ") || "Venue not provided";
+  const venueParts = [event.event.venueAddress, event.event.city].filter(
+    (part): part is string => Boolean(part),
+  );
+  const venueKeys = new Set<string>();
+  const venue = venueParts
+    .filter((part) => {
+      const key = part.trim().toLowerCase().replace(/\s+/g, " ");
+      if (!key || venueKeys.has(key)) return false;
+      venueKeys.add(key);
+      return true;
+    })
+    .join(", ") || "Venue not provided";
 
   return (
     <article className={`grid gap-4 rounded-lg border border-border p-4 ${highlighted ? "ring-2 ring-primary" : ""}`}>
@@ -693,7 +704,12 @@ function CalendarEventCard({
             : "Guest count not provided"} />
         <EventDetail icon={<MapPin className="size-4" />}
           label="Event venue / location" value={venue} />
-        <Link className="w-fit text-sm font-semibold text-primary hover:underline" href={bookingHref(event)}>View booking details</Link>
+        <Button asChild variant="ghost" size="compact" className="w-fit rounded-full font-semibold">
+          <Link href={bookingHref(event)} aria-label={`View booking for ${event.customer.name}`}>
+            <Eye aria-hidden="true" className="size-4" />
+            View
+          </Link>
+        </Button>
       </div>
     </article>
   );

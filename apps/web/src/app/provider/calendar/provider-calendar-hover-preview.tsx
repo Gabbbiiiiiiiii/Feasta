@@ -98,8 +98,18 @@ export function ProviderCalendarHoverPreview({
       </p>
       <div className="grid gap-3">
         {events.map((event) => {
-          const venue = [event.event.venueAddress, event.event.city]
-            .filter(Boolean).join(", ") || "Venue not provided";
+          const venueParts = [event.event.venueAddress, event.event.city].filter(
+            (part): part is string => Boolean(part),
+          );
+          const venueKeys = new Set<string>();
+          const venue = venueParts
+            .filter((part) => {
+              const key = part.trim().toLowerCase().replace(/\s+/g, " ");
+              if (!key || venueKeys.has(key)) return false;
+              venueKeys.add(key);
+              return true;
+            })
+            .join(", ") || "Venue not provided";
           const start = formatEventTime(event.event.eventTime) || "Start not provided";
           const end = formatEventTime(event.event.eventEndTime) || "End not provided";
           return (
