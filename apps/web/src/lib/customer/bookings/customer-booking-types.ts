@@ -38,6 +38,7 @@ export type CustomerRemainingBalanceStatus =
   | "cancelled";
 export type CustomerBookingProviderRequest = {
   arrangedPayment?: import("@/lib/payments/arranged-payment-view").ArrangedPaymentView | null;
+  discountSnapshot?: import("@feasta/shared-types").BookingDiscountSnapshot | null;
   serviceVat?: import("./customer-booking-service-vat").CustomerBookingServiceVat;
   specialOffer?: ReturnType<typeof import("./customer-booking-service-vat").specialOfferBreakdown>;
   lifecycle?: import("@/lib/presentation/booking-lifecycle").LifecycleEvidence;

@@ -29,6 +29,10 @@ import {
   authorizeOwnedPackage,
   authorizeProviderForPackageManagement,
 } from "./package-domain.js";
+import {
+  applyOfferingDiscountDetachInTransaction,
+  readOfferingDiscountForDetach,
+} from "../discounts/provider-discount-management.js";
 
 export const deleteArchivedProviderPackage = onCall(
   {
@@ -150,9 +154,19 @@ export const deleteArchivedProviderPackage = onCall(
           packageId,
           action: "deleted",
         });
+        const discountSnap = await readOfferingDiscountForDetach(
+          transaction,
+          db,
+          packageRecord.packageData,
+        );
 
         const status = packageRecord.status;
         recordMaintenanceAdmission(transaction, db);
+        applyOfferingDiscountDetachInTransaction(transaction, {
+          discountSnap,
+          targetType: "package",
+          targetId: packageId,
+        });
         transaction.update(
           packageReference,
           {
@@ -162,6 +176,7 @@ export const deleteArchivedProviderPackage = onCall(
             isPublished: false,
             providerPubliclyVisible: false,
             publishedAt: null,
+            activeDiscount: null,
             deletedAt: serverTimestamp(),
             deletedBy: actor.uid,
             deletionReason:

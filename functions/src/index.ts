@@ -117,6 +117,12 @@ export {
   deleteArchivedProviderPackage,
 } from "./packages/delete-archived-provider-package.js";
 export {
+  createProviderDiscount,
+  updateProviderDiscount,
+  setProviderDiscountStatus,
+  deleteProviderDiscount,
+} from "./discounts/provider-discount-management.js";
+export {
   publishProviderRefundPolicy,
 } from "./refund-policies/refund-policy-authoring.js";
 export {

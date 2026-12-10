@@ -39,6 +39,7 @@ import {providerContentCapabilities} from "@/lib/provider/provider-content-capab
 import {ProviderFavoriteControl} from "@/components/customer/favorites/provider-favorite-control";
 import {Badge} from "@/components/ui/badge";
 import type {PublicPackage} from "@/lib/customer/discovery/marketplace-types";
+import {resolveOfferingPricePresentation} from "@/lib/customer/discovery/offering-discount-display";
 import {
   humanizeProviderValue,
   providerServiceTypeLabel,
@@ -666,20 +667,38 @@ export function ProviderProfile({
                 </h3>
                 {service.pricingType === "custom_quote" ? (
                   <p className="mt-1 text-sm font-semibold">Request a quote</p>
-                ) : service.price !== undefined ? (
-                  <p className="mt-1 text-sm font-semibold">
-                    {phpFormatter.format(service.price)}
-                    {service.pricingType === "per_hour"
-                      ? " per hour"
-                      : service.pricingType === "per_guest"
-                        ? " per guest"
-                        : service.pricingType === "per_unit"
-                          ? " per unit"
-                          : service.pricingType === "fixed"
-                            ? " per booking"
-                            : ""}
-                  </p>
-                ) : null}
+                ) : service.price !== undefined ? (() => {
+                  const presented = resolveOfferingPricePresentation({
+                    amount: service.price,
+                    activeDiscount: service.activeDiscount,
+                  });
+                  return (
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold">
+                      <span>
+                        {phpFormatter.format(presented.discountedAmount ?? service.price)}
+                        {service.pricingType === "per_hour"
+                          ? " per hour"
+                          : service.pricingType === "per_guest"
+                            ? " per guest"
+                            : service.pricingType === "per_unit"
+                              ? " per unit"
+                              : service.pricingType === "fixed"
+                                ? " per booking"
+                                : ""}
+                      </span>
+                      {presented.activeDiscount && presented.originalAmount !== null ? (
+                        <>
+                          <span className="text-xs font-medium text-feasta-text-tertiary line-through">
+                            {phpFormatter.format(presented.originalAmount)}
+                          </span>
+                          <span className="rounded-full bg-primary-tint px-2 py-0.5 text-[11px] font-extrabold text-primary-strong">
+                            {presented.badgeLabel}
+                          </span>
+                        </>
+                      ) : null}
+                    </div>
+                  );
+                })() : null}
                 {service.description ? (
                   <p className="mt-2 break-words text-sm text-feasta-text-secondary">
                     {service.description}
@@ -999,6 +1018,7 @@ function PackageSection({
                           : (service.price ?? null),
                       paymentPolicy: fullPayment ? "full_payment" : null,
                       inclusions: [],
+                      ...(service.activeDiscount ? {activeDiscount: service.activeDiscount} : {}),
                     },
                   };
                 }),

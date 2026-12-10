@@ -1,4 +1,4 @@
-import type {AddonPricingType} from "@feasta/shared-types";
+import type {ActiveOfferingDiscount, AddonPricingType} from "@feasta/shared-types";
 import type {ServicePortfolio} from "@/lib/provider/service-portfolio";
 import type {FreelanceServiceDetails} from "@feasta/shared-types/freelance-service-details";
 import type {PublicPackage} from "@/lib/customer/discovery/marketplace-types";
@@ -22,5 +22,6 @@ export type PublicProviderDetail = {
     revision?: number;
     freelanceDetails?: FreelanceServiceDetails;
     portfolio?: ServicePortfolio;
+    activeDiscount?: ActiveOfferingDiscount | null;
   }[];
 };

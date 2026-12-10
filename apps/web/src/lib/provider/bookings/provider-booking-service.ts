@@ -492,6 +492,7 @@ function mapProviderBooking(
     bookingPolicy,
     balanceEnforcement: balanceEnforcementPresentation(request, "provider"),
     arrangedPayment,
+    discountSnapshot: parseBookingDiscountSnapshot(request.discountSnapshot),
     canResolveOverdueBalance,
     canConfirmDirectBalance,
     canCancelOverdueBalance,
@@ -1129,3 +1130,4 @@ function chunkValues<T>(
 }
 import {bookingPolicyV3Presentation} from "@/lib/payments/booking-policy-v3-presentation";
 import {arrangedPaymentView, isFlexibleArrangedPayment} from "@/lib/payments/arranged-payment-view";
+import {parseBookingDiscountSnapshot} from "@feasta/shared-types";

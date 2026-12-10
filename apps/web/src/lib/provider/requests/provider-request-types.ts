@@ -38,6 +38,7 @@ export type ProviderRequestService = {
 
 export type ProviderRequestListItem = {
   arrangedPayment?: import("@/lib/payments/arranged-payment-view").ArrangedPaymentView | null;
+  discountSnapshot?: import("@feasta/shared-types").BookingDiscountSnapshot | null;
   canOfferArrangedPayment?: boolean;
   arrangedBalanceCutoffAt?: string | null;
   arrangedAcceptanceCutoffAt?: string | null;

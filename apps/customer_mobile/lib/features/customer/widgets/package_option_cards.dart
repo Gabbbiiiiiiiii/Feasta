@@ -98,33 +98,104 @@ class ServiceOptionCards extends StatelessWidget {
                       spacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text(
-                          entry.value['price'] is num &&
-                                  knownPreparationPrice(
-                                    entry.value['price'] as num,
+                        Builder(
+                          builder: (context) {
+                            final rawPrice = entry.value['price'];
+                            if (rawPrice is! num || !knownPreparationPrice(rawPrice)) {
+                              return const Text(
+                                'Published price unavailable',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primaryStrong,
+                                ),
+                              );
+                            }
+                            final activeDiscount =
+                                package.activeDiscount != null &&
+                                    package.activeDiscount!.isCurrentlyActive()
+                                ? package.activeDiscount!
+                                : null;
+                            final isFixedOnPerPax =
+                                activeDiscount != null &&
+                                package.pricingModel == 'per_pax' &&
+                                activeDiscount.isFixedAmount;
+                            final displayPrice =
+                                activeDiscount != null && !isFixedOnPerPax
+                                ? activeDiscount.applyToSubtotal(
+                                    rawPrice.toDouble(),
                                   )
-                              ? FeastaPriceFormatter.format(
-                                  entry.value['price'] as num,
-                                )
-                              : 'Published price unavailable',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.primaryStrong,
-                          ),
+                                : rawPrice.toDouble();
+                            return Wrap(
+                              spacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  FeastaPriceFormatter.format(displayPrice),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primaryStrong,
+                                  ),
+                                ),
+                                if (activeDiscount != null && !isFixedOnPerPax)
+                                  Text(
+                                    FeastaPriceFormatter.format(rawPrice),
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      decoration: TextDecoration.lineThrough,
+                                      color: Colors.black54,
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
                         ),
                         if (package.pricingModel != null)
                           Text(package.priceUnitLabel),
                       ],
                     )
                   else ...[
-                    Text(
-                      entry.value['price'] is num &&
-                              knownPreparationPrice(entry.value['price'] as num)
-                          ? FeastaPriceFormatter.format(
-                              entry.value['price'] as num,
-                            )
-                          : 'Published price unavailable',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    Builder(
+                      builder: (context) {
+                        final rawPrice = entry.value['price'];
+                        if (rawPrice is! num || !knownPreparationPrice(rawPrice)) {
+                          return const Text(
+                            'Published price unavailable',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          );
+                        }
+                        final activeDiscount =
+                            package.activeDiscount != null &&
+                                package.activeDiscount!.isCurrentlyActive()
+                            ? package.activeDiscount!
+                            : null;
+                        final isFixedOnPerPax =
+                            activeDiscount != null &&
+                            package.pricingModel == 'per_pax' &&
+                            activeDiscount.isFixedAmount;
+                        final displayPrice =
+                            activeDiscount != null && !isFixedOnPerPax
+                            ? activeDiscount.applyToSubtotal(rawPrice.toDouble())
+                            : rawPrice.toDouble();
+                        return Wrap(
+                          spacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              FeastaPriceFormatter.format(displayPrice),
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            if (activeDiscount != null && !isFixedOnPerPax)
+                              Text(
+                                FeastaPriceFormatter.format(rawPrice),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  decoration: TextDecoration.lineThrough,
+                                  color: Colors.black54,
+                                ),
+                              ),
+                          ],
+                        );
+                      },
                     ),
                     if (package.pricingModel != null)
                       Text(

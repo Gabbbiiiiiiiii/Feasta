@@ -1,9 +1,14 @@
 import {
+  formatOfferingDiscountBadge,
+  isOfferingDiscountCurrentlyActive,
+} from "@feasta/shared-types";
+import {
   Archive,
   ArrowUpRight,
   PackageOpen,
   RotateCcw,
   Send,
+  Tag,
   Trash2,
   UsersRound,
 } from "lucide-react";
@@ -156,6 +161,14 @@ export function ProviderServiceCard({
             )}
           />
         </div>
+        {service.activeDiscount && isOfferingDiscountCurrentlyActive(service.activeDiscount) ? (
+          <div className="pointer-events-none absolute bottom-2.5 left-2.5">
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[10px] font-extrabold text-primary-foreground shadow-sm">
+              <Tag aria-hidden="true" className="size-3" />
+              {formatOfferingDiscountBadge(service.activeDiscount)} · {service.activeDiscount.title}
+            </span>
+          </div>
+        ) : null}
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-3">

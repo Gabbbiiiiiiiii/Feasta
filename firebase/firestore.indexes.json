@@ -17,6 +17,14 @@
       ]
     },
     {
+      "collectionGroup": "providerDiscounts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "providerId", "order": "ASCENDING"},
+        {"fieldPath": "createdAt", "order": "DESCENDING"}
+      ]
+    },
+    {
       "collectionGroup": "walkInBookings",
       "queryScope": "COLLECTION",
       "fields": [

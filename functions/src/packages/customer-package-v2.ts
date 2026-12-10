@@ -1,5 +1,6 @@
 import {isCurrentCustomerPackageV2, isV2PaymentPolicyValid,
   isCustomerProviderV2, isPackageWithinProviderV2} from "@feasta/shared-types/customer-package-v2";
+import {parseActiveOfferingDiscount} from "@feasta/shared-types/provider-discount";
 import {isDeepStrictEqual} from "node:util";
 import type {Transaction} from "firebase-admin/firestore";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
@@ -82,9 +83,11 @@ export async function requireCustomerPackageV2(tx: Transaction,
   const input = Object.fromEntries(fields.filter(k => Object.hasOwn(data, k))
     .map(k => [k, data[k]]));
   const parsed = parseV2DraftWrite({...input, idempotencyKey: "server_customer_read_v2"}, false, {allowEmptyDescription: true});
+  const activeDiscount = parseActiveOfferingDiscount(data.activeDiscount);
   return {...parsed.base, ...parsed.offer, ...resolved, sharedContractVersion: 2,
     ...(data.offerStructure !== undefined ? {offerStructure: data.offerStructure} : {}),
     ...(data.packageStyle !== undefined ? {packageStyle: data.packageStyle} : {}),
+    ...(activeDiscount ? {activeDiscount} : {}),
     providerId, revision: data.revision, publishedAt: data.publishedAt, status: "published", isActive: true, isPublished: true,
     providerPubliclyVisible: true, isDeleted: false,
     paymentTermsSchemaVersion: data.paymentTermsSchemaVersion,

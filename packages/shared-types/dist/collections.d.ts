@@ -12,6 +12,7 @@ export declare const FIRESTORE_COLLECTIONS: {
     readonly packages: "packages";
     readonly menuItems: "menuItems";
     readonly addons: "addons";
+    readonly providerDiscounts: "providerDiscounts";
     readonly mainEvents: "mainEvents";
     readonly providerRequests: "providerRequests";
     readonly providerRequestCancellationRequests: "providerRequestCancellationRequests";

@@ -47,6 +47,7 @@ import {foodChoiceSelectionError, reconcileFoodChoiceSelections} from "@/lib/cus
 
 
 import {formatEventTime} from "@/lib/presentation/event-time";
+import {computeBookingSubtotalDiscountPreview} from "@/lib/customer/discovery/offering-discount-display";
 import {
   DROP_OFF_END_TIME_LABEL,
   DROP_OFF_TIME_HELPER,
@@ -725,12 +726,17 @@ const submissionIdentityRef =
   const estimatedUnitServicePrice = customerPackageEstimate(offerSelection.serviceTier
     ? offerSelection.displayedServicePrice : packageRecord.price,
   Number(draft.guestCount), packageRecord.pricingModel);
-  const estimatedServicePrice =
+  const rawEstimatedServicePrice =
     estimatedUnitServicePrice !== null &&
     offerSelection.serviceTier === "drop_off" &&
     effectiveOrderQuantity > 1
       ? Math.round(Math.round(estimatedUnitServicePrice * 100) * effectiveOrderQuantity) / 100
       : estimatedUnitServicePrice;
+  const packageDiscountPreview = computeBookingSubtotalDiscountPreview({
+    originalSubtotal: rawEstimatedServicePrice,
+    activeDiscount: packageRecord.activeDiscount,
+  });
+  const estimatedServicePrice = packageDiscountPreview.discountedSubtotal;
 
   // Tier cards already display these published inclusions.
   const additionalIncludedServices = customization.services.filter((service) =>
@@ -762,12 +768,29 @@ const submissionIdentityRef =
         )
       : [];
 
+  const selectedEventServicesBreakdown = selectedEventServices.reduce(
+    (acc, service) => {
+      const preview = computeBookingSubtotalDiscountPreview({
+        originalSubtotal: service.price ?? null,
+        activeDiscount: service.activeDiscount,
+      });
+      return {
+        original: acc.original + (service.price ?? 0),
+        discount: acc.discount + preview.discountAmount,
+        discounted: acc.discounted + (preview.discountedSubtotal ?? 0),
+      };
+    },
+    {original: 0, discount: 0, discounted: 0},
+  );
   const selectedEventServicesSubtotal =
-    selectedEventServices.reduce(
-      (total, service) =>
-        total + (service.price ?? 0),
-      0,
-    );
+    Math.round(selectedEventServicesBreakdown.discounted * 100) / 100;
+  const totalPromoDiscountAmount =
+    Math.round(
+      (packageDiscountPreview.discountAmount +
+        selectedEventServicesBreakdown.discount) *
+        100,
+    ) / 100;
+  const promoDiscountLabel = packageDiscountPreview.activeDiscount?.title ?? null;
 
   const eventListSaveSignature = JSON.stringify([draftOwner, provider.id, packageRecord.id,
     packageRecord.revision, currentCustomizationSignature]);
@@ -2932,6 +2955,9 @@ function discardAndLeave() {
               }
               serviceTierLabel={bookingCustomizationReviewLabel(offerSelection.serviceTier)}
               displayedServicePrice={estimatedServicePrice}
+              originalPackageSubtotal={rawEstimatedServicePrice}
+              promoDiscountAmount={totalPromoDiscountAmount}
+              promoDiscountTitle={promoDiscountLabel}
               platformCommissionRateBps={platformCommissionRateBps}
               packageThemeName={
                 offerSelection.availableThemes.find(
@@ -3495,6 +3521,9 @@ function BookingReview({
   selectedEventServicesSubtotal,
   serviceTierLabel,
   displayedServicePrice,
+  originalPackageSubtotal = null,
+  promoDiscountAmount = 0,
+  promoDiscountTitle = null,
   platformCommissionRateBps,
   packageThemeName,
   themeNotes,
@@ -3545,6 +3574,9 @@ function BookingReview({
   serviceTierLabel: string | null;
 
   displayedServicePrice: number | null;
+  originalPackageSubtotal?: number | null;
+  promoDiscountAmount?: number;
+  promoDiscountTitle?: string | null;
 
   platformCommissionRateBps?: number;
 
@@ -3915,8 +3947,31 @@ function BookingReview({
           </h3>
 
           <div className="mt-5 grid gap-4">
-            <EstimateRow label="Estimated service price" value={displayedServicePrice}
-              detail={`${packageRecord.name} · ${eventDraft.guestCount} guests`} />
+            {promoDiscountAmount > 0 && originalPackageSubtotal !== null ? (
+              <>
+                <EstimateRow
+                  label="Original package price"
+                  value={originalPackageSubtotal}
+                  detail={`${packageRecord.name} · ${eventDraft.guestCount} guests`}
+                />
+                <EstimateRow
+                  label={
+                    promoDiscountTitle
+                      ? `Promo discount (${promoDiscountTitle})`
+                      : "Promo discount"
+                  }
+                  value={-promoDiscountAmount}
+                  detail="Applied automatically while promo is active"
+                />
+                <EstimateRow
+                  label="Discounted package price"
+                  value={displayedServicePrice}
+                />
+              </>
+            ) : (
+              <EstimateRow label="Estimated service price" value={displayedServicePrice}
+                detail={`${packageRecord.name} · ${eventDraft.guestCount} guests`} />
+            )}
             <EstimateRow label="Selected FEASTA services" value={selectedEventServicesSubtotal} />
 
             <EstimateRow

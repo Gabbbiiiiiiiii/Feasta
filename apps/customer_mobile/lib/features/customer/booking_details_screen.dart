@@ -998,6 +998,53 @@ class _PaymentDetailsCardState extends State<PaymentDetailsCard> {
                   if (snapshot.hasData && requests.isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.md),
                     for (var index = 0; index < requests.length; index++) ...[
+                      if (requests[index].discountSnapshot != null)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+                          padding: const EdgeInsets.all(AppSpacing.sm),
+                          decoration: BoxDecoration(
+                            color: AppColors.primarySubtle,
+                            borderRadius: BorderRadius.circular(AppRadius.medium),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.2),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      requests[index].discountSnapshot!.items.length == 1
+                                          ? 'Promo applied: ${requests[index].discountSnapshot!.items.first.title}'
+                                          : '${requests[index].discountSnapshot!.items.length} promos applied',
+                                      style: AppTypography.caption.copyWith(
+                                        color: AppColors.primaryStrong,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '-${FeastaPriceFormatter.format(requests[index].discountSnapshot!.totalDiscountInCentavos / 100)}',
+                                    style: AppTypography.caption.copyWith(
+                                      color: AppColors.primaryStrong,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Original subtotal: ${FeastaPriceFormatter.format(requests[index].discountSnapshot!.originalServiceSubtotalInCentavos / 100)} · Discounted: ${FeastaPriceFormatter.format(requests[index].discountSnapshot!.discountedServiceSubtotalInCentavos / 100)}',
+                                style: AppTypography.caption.copyWith(
+                                  color: AppColors.secondaryTextAccessible,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (requests[index].arrangedPayment != null)
                         _ArrangedPaymentCard(
                           key: ValueKey(requests[index].arrangedPayment!.id),

@@ -10,6 +10,7 @@ import {
   Check,
   MapPin,
   PackageOpen,
+  Tag,
   TriangleAlert,
   UsersRound,
 } from "lucide-react";
@@ -36,6 +37,7 @@ import type {
   PublicPackageDetail,
 } from "@/lib/customer/discovery/marketplace-types";
 import {formatPackageOccasionLabels} from "@/lib/customer/discovery/package-occasion-labels";
+import {resolveOfferingPricePresentation} from "@/lib/customer/discovery/offering-discount-display";
 import {
   humanizeProviderValue,
 } from "@/lib/customer/providers/provider-catalog";
@@ -161,6 +163,11 @@ export function PackageDetail({
       : packageRecord.pricingModel === "per_bundle"
         ? "fixed bundle"
         : null;
+  const pricePresentation = resolveOfferingPricePresentation({
+    amount: packageRecord.price,
+    activeDiscount: packageRecord.activeDiscount,
+    pricingModel: packageRecord.pricingModel,
+  });
 
   return (
     <article className="grid min-w-0 gap-4 [overflow-wrap:anywhere] sm:gap-5">
@@ -280,13 +287,47 @@ export function PackageDetail({
           </p>
 
           <div className="mt-1.5 flex flex-wrap items-baseline gap-2">
-            <PriceDisplay amount={packageRecord.price} />
+            <PriceDisplay amount={pricePresentation.discountedAmount} />
+            {pricePresentation.activeDiscount &&
+            !pricePresentation.isFixedTotalOnPerPax &&
+            pricePresentation.originalAmount !== null ? (
+              <span className="text-sm font-semibold text-feasta-text-tertiary line-through tabular-nums">
+                {new Intl.NumberFormat("en-PH", {
+                  style: "currency",
+                  currency: "PHP",
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                }).format(pricePresentation.originalAmount)}
+              </span>
+            ) : null}
             {pricingUnitLabel ? (
               <span className="text-xs font-medium text-feasta-text-secondary">
                 {pricingUnitLabel}
               </span>
             ) : null}
           </div>
+
+          {pricePresentation.activeDiscount ? (
+            <div className="mt-3 grid gap-1 rounded-xl border border-primary/20 bg-primary-tint/45 p-3 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-primary-strong">
+                <Tag aria-hidden="true" className="size-3.5 shrink-0" />
+                <span>{pricePresentation.badgeLabel}</span>
+                <span>·</span>
+                <span>{pricePresentation.promoTitle}</span>
+              </div>
+              <p className="text-feasta-text-secondary">
+                {pricePresentation.isFixedTotalOnPerPax
+                  ? "Applied once to your package booking subtotal at checkout."
+                  : "Discount applied automatically when you submit your booking."}
+                {pricePresentation.endsAtLabel ? ` Valid until ${pricePresentation.endsAtLabel} (Manila).` : ""}
+              </p>
+              {pricePresentation.remainingSlots !== null ? (
+                <p className="font-bold text-primary-strong">
+                  {pricePresentation.remainingSlots} of {pricePresentation.activeDiscount.maxBookings} promo slot{pricePresentation.remainingSlots === 1 ? "" : "s"} left
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="mt-3">
             <PackagePaymentTerms compact source={packageRecord} />
@@ -379,7 +420,13 @@ export function PackageDetail({
                   : "mt-3.5 grid gap-3 sm:grid-cols-2"
               }
             >
-              {serviceOptions.map(({tier, option}) => (
+              {serviceOptions.map(({tier, option}) => {
+                const tierPrice = resolveOfferingPricePresentation({
+                  amount: option.price,
+                  activeDiscount: packageRecord.activeDiscount,
+                  pricingModel: packageRecord.pricingModel,
+                });
+                return (
                 <article
                   key={tier}
                   className={
@@ -396,7 +443,19 @@ export function PackageDetail({
                       {cateringPackageServiceTierDescription(tier)}
                     </p>
                     <div className="mt-2.5 flex flex-wrap items-baseline gap-1.5 border-t border-feasta-divider pt-2.5">
-                      <PriceDisplay amount={option.price} />
+                      <PriceDisplay amount={tierPrice.discountedAmount} />
+                      {tierPrice.activeDiscount &&
+                      !tierPrice.isFixedTotalOnPerPax &&
+                      tierPrice.originalAmount !== null ? (
+                        <span className="text-xs font-semibold text-feasta-text-tertiary line-through tabular-nums">
+                          {new Intl.NumberFormat("en-PH", {
+                            style: "currency",
+                            currency: "PHP",
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          }).format(tierPrice.originalAmount)}
+                        </span>
+                      ) : null}
                       {pricingUnitLabel ? (
                         <span className="text-xs text-feasta-text-secondary">
                           {pricingUnitLabel}
@@ -428,7 +487,8 @@ export function PackageDetail({
                     </ul>
                   ) : null}
                 </article>
-              ))}
+                );
+              })}
             </div>
           </section>
         ) : null}

@@ -16,6 +16,8 @@ import {
 import {
   ADDON_PRICING_TYPES,
   isServiceCategoryCode,
+  parseActiveOfferingDiscount,
+  type ActiveOfferingDiscount,
   type AddonPricingType,
   type ServiceCategoryCode,
 } from "@feasta/shared-types";
@@ -78,6 +80,7 @@ export type ProviderService = {
   isAvailable: boolean;
   isPublished: boolean;
   isDeleted: boolean;
+  activeDiscount?: ActiveOfferingDiscount | null;
 };
 
 type ServiceMutationResponse = {
@@ -380,6 +383,9 @@ function parseProviderService(
 
     isDeleted:
       data.isDeleted === true,
+    activeDiscount: parseActiveOfferingDiscount(
+      data.activeDiscount,
+    ),
   };
 }
 

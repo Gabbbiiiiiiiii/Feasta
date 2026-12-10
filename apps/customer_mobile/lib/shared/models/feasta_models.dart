@@ -1,4 +1,5 @@
 import 'food_choice_v2.dart';
+import 'offering_discount.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../core/constants/status_constants.dart';
 import '../../core/enums/domain_enum_serializers.dart' as domain;
@@ -476,6 +477,7 @@ class PackageModel {
   final String status;
   final Map<String, Map<String, dynamic>> serviceOptions;
   final List<Map<String, dynamic>> themeOptions;
+  final OfferingDiscountModel? activeDiscount;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -516,6 +518,7 @@ class PackageModel {
     this.status = '',
     this.serviceOptions = const {},
     this.themeOptions = const [],
+    this.activeDiscount,
     required this.foodInclusions,
     required this.decorInclusions,
     required this.furnitureInclusions,
@@ -583,6 +586,7 @@ class PackageModel {
           : data['offerStructure'] == 'customizable' ? true
           : data['isCustomizable'] ?? true,
       isActive: data['isActive'] == true,
+      activeDiscount: OfferingDiscountModel.fromRecord(data['activeDiscount']),
       isPublished: data['isPublished'] == true,
       providerPubliclyVisible: data['providerPubliclyVisible'] == true,
       isDeleted: data['isDeleted'] != false,
@@ -792,6 +796,7 @@ class AddonModel {
   final bool isActive;
   final String providerBusinessName;
   final String providerType;
+  final OfferingDiscountModel? activeDiscount;
 
   AddonModel({
     int? revision,
@@ -808,6 +813,7 @@ class AddonModel {
     required this.isActive,
     required this.providerBusinessName,
     required this.providerType,
+    this.activeDiscount,
   }) : revision = _serviceRevision(revision);
 
   static int? _serviceRevision(Object? value) =>
@@ -850,6 +856,7 @@ class AddonModel {
           : 'addon_provider',
       isActive: true,
       isAvailable: true,
+      activeDiscount: OfferingDiscountModel.fromRecord(raw['activeDiscount']),
     );
   }
 
@@ -871,6 +878,7 @@ class AddonModel {
       isActive: data['isActive'] ?? true,
       providerBusinessName: data['providerBusinessName'] ?? '',
       providerType: data['providerType'] ?? 'catering_provider',
+      activeDiscount: OfferingDiscountModel.fromRecord(data['activeDiscount']),
     );
   }
 

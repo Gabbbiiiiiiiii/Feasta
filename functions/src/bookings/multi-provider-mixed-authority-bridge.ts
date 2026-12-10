@@ -13,6 +13,7 @@ import {evaluateSubmissionPaymentEligibility} from "../payments/initial-payment-
 import type {PreparedMultiProviderEligibilityItem} from "./multi-provider-payment-eligibility.js";
 import type {MultiProviderMixedSubmissionEnvelope} from "./multi-provider-submission-contract.js";
 import type {MultiProviderRefundRolloutSnapshot} from "./multi-provider-refund-preparation.js";
+import {resolveMixedProviderDiscounts} from "../discounts/booking-discount-resolver.js";
 
 /** Read-only authority bridge. Every authority and occupancy read uses the submission transaction. */
 export async function prepareTrustedMixedProviderSubmission(input: {
@@ -20,8 +21,9 @@ export async function prepareTrustedMixedProviderSubmission(input: {
   envelope: MultiProviderMixedSubmissionEnvelope; submissionTime: Date;
   loadRefundRollout: (transaction: Transaction) => Promise<MultiProviderRefundRolloutSnapshot>;
   platformCommissionRateBps?: number;
+  loadCappedTargetMirrors?: boolean;
 }) {
-  const {transaction, firestore, customerId, bookingId, envelope, submissionTime, platformCommissionRateBps} = input;
+  const {transaction, firestore, customerId, bookingId, envelope, submissionTime, platformCommissionRateBps, loadCappedTargetMirrors} = input;
   const eventDate = new Date(`${envelope.event.eventDate}T00:00:00+08:00`);
   const eventTime = String(envelope.event.eventTime);
   const eventEndTime = String(envelope.event.eventEndTime);
@@ -31,7 +33,15 @@ export async function prepareTrustedMixedProviderSubmission(input: {
       !Number.isFinite(submissionTime.getTime())) {
     throw new HttpsError("invalid-argument", "Mixed submission event is invalid.");
   }
-  const rows = await readTrustedMixedProviderSelections({transaction, firestore, envelope});
+  const rawRows = await readTrustedMixedProviderSelections({transaction, firestore, envelope});
+  const discountResolution = await resolveMixedProviderDiscounts(
+    transaction,
+    firestore,
+    rawRows,
+    submissionTime,
+    loadCappedTargetMirrors ?? true,
+  );
+  const rows = discountResolution.rows;
   const financials = prepareMixedProviderFinancials(rows, {platformCommissionRateBps});
   const cateringEligibility = new Map<string, PreparedMultiProviderEligibilityItem>();
   const items = [];
@@ -85,5 +95,5 @@ export async function prepareTrustedMixedProviderSubmission(input: {
         eventDate, eventTime, eventEndTime, guestCount, eventLocation: envelope.event.eventLocation}, existingBookings};
   })});
   return {eventDate, eventTime, eventEndTime, guestCount, rows, financials, eligibility: {items},
-    refunds, agreements, requests, occupancy, availability};
+    refunds, agreements, requests, occupancy, availability, discountResolution};
 }

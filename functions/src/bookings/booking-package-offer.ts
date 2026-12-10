@@ -76,6 +76,12 @@ const CLIENT_FINANCIAL_AUTHORITY_FIELDS = [
   "addOnPrice",
   "packageThemePrice",
   "themePrice",
+  "discountAmount",
+  "discountPercentage",
+  "discountId",
+  "discountSnapshot",
+  "activeDiscount",
+  "discountedSubtotal",
 ] as const;
 
 const SERVICE_TIER_LABELS: Record<

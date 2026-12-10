@@ -12,6 +12,10 @@ import {originalInitialPaymentDeadline} from "./initial-payment-reservation.js";
 import {paymentIdForProviderRequest} from "./payment-lifecycle.js";
 import {paymentIdForProviderRequestChoice} from "./payment-obligation.js";
 import {readInitialPaymentRollout} from "./initial-payment-rollout.js";
+import {
+  applyDiscountSlotReleaseInTransaction,
+  loadDiscountSlotReleaseContext,
+} from "../discounts/provider-discount-slot-release.js";
 
 type RecordData = Readonly<Record<string, unknown>>;
 export const INITIAL_EXPIRATION_SWEEP_LIMIT = 25;
@@ -93,12 +97,13 @@ export async function expireNeverAttemptedInitialPayment(providerRequestId: stri
       typeof request.providerId !== "string" || !request.providerId || request.providerId.includes("/")) return "invalid_relationship";
     const parentRef = db.collection("mainEvents").doc(mainEventId);
     const providerRef = db.collection("providers").doc(request.providerId);
-    const [parent, siblings, provider] = await Promise.all([
+    const [parent, siblings, provider, discountReleaseContext] = await Promise.all([
       transaction.get(parentRef),
       transaction.get(budget.maxEventRequests
         ? db.collection("providerRequests").where("mainEventId", "==", mainEventId).limit(budget.maxEventRequests + 1)
         : db.collection("providerRequests").where("mainEventId", "==", mainEventId)),
       transaction.get(providerRef),
+      loadDiscountSlotReleaseContext(transaction, db, request),
     ]);
     const mainEvent = parent.data();
     if (budget.maxEventRequests && siblings.size > budget.maxEventRequests) {
@@ -142,9 +147,18 @@ export async function expireNeverAttemptedInitialPayment(providerRequestId: stri
       return review("initial_payment_parent_transition_blocked");
     }
     const timestamp = serverTimestamp();
+    const discountReleaseFields = applyDiscountSlotReleaseInTransaction(
+      transaction,
+      {
+        context: discountReleaseContext,
+        reason: "initial_payment_expired",
+        now,
+      },
+    );
     transaction.update(reference, {status: "expired", expiredAt: decision.deadline,
       initialPaymentExpiredAt: decision.deadline, initialPaymentExpirationReason: INITIAL_EXPIRATION_REASON,
       initialPaymentExpirationRecordedAt: timestamp, lifecycleNextTransitionAt: null, remainingBalanceNextCheckAt: null,
+      ...discountReleaseFields,
       statusUpdatedAt: timestamp, updatedAt: timestamp});
     // Same provider serialization document used by acceptance and calendar updates.
     transaction.update(providerRef, {availabilityReservationUpdatedAt: timestamp});

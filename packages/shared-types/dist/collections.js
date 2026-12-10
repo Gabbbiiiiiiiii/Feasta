@@ -12,6 +12,7 @@ export const FIRESTORE_COLLECTIONS = {
     packages: "packages",
     menuItems: "menuItems",
     addons: "addons",
+    providerDiscounts: "providerDiscounts",
     mainEvents: "mainEvents",
     providerRequests: "providerRequests",
     providerRequestCancellationRequests: "providerRequestCancellationRequests",

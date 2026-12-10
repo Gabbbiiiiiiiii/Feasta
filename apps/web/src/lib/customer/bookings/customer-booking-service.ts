@@ -1,4 +1,5 @@
 import {arrangedPaymentView} from "@/lib/payments/arranged-payment-view";
+import {parseBookingDiscountSnapshot} from "@feasta/shared-types";
 import {projectInitialPaymentDeadline} from "./customer-booking-initial-payment-deadline";
 import {lifecycleEvidence, linkedLifecycleEvidence} from "@/lib/presentation/booking-lifecycle";
 import "server-only";
@@ -687,6 +688,7 @@ function mapProviderRequestDocument(
     serviceVat: customerBookingServiceVat(data),
     specialOffer: specialOfferBreakdown(data.acceptedSpecialOffer, Math.round(finiteNumber(data.amount) * 100), data.financialSnapshot),
     arrangedPayment,
+    discountSnapshot: parseBookingDiscountSnapshot(data.discountSnapshot),
     downPaymentAmount: arrangedAccepted
       ? arrangedPayment.upfrontInCentavos / 100
       : finiteNumber(data.downPaymentAmount),

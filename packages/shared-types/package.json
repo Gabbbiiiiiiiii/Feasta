@@ -64,6 +64,11 @@
       "types": "./dist/provider-subscription.d.cts",
       "import": "./dist/provider-subscription.cjs",
       "require": "./dist/provider-subscription.cjs"
+    },
+    "./provider-discount": {
+      "types": "./dist/provider-discount.d.cts",
+      "import": "./dist/provider-discount.cjs",
+      "require": "./dist/provider-discount.cjs"
     }
   },
   "scripts": {
@@ -96,6 +101,9 @@
       ],
       "provider-subscription": [
         "dist/provider-subscription.d.cts"
+      ],
+      "provider-discount": [
+        "dist/provider-discount.d.cts"
       ]
     }
   }

@@ -2,6 +2,7 @@ import 'best_fit_area.dart';
 import '../../shared/models/food_choice_v2.dart';
 import '../../shared/models/feasta_models.dart';
 import '../../shared/models/event_customization_data.dart';
+import '../../shared/models/offering_discount.dart';
 
 bool eligiblePreparationPackage(PackageModel package, String providerId) =>
     package.providerId == providerId &&
@@ -84,12 +85,20 @@ double? preparationEstimate(
   final effectiveMultiplier = package.pricingModel == 'per_pax'
       ? guests!
       : (serviceTier == 'drop_off' ? orderQuantity : 1);
-  var total = (base * 100).round() * effectiveMultiplier / 100;
-  if (total > 10000000) return null;
+  final rawPackageSubtotal = (base * 100).round() * effectiveMultiplier / 100;
+  if (rawPackageSubtotal > 10000000) return null;
+  var total = package.activeDiscount != null
+      ? package.activeDiscount!.applyToSubtotal(rawPackageSubtotal)
+      : rawPackageSubtotal;
   for (final addon in addons) {
     final price = addon['price'];
     if (price is! num || !knownPreparationPrice(price)) return null;
-    total += price;
+    final addonDiscount = OfferingDiscountModel.fromRecord(
+      addon['activeDiscount'],
+    );
+    total += addonDiscount != null
+        ? addonDiscount.applyToSubtotal(price.toDouble())
+        : price.toDouble();
   }
   return total.isFinite ? total : null;
 }

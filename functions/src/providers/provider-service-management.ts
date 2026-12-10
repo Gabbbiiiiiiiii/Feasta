@@ -50,6 +50,10 @@ import {PACKAGE_ACTIVE_CUSTOMER_BOOKING_STATUSES} from "../packages/package-doma
 
 import {parseFreelanceServiceDetails, supportsServicePackageDetails, type FreelanceServiceDetails} from "@feasta/shared-types/freelance-service-details";
 import {assertProviderCanPublishAddonService} from "../provider-subscription/provider-subscription-domain.js";
+import {
+  applyOfferingDiscountDetachInTransaction,
+  readOfferingDiscountForDetach,
+} from "../discounts/provider-discount-management.js";
 
 const COLLECTIONS = {
   providers: "providers",
@@ -875,6 +879,16 @@ export const archiveProviderService = onCall(
           serviceId,
           action: "archived",
         });
+        const discountSnap = await readOfferingDiscountForDetach(
+          transaction,
+          db,
+          current,
+        );
+        applyOfferingDiscountDetachInTransaction(transaction, {
+          discountSnap,
+          targetType: "addon",
+          targetId: serviceId,
+        });
 
         transaction.update(
           reference,
@@ -892,6 +906,9 @@ export const archiveProviderService = onCall(
               false,
 
             publishedAt:
+              null,
+
+            activeDiscount:
               null,
 
             archivedAt:
@@ -1259,6 +1276,16 @@ export const deleteProviderService = onCall(
           serviceId,
           action: "deleted",
         });
+        const discountSnap = await readOfferingDiscountForDetach(
+          transaction,
+          db,
+          current,
+        );
+        applyOfferingDiscountDetachInTransaction(transaction, {
+          discountSnap,
+          targetType: "addon",
+          targetId: serviceId,
+        });
 
         const status = current.status;
         const deletionReason =
@@ -1284,6 +1311,9 @@ export const deleteProviderService = onCall(
               false,
 
             publishedAt:
+              null,
+
+            activeDiscount:
               null,
 
             deletedAt:

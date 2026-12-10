@@ -43,6 +43,9 @@ import type {
 import type {
   ProviderAvailabilityRequest,
 } from "../provider-availability/validate-provider-availability.js";
+import {
+  resolveMultiProviderPackageDiscounts,
+} from "../discounts/booking-discount-resolver.js";
 
 type RequestType = "catering" | "addon";
 
@@ -72,6 +75,7 @@ type Input = {
   ) => TrustedRequest;
 
   platformCommissionRateBps?: number;
+  loadCappedTargetMirrors?: boolean;
 };
 
 function reject(message: string): never {
@@ -116,6 +120,7 @@ export async function prepareTrustedMultiProviderSubmission(
     loadRefundRollout,
     classifyTrustedRequest,
     platformCommissionRateBps,
+    loadCappedTargetMirrors,
   } = input;
 
   if (
@@ -172,15 +177,24 @@ export async function prepareTrustedMultiProviderSubmission(
     return reject("Shared event date is invalid.");
   }
 
-  const rows = await readTrustedMultiProviderPackages({
+  const rawRows = await readTrustedMultiProviderPackages({
     transaction,
     firestore,
     envelope,
   });
 
-  if (rows.length !== envelope.selections.length) {
+  if (rawRows.length !== envelope.selections.length) {
     return reject("Trusted package inventory is incomplete.");
   }
+
+  const discountResolution = await resolveMultiProviderPackageDiscounts(
+    transaction,
+    firestore,
+    rawRows,
+    submissionTime,
+    loadCappedTargetMirrors ?? true,
+  );
+  const rows = discountResolution.rows;
 
   const entries = rows.map((row) => ({
     providerId: row.providerId,
@@ -294,5 +308,6 @@ export async function prepareTrustedMultiProviderSubmission(
     requests,
     occupancy,
     availability,
+    discountResolution,
   };
 }

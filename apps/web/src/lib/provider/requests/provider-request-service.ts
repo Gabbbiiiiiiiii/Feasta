@@ -1,4 +1,5 @@
 import {arrangedPaymentView} from "@/lib/payments/arranged-payment-view";
+import {parseBookingDiscountSnapshot} from "@feasta/shared-types";
 import "server-only";
 import {parseBookingCancellationCutoffView} from "../cancellation-cutoff-view";
 import {requestPackageSnapshot} from "./provider-request-package-snapshot";
@@ -315,6 +316,7 @@ function mapProviderRequest(
   return {
     initialPaymentPresentation: providerInitialPaymentPresentation(data),
     arrangedPayment: arrangedPaymentView(data.arrangedPaymentOffer),
+    discountSnapshot: parseBookingDiscountSnapshot(data.discountSnapshot),
     arrangedBalanceCutoffAt: timestampIso(data.remainingBalanceDueAt),
     arrangedAcceptanceCutoffAt: timestampIso(data.hardPaymentDeadlineAt),
     serviceSubtotalInCentavos: serviceSubtotalCentavos,

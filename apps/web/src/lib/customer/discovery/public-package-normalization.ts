@@ -1,3 +1,4 @@
+import {parseActiveOfferingDiscount} from "@feasta/shared-types";
 import {parseFoodChoiceGroupsV2} from "@/lib/provider/food-choice-groups-v2";
 import type {
   PublicPackage,
@@ -151,6 +152,9 @@ export function normalizePublicPackage(
     maximumGuests: validGuestRange ? maximumGuests : null,
     foodInclusions: safeTextList([value.foodInclusions], 50, 160),
     inclusions,
+    ...(parseActiveOfferingDiscount(value.activeDiscount)
+      ? {activeDiscount: parseActiveOfferingDiscount(value.activeDiscount)}
+      : {}),
   };
 }
 

@@ -1,7 +1,7 @@
 import type {ServicePortfolio} from "@/lib/provider/service-portfolio";
 import type {FreelanceServiceDetails} from "@feasta/shared-types/freelance-service-details";
 import type {FoodChoiceGroupV2} from "@feasta/shared-types/provider-package-v2";
-import type {ProviderEventType} from "@feasta/shared-types";
+import type {ActiveOfferingDiscount, ProviderEventType} from "@feasta/shared-types";
 
 import type {
   PackageServiceOptions,
@@ -48,6 +48,7 @@ export type PublicPackage = {
   detailHref?: string;
   priceSuffix?: string;
   unknownPriceLabel?: string;
+  activeDiscount?: ActiveOfferingDiscount | null;
 };
 
 export type PublicPackageCustomization = {
@@ -79,6 +80,7 @@ export type PublicEventService = {
   price: number | null;
   imageUrl: string | null;
   source: "catering_provider" | "feasta_addon_provider";
+  activeDiscount?: ActiveOfferingDiscount | null;
 };
 
 export type PublicEventServicePage = {

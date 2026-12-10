@@ -1,4 +1,5 @@
 import {BookingLifecycleStatus, BookingLifecycleText} from "@/components/shared/booking-lifecycle-status";
+import {BookingDiscountSummary} from "@/components/shared/booking-discount-summary";
 import {CustomerArrangedPayment} from "./customer-arranged-payment";
 import {Clock3, TriangleAlert} from "lucide-react";
 import {initialPaymentReminderDeadline} from "@/lib/customer/bookings/customer-booking-initial-payment-deadline";
@@ -117,6 +118,8 @@ function CustomerBookingProviderRequestCard({
       {request.arrangedPayment && <CustomerArrangedPayment key={request.arrangedPayment.id}
         offer={request.arrangedPayment} requestId={request.id} pendingRequest={request.status === "pending"}
         onChange={onArrangementUpdated} />}
+
+      <BookingDiscountSummary discountSnapshot={request.discountSnapshot} compact />
 
       <div className={cn(
         "rounded-xl border p-3",

@@ -3,6 +3,7 @@ import {
   CalendarDays,
   Check,
   PackageOpen,
+  Tag,
   UsersRound,
 } from "lucide-react";
 import Link from "next/link";
@@ -15,6 +16,7 @@ import {
 } from "@/lib/catering/catering-service-tier";
 import type {PublicPackage} from "@/lib/customer/discovery/marketplace-types";
 import {formatPackageOccasionLabels} from "@/lib/customer/discovery/package-occasion-labels";
+import {resolveOfferingPricePresentation} from "@/lib/customer/discovery/offering-discount-display";
 import {humanizeProviderValue} from "@/lib/customer/providers/provider-catalog";
 import {providerProfileHref} from "@/lib/customer/providers/provider-query";
 import {
@@ -68,6 +70,11 @@ export function PublicPackageCard({
   const occasionLabels = packageRecord.eventType
     ? formatPackageOccasionLabels(packageRecord, humanizeProviderValue)
     : [];
+  const pricePresentation = resolveOfferingPricePresentation({
+    amount: packageRecord.price,
+    activeDiscount: packageRecord.activeDiscount,
+    pricingModel: packageRecord.pricingModel,
+  });
 
   return (
     <article
@@ -119,6 +126,16 @@ export function PublicPackageCard({
         {occasionLabels.length > 0 ? (
           <span className="absolute left-2.5 top-2.5 max-w-[calc(100%-1.25rem)] break-words rounded-full border border-white/80 bg-white/95 px-2.5 py-1 text-[10px] font-extrabold leading-snug text-primary-strong shadow-sm backdrop-blur">
             {occasionLabels.join(", ")}
+          </span>
+        ) : null}
+
+        {pricePresentation.badgeLabel ? (
+          <span className="absolute bottom-2.5 left-2.5 inline-flex max-w-[calc(100%-1.25rem)] items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[10px] font-extrabold text-primary-foreground shadow-sm">
+            <Tag aria-hidden="true" className="size-3 shrink-0" />
+            <span className="truncate">
+              {pricePresentation.badgeLabel}
+              {pricePresentation.promoTitle ? ` · ${pricePresentation.promoTitle}` : ""}
+            </span>
           </span>
         ) : null}
       </div>
@@ -288,12 +305,26 @@ export function PublicPackageCard({
                   : "Package price"}
               </p>
 
-              <PriceDisplay
-                amount={packageRecord.price}
-                suffix={priceSuffix}
-                unknownLabel={unknownPriceLabel}
-                className={`mt-0.5 ${compact ? "[&>span:first-child]:text-lg" : ""}`}
-              />
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                <PriceDisplay
+                  amount={pricePresentation.discountedAmount}
+                  suffix={priceSuffix}
+                  unknownLabel={unknownPriceLabel}
+                  className={compact ? "[&>span:first-child]:text-lg" : ""}
+                />
+                {pricePresentation.activeDiscount &&
+                !pricePresentation.isFixedTotalOnPerPax &&
+                pricePresentation.originalAmount !== null ? (
+                  <span className="text-xs font-semibold text-feasta-text-tertiary line-through tabular-nums">
+                    {new Intl.NumberFormat("en-PH", {
+                      style: "currency",
+                      currency: "PHP",
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    }).format(pricePresentation.originalAmount)}
+                  </span>
+                ) : null}
+              </div>
             </div>
 
             {compact ? (

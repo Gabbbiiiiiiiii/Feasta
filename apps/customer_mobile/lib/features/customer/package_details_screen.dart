@@ -429,7 +429,12 @@ class _PackageDetailsScreenState extends State<PackageDetailsScreen> {
         ),
       ),
       bottomNavigationBar: _PackageBottomAction(
-        price: eventPackage.price,
+        price: (eventPackage.activeDiscount != null &&
+                eventPackage.activeDiscount!.isCurrentlyActive() &&
+                !(eventPackage.pricingModel == 'per_pax' &&
+                    eventPackage.activeDiscount!.isFixedAmount))
+            ? eventPackage.activeDiscount!.applyToSubtotal(eventPackage.price)
+            : eventPackage.price,
         unitLabel: eventPackage.priceUnitLabel,
         onPressed: _checkingPackage || _checkingPhoneForBooking
             ? null
@@ -850,15 +855,113 @@ class _PackageOverviewCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: AppSpacing.xxs),
-              FeastaPriceText(
-                amount: eventPackage.price,
-                decimalDigits: eventPackage.price % 1 == 0 ? 0 : 2,
-                semanticLabel:
-                    "${FeastaPriceFormatter.format(eventPackage.price, decimalDigits: eventPackage.price % 1 == 0 ? 0 : 2)} ${eventPackage.priceUnitLabel}",
-                style: AppTypography.pageTitle.copyWith(
-                  color: AppColors.primaryStrong,
-                  fontWeight: FontWeight.w900,
-                ),
+              Builder(
+                builder: (context) {
+                  final activeDiscount =
+                      eventPackage.activeDiscount != null &&
+                          eventPackage.activeDiscount!.isCurrentlyActive()
+                      ? eventPackage.activeDiscount!
+                      : null;
+                  final isFixedOnPerPax =
+                      activeDiscount != null &&
+                      eventPackage.pricingModel == 'per_pax' &&
+                      activeDiscount.isFixedAmount;
+                  final displayPrice = activeDiscount != null && !isFixedOnPerPax
+                      ? activeDiscount.applyToSubtotal(eventPackage.price)
+                      : eventPackage.price;
+                  final remainingSlots = activeDiscount?.remainingSlots;
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          FeastaPriceText(
+                            amount: displayPrice,
+                            decimalDigits: displayPrice % 1 == 0 ? 0 : 2,
+                            semanticLabel:
+                                "${FeastaPriceFormatter.format(displayPrice, decimalDigits: displayPrice % 1 == 0 ? 0 : 2)} ${eventPackage.priceUnitLabel}",
+                            style: AppTypography.pageTitle.copyWith(
+                              color: AppColors.primaryStrong,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          if (activeDiscount != null && !isFixedOnPerPax)
+                            Text(
+                              FeastaPriceFormatter.format(
+                                eventPackage.price,
+                                decimalDigits: eventPackage.price % 1 == 0 ? 0 : 2,
+                              ),
+                              style: AppTypography.body.copyWith(
+                                color: AppColors.secondaryTextAccessible,
+                                decoration: TextDecoration.lineThrough,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (activeDiscount != null) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(AppSpacing.sm),
+                          decoration: BoxDecoration(
+                            color: AppColors.primarySubtle,
+                            borderRadius: BorderRadius.circular(AppRadius.medium),
+                            border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.local_offer_outlined,
+                                    size: 16,
+                                    color: AppColors.primaryStrong,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Expanded(
+                                    child: Text(
+                                      '${activeDiscount.badgeLabel(perPaxTotal: isFixedOnPerPax)} · ${activeDiscount.title}',
+                                      style: AppTypography.caption.copyWith(
+                                        color: AppColors.primaryStrong,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                isFixedOnPerPax
+                                    ? 'Applied once to your package subtotal when you book.'
+                                    : 'Discount applies automatically when you submit your booking.',
+                                style: AppTypography.caption.copyWith(
+                                  color: AppColors.secondaryTextAccessible,
+                                ),
+                              ),
+                              if (remainingSlots != null) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  '$remainingSlots of ${activeDiscount.maxBookings} promo slot${remainingSlots == 1 ? '' : 's'} left',
+                                  style: AppTypography.caption.copyWith(
+                                    color: AppColors.primaryStrong,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: AppSpacing.md),
               Container(

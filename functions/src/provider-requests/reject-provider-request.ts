@@ -58,6 +58,10 @@ import {
 import {
   parseArrangedPaymentOffer,
 } from "./arranged-payment-offer.js";
+import {
+  applyDiscountSlotReleaseInTransaction,
+  loadDiscountSlotReleaseContext,
+} from "../discounts/provider-discount-slot-release.js";
 
 export const rejectProviderRequest = onCall(
   {
@@ -196,6 +200,7 @@ export const rejectProviderRequest = onCall(
             providerSnapshot,
             mainEventSnapshot,
             allRequestsSnapshot,
+            discountReleaseContext,
           ] = await Promise.all([
             transaction.get(
               providerReference,
@@ -207,6 +212,12 @@ export const rejectProviderRequest = onCall(
 
             transaction.get(
               allRequestsQuery,
+            ),
+
+            loadDiscountSlotReleaseContext(
+              transaction,
+              db,
+              requestData,
             ),
           ]);
 
@@ -276,6 +287,13 @@ export const rejectProviderRequest = onCall(
             // Do not block rejecting a pending request if historical offer metadata is malformed.
           }
 
+          const discountReleaseFields =
+            applyDiscountSlotReleaseInTransaction(transaction, {
+              context: discountReleaseContext,
+              reason: "provider_request_rejected",
+              now: new Date(),
+            });
+
           transaction.update(
             providerRequestReference,
             {
@@ -293,6 +311,7 @@ export const rejectProviderRequest = onCall(
                 "required",
 
               ...withdrawnOfferUpdate,
+              ...discountReleaseFields,
 
               updatedAt:
                 serverTimestamp(),

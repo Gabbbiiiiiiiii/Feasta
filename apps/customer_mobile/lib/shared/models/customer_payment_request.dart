@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'initial_payment_deadline.dart';
+import 'offering_discount.dart';
 import '../payments/booking_payment_projection.dart';
 import 'package:crypto/crypto.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -365,6 +366,7 @@ class CustomerProviderPaymentRequest {
     this.paidAt,
     this.deliveryIncluded = false,
     this.arrangedPayment,
+    this.discountSnapshot,
   });
 
   final String id;
@@ -398,6 +400,7 @@ class CustomerProviderPaymentRequest {
   final DateTime? paidAt;
   final bool deliveryIncluded;
   final CustomerArrangedPayment? arrangedPayment;
+  final BookingDiscountSnapshotModel? discountSnapshot;
 
   bool get canStartCheckout => checkoutOptions.isNotEmpty;
 
@@ -519,6 +522,7 @@ class CustomerProviderPaymentRequest {
       paidAt: _timestampDate(data['paidAt']),
       deliveryIncluded: hasQuote && quote['deliveryIncluded'] == true,
       arrangedPayment: CustomerArrangedPayment.fromRecord(data['arrangedPaymentOffer']),
+      discountSnapshot: BookingDiscountSnapshotModel.fromRecord(data['discountSnapshot']),
       checkoutOptions: _checkoutOptions(
         data,
         providerRequestId: document.id,

@@ -15,6 +15,8 @@ import {
 
 import {
   isServiceCategoryCode,
+  parseActiveOfferingDiscount,
+  type ActiveOfferingDiscount,
   type ServiceCategoryCode,
 } from "@feasta/shared-types";
 
@@ -140,6 +142,7 @@ export type ProviderPackage = {
   isActive: boolean;
   isPublished: boolean;
   providerPubliclyVisible: boolean;
+  activeDiscount?: ActiveOfferingDiscount | null;
 };
 
 type PackageMutationResponse = {
@@ -622,6 +625,9 @@ function parseProviderPackage(
     providerPubliclyVisible:
       data.providerPubliclyVisible ===
       true,
+    activeDiscount: parseActiveOfferingDiscount(
+      data.activeDiscount,
+    ),
   };
 }
 

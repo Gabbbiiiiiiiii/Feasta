@@ -39,6 +39,7 @@ import {
 } from "../cancellations/cancellation-policy-domain.js";
 
 import {prepareTrustedMixedProviderSubmission} from "./multi-provider-mixed-authority-bridge.js";
+import {applyDiscountReservationWritesInTransaction} from "../discounts/provider-discount-slot-release.js";
 
 type Identity = {customerId: string; emailVerified: boolean; phoneNumber: string | undefined};
 type Prepared = Awaited<ReturnType<typeof prepareTrustedMultiProviderSubmission>> |
@@ -73,6 +74,7 @@ function stable(value: unknown): string {
 async function authorizeAndPrepare(
   transaction: Transaction, firestore: Firestore, identity: Identity,
   envelope: ReturnType<typeof parse>["envelope"], bookingId: string, now: Date,
+  disclosureOnly = false,
 ) {
   const [user, customer] = await Promise.all([
     transaction.get(firestore.collection("users").doc(identity.customerId)),
@@ -101,13 +103,13 @@ async function authorizeAndPrepare(
   );
   const prepared = envelope.schemaVersion === 2
     ? await prepareTrustedMixedProviderSubmission({transaction, firestore, customerId: identity.customerId,
-      bookingId, envelope, submissionTime: now, platformCommissionRateBps, loadRefundRollout: async tx => {
+      bookingId, envelope, submissionTime: now, platformCommissionRateBps, loadCappedTargetMirrors: !disclosureOnly, loadRefundRollout: async tx => {
         const snapshot = await tx.get(firestore.collection("appSettings").doc(REFUND_POLICY_ROLLOUT_DOCUMENT_ID));
         return {exists: snapshot.exists, data: snapshot.data()};
       }})
     : await prepareTrustedMultiProviderSubmission({
     transaction, firestore, customerId: identity.customerId, bookingId, envelope, submissionTime: now,
-    platformCommissionRateBps,
+    platformCommissionRateBps, loadCappedTargetMirrors: !disclosureOnly,
     loadRefundRollout: async tx => {
       const snapshot = await tx.get(firestore.collection("appSettings").doc(REFUND_POLICY_ROLLOUT_DOCUMENT_ID));
       return {exists: snapshot.exists, data: snapshot.data()};
@@ -155,7 +157,7 @@ export async function submitAuthorizedMultiProviderBooking(
   if (disclosureOnly) {
     return firestore.runTransaction(async transaction => {
       const {prepared, adminCancellationPolicy} = await authorizeAndPrepare(
-        transaction, firestore, identity, envelope, bookingId, now,
+        transaction, firestore, identity, envelope, bookingId, now, true,
       );
       const providerDataById = new Map(
         prepared.rows.map((row) => [row.providerId, row.providerData]),
@@ -185,7 +187,7 @@ export async function submitAuthorizedMultiProviderBooking(
     firestore, customerId, clientRequestId: envelope.clientRequestId, submissionFingerprint: fingerprint,
     prepare: async transaction => {
       await assertNoCustomerBookingRestriction(transaction, firestore, customerId);
-      const {prepared, customer, user, rollout, adminCancellationPolicy} = await authorizeAndPrepare(transaction, firestore, identity, envelope, bookingId, now);
+      const {prepared, customer, user, rollout, adminCancellationPolicy} = await authorizeAndPrepare(transaction, firestore, identity, envelope, bookingId, now, false);
       const common = {
         bookingId, mainEventId: bookingId, customerId,
         customerFirstName: customer.firstName ?? "", customerLastName: customer.lastName ?? "",
@@ -237,8 +239,11 @@ export async function submitAuthorizedMultiProviderBooking(
               platformCommissionModel: PLATFORM_COMMISSION_MODEL_CUSTOMER_PAID_FLAT_V1,
             }
           : {};
+        const discountSnapshot =
+          prepared.discountResolution?.discountSnapshotsByProvider.get(row.providerId) ?? null;
         const data = {
           ...common, customTheme: selection.customTheme ?? "",
+          ...(discountSnapshot ? {discountSnapshot} : {}),
           themeChoice: selection.themeChoice ?? null,
           specialRequest: providerInstructions(selection, envelope.schemaVersion === 2 && marketplace !== null),
           willArrangeOwnAddOns: selection.willArrangeOwnAddOns ?? false,
@@ -348,6 +353,13 @@ export async function submitAuthorizedMultiProviderBooking(
           assertDeadline(prepared);
           // All authority reads and acknowledgement checks are complete before side effects.
           recordMaintenanceAdmission(transaction, firestore);
+          if (prepared.discountResolution && prepared.discountResolution.appliedDiscountIds.length > 0) {
+            applyDiscountReservationWritesInTransaction(transaction, {
+              appliedDiscountIds: prepared.discountResolution.appliedDiscountIds,
+              discountSnapshots: prepared.discountResolution.loadedDiscounts.discountSnapshots,
+              targetSnapshots: prepared.discountResolution.loadedDiscounts.targetSnapshots,
+            });
+          }
           const entry = {schemaVersion: 1 as const, kind: "submitted_booking" as const,
             occasionId: String(envelope.event.eventType), sourceId: bookingId, sourcePath: booking.reference.path};
           transaction.create(firestore.doc(occasionDependencyEntryPath(entry)), entry);

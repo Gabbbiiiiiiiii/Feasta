@@ -16,6 +16,7 @@ import {
   MessageSquareText,
   MessageSquareWarning,
   PackageOpen,
+  Percent,
   ScrollText,
   Settings2,
   ShieldCheck,
@@ -147,6 +148,13 @@ const providerServiceNavigation: NavigationLinkItem = {
 };
 
 const providerBusinessNavigation: readonly NavigationItem[] = [
+  {
+    kind: "link",
+    section: "My Business",
+    label: "Discounts",
+    href: "/provider/discounts",
+    icon: Percent,
+  },
   {
     kind: "link",
     section: "My Business",

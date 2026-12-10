@@ -4,6 +4,7 @@ import {readServicePortfolio} from "@/lib/provider/service-portfolio";
 import {readFreelanceServiceDetails, supportsServicePackageDetails} from "@feasta/shared-types/freelance-service-details";
 import {
   FIRESTORE_COLLECTIONS,
+  parseActiveOfferingDiscount,
 } from "@feasta/shared-types";
 
 import {adminDb} from "@/lib/firebase/admin";
@@ -227,6 +228,9 @@ export async function getPublicEventServices(
             cateringProviderId
               ? "catering_provider"
               : "feasta_addon_provider",
+          ...(candidate.data.pricingType === "fixed" && parseActiveOfferingDiscount(candidate.data.activeDiscount)
+            ? {activeDiscount: parseActiveOfferingDiscount(candidate.data.activeDiscount)}
+            : {}),
         }];
       },
     )

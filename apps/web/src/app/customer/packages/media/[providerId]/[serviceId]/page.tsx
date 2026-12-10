@@ -1,5 +1,6 @@
-import {CalendarDays, UsersRound} from "lucide-react";
+import {CalendarDays, Tag, UsersRound} from "lucide-react";
 import {notFound} from "next/navigation";
+import {resolveOfferingPricePresentation} from "@/lib/customer/discovery/offering-discount-display";
 
 import {DetailFact, packageGuestRange, PackageBackLink, PackageHero, PackageInclusions, PackageProvider, packageRequestClassName} from "@/components/customer/packages/package-detail-sections";
 import {MediaPackageBooking} from "@/components/customer/providers/media-package-booking";
@@ -38,6 +39,10 @@ export default async function MediaPackagePage({params}: {
   const priceUnit = service.pricingType === "per_hour" ? "per hour"
     : service.pricingType === "per_guest" ? "per guest"
       : service.pricingType === "per_unit" ? "per unit" : undefined;
+  const pricePresentation = resolveOfferingPricePresentation({
+    amount: service.price,
+    activeDiscount: service.activeDiscount,
+  });
 
   return (
     <article className="grid min-w-0 gap-5 [overflow-wrap:anywhere] sm:gap-6">
@@ -47,8 +52,39 @@ export default async function MediaPackagePage({params}: {
           <p className="text-[11px] font-extrabold uppercase tracking-[0.09em] text-feasta-text-tertiary">Package price</p>
           {service.price !== undefined ? (
             <div className="mt-2">
-              <PriceDisplay amount={service.price} />
+              <div className="flex flex-wrap items-baseline gap-2">
+                <PriceDisplay amount={pricePresentation.discountedAmount} />
+                {pricePresentation.activeDiscount && pricePresentation.originalAmount !== null ? (
+                  <span className="text-sm font-semibold text-feasta-text-tertiary line-through tabular-nums">
+                    {new Intl.NumberFormat("en-PH", {
+                      style: "currency",
+                      currency: "PHP",
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    }).format(pricePresentation.originalAmount)}
+                  </span>
+                ) : null}
+              </div>
               {priceUnit && <p className="text-xs text-feasta-text-secondary">{priceUnit}</p>}
+              {pricePresentation.activeDiscount ? (
+                <div className="mt-3 grid gap-1 rounded-xl border border-primary/20 bg-primary-tint/45 p-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-primary-strong">
+                    <Tag aria-hidden="true" className="size-3.5 shrink-0" />
+                    <span>{pricePresentation.badgeLabel}</span>
+                    <span>·</span>
+                    <span>{pricePresentation.promoTitle}</span>
+                  </div>
+                  <p className="text-feasta-text-secondary">
+                    Discount applies automatically when you submit your booking.
+                    {pricePresentation.endsAtLabel ? ` Valid until ${pricePresentation.endsAtLabel} (Manila).` : ""}
+                  </p>
+                  {pricePresentation.remainingSlots !== null ? (
+                    <p className="font-bold text-primary-strong">
+                      {pricePresentation.remainingSlots} of {pricePresentation.activeDiscount.maxBookings} promo slot{pricePresentation.remainingSlots === 1 ? "" : "s"} left
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : <p className="mt-2 font-bold">{service.pricingType === "custom_quote" ? "Request a quote" : "Price unavailable"}</p>}
           {bookable && service.revision !== undefined && (

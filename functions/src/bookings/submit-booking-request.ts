@@ -70,6 +70,19 @@ import {
   serverTimestamp,
 } from "../shared/timestamps.js";
 import {
+  buildBookingDiscountSnapshot,
+  readOfferingActiveDiscountId,
+  type FirestoreBookingDiscountSnapshot,
+} from "../discounts/provider-discount-domain.js";
+import {
+  loadBookingDiscountsInTransaction,
+  resolveOfferingDiscountFromLoaded,
+} from "../discounts/booking-discount-resolver.js";
+import {
+  applyDiscountReservationWritesInTransaction,
+} from "../discounts/provider-discount-slot-release.js";
+import type {BookingDiscountSnapshotItem} from "@feasta/shared-types/provider-discount";
+import {
   assertBookingSubmissionAllowed,
 } from "./booking-authorization.js";
 import {
@@ -879,6 +892,69 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
           const packageDownPaymentPercentage =
             packagePaymentTerms.depositRateBps / 100;
 
+          const alreadyLoadedTargets = new Map<
+            string,
+            typeof packageSnapshot
+          >();
+          if (cateringSelectionType === "package" && packageId && packageSnapshot.exists) {
+            alreadyLoadedTargets.set(`package:${packageId}`, packageSnapshot);
+          }
+          for (const addonSnap of addonSnapshots) {
+            if (addonSnap.exists) {
+              alreadyLoadedTargets.set(`addon:${addonSnap.id}`, addonSnap);
+            }
+          }
+
+          const loadedDiscounts = await loadBookingDiscountsInTransaction(
+            transaction,
+            db,
+            {
+              discountIds: [
+                cateringSelectionType === "package" && packageData
+                  ? readOfferingActiveDiscountId(packageData)
+                  : null,
+                ...addonSnapshots.map((snap) =>
+                  snap.exists ? readOfferingActiveDiscountId(snap.data()) : null,
+                ),
+              ],
+              loadCappedTargetMirrors: !disclosureOnly,
+              alreadyLoadedTargets,
+            },
+          );
+
+          const appliedAtTimestamp = Timestamp.fromDate(submissionTime);
+          const cateringDiscountItems: BookingDiscountSnapshotItem[] = [];
+          let originalPackagePrice = packagePrice;
+          if (cateringSelectionType === "package" && packageId && packageData) {
+            const origPkgCentavos = Math.round(packagePrice * 100);
+            const resolvedPkgDiscount = resolveOfferingDiscountFromLoaded({
+              loaded: loadedDiscounts,
+              offeringData: packageData,
+              targetType: "package",
+              targetId: packageId,
+              targetName: storedPackageName || "Catering package",
+              originalSubtotalInCentavos: origPkgCentavos,
+              now: submissionTime,
+            });
+            if (resolvedPkgDiscount.item) {
+              cateringDiscountItems.push(resolvedPkgDiscount.item);
+              originalPackagePrice = origPkgCentavos / 100;
+              packagePrice =
+                resolvedPkgDiscount.discountedSubtotalInCentavos / 100;
+            }
+          }
+
+          const marketplaceDiscountItemsByProvider = new Map<
+            string,
+            {
+              items: BookingDiscountSnapshotItem[];
+              originalSubtotalCentavos: number;
+              discountedSubtotalCentavos: number;
+            }
+          >();
+          let cateringOriginalAddonsCentavos = 0;
+          let cateringDiscountedAddonsCentavos = 0;
+
           const selectedAddOns =
             addonSnapshots.map(
               (snapshot): SelectedAddOn => {
@@ -921,11 +997,28 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                   );
                 }
 
-                const price =
+                const rawPrice =
                   requireStoredMoney(
                     addon.price,
                     "Add-on price",
                   );
+
+                const addonName =
+                  stringValue(addon.name) ||
+                  "Unnamed add-on";
+
+                const origAddonCentavos = Math.round(rawPrice * 100);
+                const resolvedAddonDiscount = resolveOfferingDiscountFromLoaded({
+                  loaded: loadedDiscounts,
+                  offeringData: addon,
+                  targetType: "addon",
+                  targetId: snapshot.id,
+                  targetName: addonName,
+                  originalSubtotalInCentavos: origAddonCentavos,
+                  now: submissionTime,
+                });
+                const price =
+                  resolvedAddonDiscount.discountedSubtotalInCentavos / 100;
 
                 const source: AddOnSource =
                   addonProviderId ===
@@ -933,15 +1026,40 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                     ? "catering_provider"
                     : "feasta_addon_provider";
 
+                if (source === "catering_provider") {
+                  cateringOriginalAddonsCentavos += origAddonCentavos;
+                  cateringDiscountedAddonsCentavos +=
+                    resolvedAddonDiscount.discountedSubtotalInCentavos;
+                  if (resolvedAddonDiscount.item) {
+                    cateringDiscountItems.push(resolvedAddonDiscount.item);
+                  }
+                } else {
+                  const bucket = marketplaceDiscountItemsByProvider.get(
+                    addonProviderId,
+                  ) ?? {
+                    items: [],
+                    originalSubtotalCentavos: 0,
+                    discountedSubtotalCentavos: 0,
+                  };
+                  bucket.originalSubtotalCentavos += origAddonCentavos;
+                  bucket.discountedSubtotalCentavos +=
+                    resolvedAddonDiscount.discountedSubtotalInCentavos;
+                  if (resolvedAddonDiscount.item) {
+                    bucket.items.push(resolvedAddonDiscount.item);
+                  }
+                  marketplaceDiscountItemsByProvider.set(
+                    addonProviderId,
+                    bucket,
+                  );
+                }
+
                 return {
                   addonId: snapshot.id,
                   providerId:
                     addonProviderId,
                   ownerId:
                     addonOwnerId,
-                  name:
-                    stringValue(addon.name) ||
-                    "Unnamed add-on",
+                  name: addonName,
                   category:
                     stringValue(
                       addon.category,
@@ -953,6 +1071,40 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                 };
               },
             );
+
+          const cateringDiscountSnapshot = buildBookingDiscountSnapshot({
+            items: cateringDiscountItems,
+            originalServiceSubtotalInCentavos:
+              Math.round(originalPackagePrice * 100) +
+              cateringOriginalAddonsCentavos,
+            discountedServiceSubtotalInCentavos:
+              Math.round(packagePrice * 100) +
+              cateringDiscountedAddonsCentavos,
+            appliedAt: appliedAtTimestamp,
+          });
+
+          const marketplaceDiscountSnapshotsByProvider = new Map<
+            string,
+            FirestoreBookingDiscountSnapshot
+          >();
+          for (const [mpProviderId, bucket] of marketplaceDiscountItemsByProvider.entries()) {
+            const snap = buildBookingDiscountSnapshot({
+              items: bucket.items,
+              originalServiceSubtotalInCentavos: bucket.originalSubtotalCentavos,
+              discountedServiceSubtotalInCentavos: bucket.discountedSubtotalCentavos,
+              appliedAt: appliedAtTimestamp,
+            });
+            if (snap) {
+              marketplaceDiscountSnapshotsByProvider.set(mpProviderId, snap);
+            }
+          }
+
+          const allAppliedDiscountIds: string[] = [
+            ...(cateringDiscountSnapshot?.reservedDiscountIds ?? []),
+            ...[...marketplaceDiscountSnapshotsByProvider.values()].flatMap(
+              (snap) => snap.reservedDiscountIds,
+            ),
+          ];
 
           const cateringAddOns =
             selectedAddOns.filter(
@@ -1759,6 +1911,7 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                 ),
               serviceSubtotalInCentavos:
                 cateringServiceSubtotalCentavos,
+              ...(cateringDiscountSnapshot ? {discountSnapshot: cateringDiscountSnapshot} : {}),
               platformFeeInCentavos:
                 cateringPlatformFeeCentavos,
               platformCommissionRateBps,
@@ -1872,6 +2025,7 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
 
               serviceSubtotalInCentavos:
                 cateringServiceSubtotalCentavos,
+              ...(cateringDiscountSnapshot ? {discountSnapshot: cateringDiscountSnapshot} : {}),
               platformFeeInCentavos:
                 cateringPlatformFeeCentavos,
               platformCommissionRateBps,
@@ -2037,6 +2191,9 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
 
                 serviceSubtotalInCentavos:
                   marketplaceFinancial.serviceSubtotalCentavos,
+                ...(marketplaceDiscountSnapshotsByProvider.has(marketplaceProviderId)
+                  ? {discountSnapshot: marketplaceDiscountSnapshotsByProvider.get(marketplaceProviderId)}
+                  : {}),
                 platformFeeInCentavos:
                   marketplaceFinancial.platformFeeCentavos,
                 platformCommissionRateBps,
@@ -2102,6 +2259,14 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                   COLLECTIONS.providerRequests,
               },
             );
+          }
+
+          if (allAppliedDiscountIds.length > 0) {
+            applyDiscountReservationWritesInTransaction(transaction, {
+              appliedDiscountIds: allAppliedDiscountIds,
+              discountSnapshots: loadedDiscounts.discountSnapshots,
+              targetSnapshots: loadedDiscounts.targetSnapshots,
+            });
           }
 
           writeAuditLogInTransaction(

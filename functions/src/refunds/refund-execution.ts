@@ -1,4 +1,8 @@
 import {Timestamp} from "firebase-admin/firestore";
+import {
+  applyDiscountSlotReleaseInTransaction,
+  loadDiscountSlotReleaseContext,
+} from "../discounts/provider-discount-slot-release.js";
 import {SYSTEM_BALANCE_REFUND_SOURCE} from "./system-balance-deadline-refund.js";
 import type {BalanceEnforcement} from "../payments/remaining-balance-enforcement-domain.js";
 import {PAYMONGO_SAFE_RETRY_WINDOW_MS} from "../payments/checkout-attempt-domain.js";
@@ -969,6 +973,15 @@ export async function approveCancellation(input: {
         }> =
           [];
 
+      const discountReleaseContext =
+        zeroRefund && providerRequest.paymentStatus === "unpaid"
+          ? await loadDiscountSlotReleaseContext(
+              transaction,
+              db,
+              providerRequest,
+            )
+          : null;
+
       if (!zeroRefund) {
         let reservationPlan;
 
@@ -1362,6 +1375,13 @@ export async function approveCancellation(input: {
         },
       );
 
+      const discountReleaseFields =
+        applyDiscountSlotReleaseInTransaction(transaction, {
+          context: discountReleaseContext,
+          reason: "customer_unpaid_cancellation",
+          now: new Date(),
+        });
+
       transaction.update(
         requestReference,
         {
@@ -1383,6 +1403,8 @@ export async function approveCancellation(input: {
             activeCancellationRequestId:
               null,
           },
+
+          ...discountReleaseFields,
 
           updatedAt:
             timestamp,

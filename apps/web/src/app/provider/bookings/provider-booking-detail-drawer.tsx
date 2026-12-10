@@ -568,6 +568,7 @@ export function ProviderBookingDetailDrawer({
                 <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Payment details
                 </h3>
+                <BookingDiscountSummary discountSnapshot={booking.discountSnapshot} compact />
                 {booking.specialOffer && <>
                   <AmountRow label="Agreed package price" amount={booking.specialOffer.subtotalInCentavos / 100} />
                   {booking.specialOffer.deliveryIncluded && <p className="text-xs text-muted-foreground">Delivery included</p>}
@@ -858,3 +859,4 @@ function formatDateValue(
 }
 import {BookingPolicySummary} from "@/components/shared/booking-policy-summary";
 import {ArrangedPaymentTerms} from "@/components/shared/arranged-payment-terms";
+import {BookingDiscountSummary} from "@/components/shared/booking-discount-summary";

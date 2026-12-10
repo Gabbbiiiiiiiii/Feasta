@@ -915,6 +915,14 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    match /providerDiscounts/{discountId} {
+      // Provider discount maintenance records are readable only by the owning
+      // provider or admin. Customers read the sanitized activeDiscount mirror
+      // on public packages and addons documents.
+      allow read: if ownsProviderFromExistingDocument() || isAdmin();
+      allow create, update, delete: if false;
+    }
+
     // ============================================================
     // mainEvents
     // ============================================================

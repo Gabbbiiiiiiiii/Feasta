@@ -1,7 +1,7 @@
 {
   "canonicalSource": "packages/shared-types",
   "archive": "feasta-shared-types-0.1.0.tgz",
-  "sha256": "74c64fcbf7375409c092f93b0b73ba62cb9fafeea693ecb3aaabf2ec2499d66f",
+  "sha256": "aa84b859c9ed2039d3a1399d8f12e59ae1aa384696f8cbbc9dced03638146029",
   "files": [
     "dist/authentication.d.ts",
     "dist/authentication.js",
@@ -37,6 +37,10 @@
     "dist/index.js",
     "dist/payment.d.ts",
     "dist/payment.js",
+    "dist/provider-discount.cjs",
+    "dist/provider-discount.d.cts",
+    "dist/provider-discount.d.ts",
+    "dist/provider-discount.js",
     "dist/provider-package-v2.cjs",
     "dist/provider-package-v2.d.cts",
     "dist/provider-registration.d.ts",

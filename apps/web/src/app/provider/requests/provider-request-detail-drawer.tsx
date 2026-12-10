@@ -2,6 +2,7 @@
 import {useState} from "react";
 import {ProviderRequestPackageDetails, SavedPackageLink} from "./provider-request-package-details";
 import {ProviderArrangedPayment} from "./provider-arranged-payment";
+import {BookingDiscountSummary} from "@/components/shared/booking-discount-summary";
 
 import {unavailableProviderInitialPayment} from "@/lib/provider/requests/provider-request-payment-presentation";
 import {formatEventTimeRange} from "@/lib/presentation/event-time";
@@ -608,6 +609,8 @@ export function ProviderRequestDetailDrawer({
                 </p>
                 <p className="text-xs leading-5 text-muted-foreground">{payment.explanation}</p>
               </div>
+
+              <BookingDiscountSummary discountSnapshot={request.discountSnapshot} compact />
 
               <div className="grid gap-1.5 rounded-xl border border-border/70 bg-muted/25 p-3 text-xs">
                 <p className="font-semibold text-foreground">

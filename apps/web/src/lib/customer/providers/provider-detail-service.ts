@@ -5,7 +5,7 @@ import {readFreelanceServiceDetails, supportsServicePackageDetails} from "@feast
 import {loadActiveLegacyOccasionIds} from "@/lib/customer/discovery/active-legacy-occasion-guard";
 import {verifiedPublicPackageV2} from "@/lib/customer/discovery/verified-package-v2";
 
-import {ADDON_PRICING_TYPES, FIRESTORE_COLLECTIONS} from "@feasta/shared-types";
+import {ADDON_PRICING_TYPES, FIRESTORE_COLLECTIONS, parseActiveOfferingDiscount} from "@feasta/shared-types";
 
 import {normalizePublicPackage} from "@/lib/customer/discovery/public-package-normalization";
 import {loadPublishedPackageCustomOccasions} from "@/lib/customer/discovery/package-custom-occasions-service";
@@ -140,6 +140,9 @@ function normalizePublicService(
     ...(price !== undefined && pricingType !== "custom_quote" ? {price} : {}),
     ...(portfolio?.photos.length ? {portfolio} : {}), name: data.name.trim().slice(0, 160),
     ...(freelanceDetails ? {freelanceDetails} : {}),
+    ...(pricingType === "fixed" && parseActiveOfferingDiscount(data.activeDiscount)
+      ? {activeDiscount: parseActiveOfferingDiscount(data.activeDiscount)}
+      : {}),
     description: typeof data.description === "string" ? data.description.trim().slice(0, 600) : null};
 }
 

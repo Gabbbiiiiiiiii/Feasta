@@ -3,7 +3,7 @@ import {loadActiveLegacyOccasionIds} from "@/lib/customer/discovery/active-legac
 import {verifiedPublicPackageV2} from "@/lib/customer/discovery/verified-package-v2";
 import {readServicePortfolio} from "@/lib/provider/service-portfolio";
 
-import {ADDON_PRICING_TYPES, FIRESTORE_COLLECTIONS} from "@feasta/shared-types";
+import {ADDON_PRICING_TYPES, FIRESTORE_COLLECTIONS, parseActiveOfferingDiscount} from "@feasta/shared-types";
 import {
   FieldPath,
   Filter,
@@ -259,6 +259,9 @@ async function loadPublicMediaMarketplacePackages(
       ...(priceSuffix ? {priceSuffix} : {}),
       ...(pricingType === "custom_quote"
         ? {unknownPriceLabel: "Request a quote"}
+        : {}),
+      ...(pricingType === "fixed" && parseActiveOfferingDiscount(candidate.data.activeDiscount)
+        ? {activeDiscount: parseActiveOfferingDiscount(candidate.data.activeDiscount)}
         : {}),
     };
     return [record];
