@@ -21,6 +21,7 @@ import {
 import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
 import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
 import {computeTotalPages, formatPageLabel} from "@/lib/pagination";
+import {formatEventTimeRange} from "@/lib/presentation/event-time";
 import type {
   ProviderBooking,
   ProviderBookingTimeline,
@@ -47,14 +48,19 @@ function formatPeso(pesos: number): string {
   }).format(pesos)}`;
 }
 
-function formatEventDate(iso: string, time?: string | null): string {
+function formatEventDate(
+  iso: string,
+  time?: string | null,
+  endTime?: string | null,
+): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "—";
   const formatted = new Intl.DateTimeFormat("en-PH", {
     dateStyle: "medium",
     timeZone: "Asia/Manila",
   }).format(new Date(ms));
-  return time ? `${formatted} · ${time}` : formatted;
+  const timeLabel = formatEventTimeRange(time, endTime) || time;
+  return timeLabel ? `${formatted} · ${timeLabel}` : formatted;
 }
 
 function formatEventLabel(value: string): string {
@@ -279,7 +285,7 @@ export function ProviderCompletedBookingsReport({
         header: "Event Date",
         cell: (booking) => (
           <span className="whitespace-nowrap text-sm text-muted-foreground">
-            {formatEventDate(booking.eventDate, booking.eventTime)}
+            {formatEventDate(booking.eventDate, booking.eventTime, booking.eventEndTime)}
           </span>
         ),
       },
@@ -506,7 +512,7 @@ export function ProviderCompletedBookingsReport({
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
                 <span>
-                  {formatEventDate(booking.eventDate, booking.eventTime)} ·{" "}
+                  {formatEventDate(booking.eventDate, booking.eventTime, booking.eventEndTime)} ·{" "}
                   {booking.guestCount.toLocaleString("en-PH")} pax
                 </span>
                 <Button

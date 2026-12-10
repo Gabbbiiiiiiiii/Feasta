@@ -1,5 +1,10 @@
 import {calculateInitialPaymentDeadlineV4, INITIAL_PAYMENT_DEADLINE_POLICY_VERSION} from "../payments/initial-payment-deadline.js";
-import {makeArrangedPaymentOffer, parseArrangedPaymentOffer, requireArrangedPaymentEligibility} from "./arranged-payment-offer.js";
+import {
+  makeArrangedPaymentOfferV2,
+  parseArrangedPaymentOffer,
+  requireArrangedPaymentEligibility,
+  resolveRequestArrangedFeeBreakdown,
+} from "./arranged-payment-offer.js";
 import {existingAcceptancePlan} from "./existing-acceptance-plan.js";
 import {requireInitialPaymentReservation} from "../payments/initial-payment-reservation.js";
 import {readTrustedProviderRequestPaymentSetInTransaction} from "../payments/provider-request-payment-reader.js";
@@ -320,8 +325,15 @@ export const acceptProviderRequest = onCall(
 
           const acceptanceTime = new Date();
           const savedOffer = parseArrangedPaymentOffer(requestData.arrangedPaymentOffer);
+          const storedHardDeadline = requestData.hardPaymentDeadlineAt instanceof Timestamp
+            ? requestData.hardPaymentDeadlineAt.toMillis()
+            : null;
           const activeOffer = savedOffer?.status === "offered" &&
-            savedOffer.initialDueAt.toMillis() > acceptanceTime.getTime() ? savedOffer : null;
+            (savedOffer.schemaVersion === 1
+              ? savedOffer.initialDueAt.toMillis() > acceptanceTime.getTime()
+              : storedHardDeadline === null || acceptanceTime.getTime() < storedHardDeadline)
+            ? savedOffer
+            : null;
           const changedOffer = () => new HttpsError("failed-precondition", "This offer changed or expired. Reload the request.");
           if (savedOffer && savedOffer.id === input.offerId &&
               savedOffer.providerOwnerId === authorized.providerOwnerId &&
@@ -471,27 +483,53 @@ export const acceptProviderRequest = onCall(
             validateInitialPaymentEligibility(requestData);
             const timing = frozenBookingPolicyTimingV3(requestData);
             const grossInCentavos = Math.round(acceptanceSnapshot.amount * 100);
+            const feeBreakdown = resolveRequestArrangedFeeBreakdown(requestData, grossInCentavos);
             if (action === "offerArrangement") {
-              const offer = makeArrangedPaymentOffer({
-                grossInCentavos, upfrontInCentavos: input.upfrontInCentavos,
-                initialDueAt: input.initialDueAt, balanceDueAt: input.balanceDueAt,
-                providerOwnerId: authorized.providerOwnerId, now: acceptanceTime,
-                standardBalanceDueAt: timing.remainingBalanceDueAt,
+              const offer = makeArrangedPaymentOfferV2({
+                ...feeBreakdown,
+                serviceDepositInCentavos: input.serviceDepositInCentavos,
+                balanceSchedule: input.balanceSchedule ?? "flexible",
+                providerOwnerId: authorized.providerOwnerId,
+                now: acceptanceTime,
+                hardPaymentDeadlineAt: timing.hardPaymentDeadlineAt,
               });
               transaction.update(providerRequestReference, {arrangedPaymentOffer: offer, updatedAt: serverTimestamp()});
               transaction.update(mainEventReference, {updatedAt: serverTimestamp()});
               createNotificationInTransaction(transaction, {
                 userId: authorized.customerId, title: "Arranged payment offered",
-                message: "Review the first payment and remaining balance offered by your caterer.",
+                message: "Review the custom deposit and remaining balance terms offered by your caterer.",
                 type: "booking", relatedId: providerRequestId, relatedCollection: "providerRequests",
               });
-              writeAuditLogInTransaction(transaction, {actorId: actor.uid, actorRole: "provider",
-                action: "provider_request.arranged_payment_offered", targetCollection: "providerRequests",
-                targetId: providerRequestId, metadata: {offerId: offer.id, mainEventId, providerId}});
+              writeAuditLogInTransaction(transaction, {
+                actorId: actor.uid,
+                actorRole: "provider",
+                action: "provider_request.arranged_payment_offered",
+                targetCollection: "providerRequests",
+                targetId: providerRequestId,
+                metadata: {
+                  offerId: offer.id,
+                  mainEventId,
+                  providerId,
+                  schemaVersion: offer.schemaVersion,
+                  balanceSchedule: offer.balanceSchedule,
+                  serviceDepositInCentavos: offer.serviceDepositInCentavos,
+                  platformFeeInCentavos: offer.platformFeeInCentavos,
+                  upfrontInCentavos: offer.upfrontInCentavos,
+                },
+              });
               return {providerRequestId, mainEventId, status: authorized.status, accepted: false};
             }
-            if (!arrangement || arrangement.grossInCentavos !== grossInCentavos ||
-                arrangement.balanceDueAt.toMillis() > timing.remainingBalanceDueAt.getTime()) throw changedOffer();
+            if (!arrangement || arrangement.grossInCentavos !== grossInCentavos) throw changedOffer();
+            if (arrangement.schemaVersion === 1) {
+              if (arrangement.balanceDueAt.toMillis() > timing.remainingBalanceDueAt.getTime()) throw changedOffer();
+            } else {
+              if (
+                arrangement.serviceSubtotalInCentavos !== feeBreakdown.serviceSubtotalInCentavos ||
+                arrangement.platformFeeInCentavos !== feeBreakdown.platformFeeInCentavos
+              ) {
+                throw changedOffer();
+              }
+            }
           }
           const financialSnapshot =
             buildProviderRequestFinancialSnapshot(
@@ -550,9 +588,13 @@ export const acceptProviderRequest = onCall(
             respondedAt: Timestamp.fromDate(acceptanceTime)} : null;
           const timingV3 = authorized.requestData.remainingBalanceTimingSchemaVersion === 3
             ? frozenBookingPolicyTimingV3(authorized.requestData) : null;
-          const arrangedBalanceDue = acceptedArrangement?.balanceDueAt.toDate();
+          const arrangedBalanceDue = acceptedArrangement?.schemaVersion === 1
+            ? acceptedArrangement.balanceDueAt.toDate()
+            : undefined;
           const arrangedHardDeadline = arrangedBalanceDue
             ? new Date(arrangedBalanceDue.getTime() + 24 * 3_600_000) : null;
+          const flexibleArrangedBalance = acceptedArrangement?.schemaVersion === 2 &&
+            acceptedArrangement.balanceSchedule === "flexible";
           if (submissionEligibilityFrozen) {
             validateInitialPaymentEligibility(authorized.requestData);
             const timing = bookingPolicyTimingV3(scheduledEventStart(
@@ -717,9 +759,11 @@ export const acceptProviderRequest = onCall(
           ];
           let paymentDeadline: Timestamp;
           try {
-            paymentDeadline = acceptedArrangement?.initialDueAt ?? Timestamp.fromDate(calculateInitialPaymentDeadlineV4({
-              acceptedAt: acceptanceTime, eventStartAt: eventStart, hardDeadlines,
-            }));
+            paymentDeadline = acceptedArrangement?.schemaVersion === 1
+              ? acceptedArrangement.initialDueAt
+              : Timestamp.fromDate(calculateInitialPaymentDeadlineV4({
+                acceptedAt: acceptanceTime, eventStartAt: eventStart, hardDeadlines,
+              }));
           } catch {
             throw new HttpsError("failed-precondition", "This request has no valid initial payment window.");
           }
@@ -814,17 +858,24 @@ export const acceptProviderRequest = onCall(
               ...(timingV3 ? {
                 remainingBalanceTimingSchemaVersion: 3, balanceDueHoursBeforeEvent: 48,
                 eventStartAt: authorized.requestData.eventStartAt,
-                remainingBalanceDueAt: acceptedArrangement?.balanceDueAt ?? authorized.requestData.remainingBalanceDueAt,
+                remainingBalanceDueAt: acceptedArrangement?.schemaVersion === 1
+                  ? acceptedArrangement.balanceDueAt
+                  : authorized.requestData.remainingBalanceDueAt,
                 hardPaymentDeadlineAt: arrangedHardDeadline ? Timestamp.fromDate(arrangedHardDeadline) : authorized.requestData.hardPaymentDeadlineAt,
                 preparationStartsAt: authorized.requestData.preparationStartsAt,
                 depositEligibilityCutoffAt: authorized.requestData.depositEligibilityCutoffAt,
                 remainingBalanceGraceEndsAt: arrangedHardDeadline ? Timestamp.fromDate(arrangedHardDeadline) : authorized.requestData.hardPaymentDeadlineAt,
-                remainingBalanceNextCheckAt: Timestamp.fromDate(arrangedBalanceDue ?? timingV3.remainingBalanceDueAt),
+                remainingBalanceNextCheckAt: flexibleArrangedBalance
+                  ? null
+                  : Timestamp.fromDate(arrangedBalanceDue ?? timingV3.remainingBalanceDueAt),
                 lifecycleNextTransitionAt: Timestamp.fromDate(timingV3.preparationStartsAt),
                 remainingBalanceStatus: financialSnapshot.remainingBalanceInCentavos > 0
-                  ? balanceStatusV3({...timingV3, remainingBalanceDueAt: arrangedBalanceDue ?? timingV3.remainingBalanceDueAt,
+                  ? (flexibleArrangedBalance
+                    ? "not_due"
+                    : balanceStatusV3({...timingV3, remainingBalanceDueAt: arrangedBalanceDue ?? timingV3.remainingBalanceDueAt,
                       hardPaymentDeadlineAt: arrangedHardDeadline ?? timingV3.hardPaymentDeadlineAt, now: acceptanceTime,
-                      outstandingAmountInCentavos: financialSnapshot.remainingBalanceInCentavos}) : "not_applicable",
+                      outstandingAmountInCentavos: financialSnapshot.remainingBalanceInCentavos}))
+                  : "not_applicable",
               } : {}),
 
               expiresAt:

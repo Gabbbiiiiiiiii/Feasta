@@ -28,6 +28,7 @@ import type {
 } from "@/lib/customer/bookings/customer-booking-types";
 import {customerBookingPaymentPresentation, formatCustomerBalanceDeadline} from "@/lib/customer/bookings/customer-booking-payment-presentation";
 import {hasPartialUpfrontPayment} from "@/lib/payments/customer-payment-presentation";
+import {isFlexibleArrangedPayment} from "@/lib/payments/arranged-payment-view";
 import {describeCancellationCutoff} from "@/lib/provider/cancellation-cutoff-view";
 import {cn} from "@/lib/utils";
 
@@ -79,6 +80,7 @@ function CustomerBookingProviderRequestCard({
     amount: request.amount,
     upfrontAmount: request.downPaymentAmount,
   });
+  const flexibleArranged = isFlexibleArrangedPayment(request.arrangedPayment);
 
   return (
     <article className={cn(
@@ -267,7 +269,11 @@ function CustomerBookingProviderRequestCard({
         <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2">
           <FinancialMetric label="Deposit paid" value={formatCurrency((request.grossSettledAmountInCentavos ?? 0) / 100)} />
           <FinancialMetric label="Remaining balance" value={formatCurrency((request.outstandingAmountInCentavos ?? 0) / 100)} />
-          {request.remainingBalanceDueAt ? <FinancialMetric label="Balance due" value={formatCustomerBalanceDeadline(request.remainingBalanceDueAt)} /> : null}
+          {flexibleArranged ? (
+            <FinancialMetric label="Balance schedule" value="Flexible — pay online or directly" />
+          ) : request.remainingBalanceDueAt ? (
+            <FinancialMetric label="Balance due" value={formatCustomerBalanceDeadline(request.remainingBalanceDueAt)} />
+          ) : null}
         </dl>
       ) : null}
       {partialUpfront ? (
@@ -289,7 +295,11 @@ function CustomerBookingProviderRequestCard({
               label={request.arrangedPayment?.status === "accepted" ? "First payment share" : "Deposit rate"}
               value={formatPercentage(request.downPaymentPercentage)}
             />
-            {request.remainingBalanceDueAt && partialUpfront ? <FinancialMetric label="Balance deadline" value={formatCustomerBalanceDeadline(request.remainingBalanceDueAt)} /> : null}
+            {flexibleArranged ? (
+              <FinancialMetric label="Balance schedule" value="Flexible (pay later)" />
+            ) : request.remainingBalanceDueAt && partialUpfront ? (
+              <FinancialMetric label="Balance deadline" value={formatCustomerBalanceDeadline(request.remainingBalanceDueAt)} />
+            ) : null}
           </dl>
         </details>
       ) : null}
@@ -423,6 +433,12 @@ function RemainingBalanceLifecycle({
     request.settlementStatus ===
       "fully_settled";
 
+  const flexibleArranged = isFlexibleArrangedPayment(request.arrangedPayment);
+  const statusDisplayLabel =
+    flexibleArranged && status === "not_due"
+      ? "Flexible"
+      : remainingBalanceStatusLabel(status);
+
   return (
     <section
       aria-label={`Remaining balance for ${boundedText(
@@ -441,16 +457,14 @@ function RemainingBalanceLifecycle({
         </div>
 
         <span className="inline-flex shrink-0 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-bold">
-          {remainingBalanceStatusLabel(status)}
+          {statusDisplayLabel}
         </span>
       </div>
 
       <dl className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
         <FinancialMetric
           label="Balance status"
-          value={remainingBalanceStatusLabel(
-            status,
-          )}
+          value={statusDisplayLabel}
         />
 
         {request.grossSettledAmountInCentavos !== null ? (
@@ -474,7 +488,12 @@ function RemainingBalanceLifecycle({
           />
         ) : null}
 
-        {request.remainingBalanceDueAt ? (
+        {flexibleArranged ? (
+          <FinancialMetric
+            label="Balance schedule"
+            value="Flexible (pay later)"
+          />
+        ) : request.remainingBalanceDueAt ? (
           <FinancialMetric
             label="Due"
             value={formatCustomerBalanceDeadline(
@@ -483,7 +502,8 @@ function RemainingBalanceLifecycle({
           />
         ) : null}
 
-        {request.remainingBalanceGraceEndsAt &&
+        {!flexibleArranged &&
+        request.remainingBalanceGraceEndsAt &&
         (
           status === "grace_period" ||
           status === "overdue"
@@ -498,7 +518,9 @@ function RemainingBalanceLifecycle({
       </dl>
 
       <p className="text-xs leading-5 text-muted-foreground">
-        Payment options will appear when they are available.
+        {flexibleArranged
+          ? "Pay online anytime from this booking, or settle directly with your caterer."
+          : "Payment options will appear when they are available."}
       </p>
     </section>
   );

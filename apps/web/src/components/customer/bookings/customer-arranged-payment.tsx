@@ -20,7 +20,11 @@ export function CustomerArrangedPayment({offer, requestId, pendingRequest, onCha
   const [error, setError] = useState("");
   const [renderedAt] = useState(() => Date.now());
   const status = response ?? offer.status;
-  const active = status === "offered" && pendingRequest && Date.parse(offer.initialDueAt) > renderedAt;
+  const active = status === "offered" && pendingRequest && (
+    offer.schemaVersion === 1
+      ? Boolean(offer.initialDueAt) && Date.parse(offer.initialDueAt!) > renderedAt
+      : true
+  );
   const busy = busyAction !== null;
 
   if (!active && status !== "accepted" && !response) return null;

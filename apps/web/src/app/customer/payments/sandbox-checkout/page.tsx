@@ -3,6 +3,7 @@ import {ArrowLeft, ShieldAlert} from "lucide-react";
 
 import {SandboxCheckoutClient} from "@/components/customer/payments/sandbox-checkout-client";
 import {requireCustomer} from "@/lib/auth/session";
+import {computeSandboxDirectSplitDisplay} from "@/lib/customer/payments/sandbox-direct-split";
 import {adminDb} from "@/lib/firebase/admin";
 
 const SAFE_ID = /^[A-Za-z0-9_-]{8,160}$/u;
@@ -26,63 +27,17 @@ function formatPhp(centavos: number): string {
   }).format(centavos / 100);
 }
 
-function paymentChoiceLabel(choice: string): string {
+function paymentChoiceLabel(choice: string, arrangedAccepted: boolean): string {
   switch (choice) {
     case "full":
       return "Full payment";
     case "remaining_balance":
       return "Remaining balance";
     case "minimum":
-      return "Deposit payment";
+      return arrangedAccepted ? "Arranged deposit payment" : "Deposit payment";
     default:
       return "Booking payment";
   }
-}
-
-function computeDirectSplitDisplay(input: {
-  financialSnapshot: unknown;
-  paymentChoice: string;
-  amountInCentavos: number;
-}): {providerShareFormatted: string; platformFeeFormatted: string} | null {
-  if (
-    !input.financialSnapshot ||
-    typeof input.financialSnapshot !== "object" ||
-    Array.isArray(input.financialSnapshot)
-  ) {
-    return null;
-  }
-
-  const snapshot = input.financialSnapshot as Record<string, unknown>;
-  const gross = centavosValue(snapshot.grossAmountInCentavos);
-  const totalFee = centavosValue(snapshot.platformCommissionTotalInCentavos);
-  const isDirectSplit =
-    snapshot.settlementRoutingMode === "direct_provider_split_v1" ||
-    snapshot.platformCommissionModel === "customer_paid_flat_v1";
-
-  if (!isDirectSplit || gross === null || gross <= 0 || totalFee === null || totalFee > gross) {
-    return null;
-  }
-
-  let platformFee = 0;
-  if (input.paymentChoice === "full") {
-    platformFee = totalFee;
-  } else if (input.paymentChoice === "minimum") {
-    platformFee = Math.round((totalFee * input.amountInCentavos) / gross);
-  } else {
-    const priorSettled = Math.max(0, gross - input.amountInCentavos);
-    const priorFee = priorSettled === 0
-      ? 0
-      : Math.round((totalFee * priorSettled) / gross);
-    platformFee = Math.max(0, totalFee - priorFee);
-  }
-
-  platformFee = Math.min(platformFee, input.amountInCentavos);
-  const providerShare = Math.max(0, input.amountInCentavos - platformFee);
-
-  return {
-    providerShareFormatted: formatPhp(providerShare),
-    platformFeeFormatted: formatPhp(platformFee),
-  };
 }
 
 export default async function CustomerSandboxCheckoutPage({
@@ -174,7 +129,15 @@ export default async function CustomerSandboxCheckoutPage({
   const paymentChoice = stringValue(payment.paymentChoice);
   const paymentStatus = stringValue(payment.status) || "processing";
 
-  const splitBreakdown = computeDirectSplitDisplay({
+  const arrangedOffer =
+    providerRequest.arrangedPaymentOffer &&
+    typeof providerRequest.arrangedPaymentOffer === "object" &&
+    !Array.isArray(providerRequest.arrangedPaymentOffer)
+      ? (providerRequest.arrangedPaymentOffer as Record<string, unknown>)
+      : null;
+  const arrangedAccepted = arrangedOffer?.status === "accepted";
+
+  const splitBreakdown = computeSandboxDirectSplitDisplay({
     financialSnapshot: providerRequest.financialSnapshot,
     paymentChoice,
     amountInCentavos,
@@ -188,7 +151,7 @@ export default async function CustomerSandboxCheckoutPage({
       bookingCode={bookingCode}
       providerName={providerName}
       serviceLabel={serviceLabel}
-      paymentChoiceLabel={paymentChoiceLabel(paymentChoice)}
+      paymentChoiceLabel={paymentChoiceLabel(paymentChoice, arrangedAccepted)}
       amountFormatted={formatPhp(amountInCentavos)}
       paymentStatus={paymentStatus}
       providerShareFormatted={splitBreakdown?.providerShareFormatted ?? null}

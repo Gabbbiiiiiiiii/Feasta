@@ -37,6 +37,7 @@ import {logSecurityEvent} from "../shared/security-events.js";
 import {serverTimestamp} from "../shared/timestamps.js";
 import {requireObject, requireString} from "../shared/validation.js";
 import {authorizeProviderRequest} from "./provider-request-authorization.js";
+import {isFlexibleArrangedBalance} from "./arranged-payment-offer.js";
 import {assertCanonicalProviderRequestCore} from "./provider-request-integrity.js";
 import {
   requireActiveProviderRequest,
@@ -114,19 +115,33 @@ export function overdueBalanceDueTime(request: RecordData): Date | null {
   return null;
 }
 
-/** Verify the request is confirmed, overdue, deposit-settled, and free of locks. */
+/** Verify the request is confirmed (or in_progress for flexible arranged balance), deposit-settled, and free of locks. */
 export function assertOverdueBalanceActionable(
   request: RecordData,
   now: Date,
+  options?: {allowFlexibleDirect?: boolean},
 ): {grossAmountInCentavos: number; remainingBalanceInCentavos: number; dueTime: Date} {
   if (!Number.isFinite(now.getTime())) {
     throw new HttpsError("failed-precondition", "The server clock is invalid.");
   }
 
-  if (request.status !== "confirmed") {
+  const flexibleArranged = isFlexibleArrangedBalance(request);
+  const flexibleDirect = Boolean(options?.allowFlexibleDirect && flexibleArranged);
+
+  if (flexibleArranged && !flexibleDirect) {
     throw new HttpsError(
       "failed-precondition",
-      "Only confirmed bookings with an overdue remaining balance can use this action.",
+      "Flexible arranged bookings cannot be cancelled for an overdue remaining balance.",
+      {reason: "flexible_arranged_balance_not_cancellable"},
+    );
+  }
+
+  if (request.status !== "confirmed" && !(flexibleDirect && request.status === "in_progress")) {
+    throw new HttpsError(
+      "failed-precondition",
+      flexibleDirect
+        ? "Only confirmed or in-progress bookings with an unpaid remaining balance can use this action."
+        : "Only confirmed bookings with an overdue remaining balance can use this action.",
       {reason: "booking_not_confirmed"},
     );
   }
@@ -202,7 +217,7 @@ export function assertOverdueBalanceActionable(
     );
   }
 
-  if (now.getTime() < dueTime.getTime()) {
+  if (!flexibleDirect && now.getTime() < dueTime.getTime()) {
     throw new HttpsError(
       "failed-precondition",
       "This action is only available after the remaining-balance due time has passed.",
@@ -697,7 +712,9 @@ export async function executeConfirmDirectRemainingBalancePayment(input: {
         );
       }
 
-      const actionable = assertOverdueBalanceActionable(authorized.requestData, actionNow);
+      const actionable = assertOverdueBalanceActionable(authorized.requestData, actionNow, {
+        allowFlexibleDirect: true,
+      });
       assertNoActiveOnlineBalanceCheckout(
         balancePaymentSnapshot.exists ? (balancePaymentSnapshot.data() ?? {}) : null,
         balanceAttemptsSnapshot.docs.map((doc) => doc.data() ?? {}),
@@ -786,7 +803,7 @@ export async function executeConfirmDirectRemainingBalancePayment(input: {
           createdByRole: "provider",
           providerRequestId,
           providerId,
-          status: "confirmed",
+          status: authorized.status,
         },
       );
 

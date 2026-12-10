@@ -1,8 +1,8 @@
-import {arrangedPaymentView} from "@/lib/payments/arranged-payment-view";
+import {arrangedPaymentView, isFlexibleArrangedPayment} from "@/lib/payments/arranged-payment-view";
 import {BOOKING_REVIEW_LABEL, BOOKING_REVIEW_MESSAGE, COMPLETION_ON_HOLD_LABEL, ENDED_REVIEW_MESSAGE} from "@/lib/presentation/booking-lifecycle";
 import {scheduledEventWindow} from "@/lib/presentation/scheduled-event-window";
 export type BookingPolicyPresentation = {
-  endAt?: number | null; endedReview?: boolean; completionHold?: boolean; explanation?: string; label: string; state: "upcoming" | "due" | "grace_period" | "overdue" | "hold" | "review" | "preparation" | "in_progress" | "awaiting_completion" | "completed" | "cancelled" | "expired";
+  endAt?: number | null; endedReview?: boolean; completionHold?: boolean; flexibleArrangedBalance?: boolean; explanation?: string; label: string; state: "upcoming" | "due" | "grace_period" | "overdue" | "hold" | "review" | "preparation" | "in_progress" | "awaiting_completion" | "completed" | "cancelled" | "expired";
   dueAt: string; deadlineAt: string; preparationAt: string; eventAt: string;
   remainingAmountInCentavos: number | null; readyToComplete: boolean;
   allocation: null | {deposit: number; customerRefund: number; providerCompensation: number; fee: number; refundStatus: string};
@@ -19,7 +19,10 @@ export function bookingPolicyV3Presentation(data: Readonly<Record<string, unknow
   const event = date(data.eventStartAt), due = date(data.remainingBalanceDueAt), hard = date(data.hardPaymentDeadlineAt), prep = date(data.preparationStartsAt);
   const policy = data.bookingLifecyclePolicySnapshot as Record<string, unknown> | null;
   const arrangement = arrangedPaymentView(data.arrangedPaymentOffer);
-  const arrangedDue = arrangement?.status === "accepted" ? Date.parse(arrangement.balanceDueAt) : null;
+  const flexibleArrangedBalance = isFlexibleArrangedPayment(arrangement);
+  const arrangedDue = arrangement?.schemaVersion === 1 && arrangement.status === "accepted" && arrangement.balanceDueAt
+    ? Date.parse(arrangement.balanceDueAt)
+    : null;
   const expectedDue = event ? event.getTime() - 48 * 3_600_000 : Number.NaN;
   const expectedHard = (arrangedDue ?? expectedDue) + 24 * 3_600_000;
   if (!event || !due || !hard || !prep || data.balanceDueHoursBeforeEvent !== 48 ||
@@ -32,20 +35,26 @@ export function bookingPolicyV3Presentation(data: Readonly<Record<string, unknow
     eligibility?.activeCancellationRequestId != null;
   const locked = cancellationLocked || data.refundExecutionLock != null;
   let completionHold = false;
-  const clear = data.settlementStatus === "fully_settled" && data.outstandingAmountInCentavos === 0 && !locked &&
+  const unlockedClean = !locked &&
     data.reconciliationRequired !== true && data.lifecycleReconciliationRequired !== true &&
     (enforcement == null || enforcement.status === "clear");
+  const clear = data.settlementStatus === "fully_settled" && data.outstandingAmountInCentavos === 0 && unlockedClean;
+  const flexibleDepositSettled = flexibleArrangedBalance &&
+    data.settlementStatus === "deposit_settled" &&
+    Number(data.outstandingAmountInCentavos) > 0 &&
+    unlockedClean;
+  const canProgress = clear || flexibleDepositSettled;
   let state: BookingPolicyPresentation["state"] = "upcoming", label = "Confirmed / Upcoming";
   if (data.status === "cancelled") { state = "cancelled"; label = "Booking cancelled"; }
   else if (data.status === "expired") { state = "expired"; label = "Expired"; }
   else if (data.status === "completed") { state = "completed"; label = "Completed"; }
   else if (locked || enforcement?.status === "reconciliation_required" || data.lifecycleReconciliationRequired === true || data.reconciliationRequired === true) { state = "review"; label = BOOKING_REVIEW_LABEL; completionHold = !cancellationLocked; }
   else if (enforcement?.status === "on_hold") { state = "hold"; label = "Payment confirmation pending"; }
-  else if (clear && ["confirmed", "in_progress"].includes(String(data.status)) && now >= event) { state = "in_progress"; label = "In Progress"; }
-  else if (clear && data.status === "confirmed" && now >= prep) { state = "preparation"; label = "Preparation Period"; }
-  else if (data.status === "confirmed" && Number(data.outstandingAmountInCentavos) > 0 && now >= hard) { state = "overdue"; label = "Remaining balance overdue"; }
-  else if (Number(data.outstandingAmountInCentavos) > 0 && now >= hard) { state = "review"; label = "Payment review required"; }
-  else if (data.status === "confirmed" && Number(data.outstandingAmountInCentavos) > 0 && now >= due) {
+  else if (canProgress && ["confirmed", "in_progress"].includes(String(data.status)) && now >= event) { state = "in_progress"; label = "In Progress"; }
+  else if (canProgress && data.status === "confirmed" && now >= prep) { state = "preparation"; label = "Preparation Period"; }
+  else if (!flexibleArrangedBalance && data.status === "confirmed" && Number(data.outstandingAmountInCentavos) > 0 && now >= hard) { state = "overdue"; label = "Remaining balance overdue"; }
+  else if (!flexibleArrangedBalance && Number(data.outstandingAmountInCentavos) > 0 && now >= hard) { state = "review"; label = "Payment review required"; }
+  else if (!flexibleArrangedBalance && data.status === "confirmed" && Number(data.outstandingAmountInCentavos) > 0 && now >= due) {
     state = now.getTime() === due.getTime() ? "due" : "grace_period";
     label = state === "due" ? "Remaining balance due" : "Payment grace period";
   }
@@ -62,10 +71,20 @@ export function bookingPolicyV3Presentation(data: Readonly<Record<string, unknow
   }
   const window = scheduledEventWindow(data);
   const end = window ? new Date(window.end) : null;
-  if (state === "in_progress" && end && now >= end) { state = "awaiting_completion"; label = "Awaiting Completion"; }
+  let explanation: string | undefined;
+  if (state === "in_progress" && end && now >= end) {
+    if (clear) {
+      state = "awaiting_completion";
+      label = "Awaiting Completion";
+    } else if (flexibleDepositSettled) {
+      label = "Event ended · Awaiting remaining balance";
+      explanation = "The event has ended with a flexible remaining balance still unpaid. Once the balance is paid online or recorded as received directly, the booking can be completed.";
+    }
+  }
   const endedReview = state === "review" && end != null && now >= end;
   if (endedReview && completionHold) label = COMPLETION_ON_HOLD_LABEL;
-  return {label, state, completionHold, endAt: window?.end ?? null, endedReview, explanation: endedReview ? completionHold ? ENDED_REVIEW_MESSAGE : BOOKING_REVIEW_MESSAGE : undefined, dueAt: due.toISOString(), deadlineAt: hard.toISOString(), preparationAt: prep.toISOString(), eventAt: event.toISOString(),
+  if (endedReview) explanation = completionHold ? ENDED_REVIEW_MESSAGE : BOOKING_REVIEW_MESSAGE;
+  return {label, state, completionHold, flexibleArrangedBalance, endAt: window?.end ?? null, endedReview, explanation, dueAt: due.toISOString(), deadlineAt: hard.toISOString(), preparationAt: prep.toISOString(), eventAt: event.toISOString(),
     remainingAmountInCentavos: Number.isSafeInteger(data.outstandingAmountInCentavos) ? data.outstandingAmountInCentavos as number : null,
     readyToComplete: state === "awaiting_completion" && clear && end != null && Number.isFinite(end.getTime()) && now >= end, allocation};
 }

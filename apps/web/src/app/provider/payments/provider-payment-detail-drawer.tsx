@@ -13,7 +13,7 @@ import {DetailReviewLoadingSkeleton} from "@/components/feedback/detail-review-l
 import {StatusBadge} from "@/components/shared/status-badge";
 import {Button} from "@/components/ui/button";
 import {formatPaymentPurpose} from "@/lib/payments/payment-purpose";
-import {formatEventTime} from "@/lib/presentation/event-time";
+import {formatEventTimeRange} from "@/lib/presentation/event-time";
 import {printProviderPaymentSheet} from "@/lib/provider/print-payment-sheet";
 import type {ProviderPaymentDetail} from "@/lib/provider/payments/provider-payment-types";
 
@@ -68,7 +68,9 @@ export function ProviderPaymentDetailDrawer({
       paymentPurpose: formatPaymentPurpose(payment),
       eventType: formatLabel(payment.eventType),
       eventDate: formatDate(payment.eventDate),
-      eventTime: formatEventTime(payment.eventTime) || "Not provided",
+      eventTime:
+        formatEventTimeRange(payment.eventTime, payment.eventEndTime) ||
+        "Not provided",
       serviceSummary: payment.serviceSummary,
       activityRows: [
         {label: "Created", value: formatDateTime(payment.createdAt)},
@@ -245,7 +247,10 @@ export function ProviderPaymentDetailDrawer({
                 <DetailRow
                   icon={<Clock3 className="size-3.5" />}
                   label="Event time"
-                  value={formatEventTime(payment.eventTime) || "Not provided"}
+                  value={
+                    formatEventTimeRange(payment.eventTime, payment.eventEndTime) ||
+                    "Not provided"
+                  }
                 />
                 <DetailRow
                   icon={<PackageOpen className="size-3.5" />}

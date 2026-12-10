@@ -59,6 +59,7 @@ function records(overrides: {
       eventType: "birthday",
       eventDate: new Date("2026-09-20T04:00:00.000Z"),
       eventTime: "12:00",
+      eventEndTime: "16:00",
       ...overrides.providerRequest,
     }),
     mainEvent: document(mainEventId, {
@@ -67,6 +68,7 @@ function records(overrides: {
       eventType: "birthday",
       eventDate: new Date("2026-09-20T04:00:00.000Z"),
       eventTime: "12:00",
+      eventEndTime: "16:00",
       ...overrides.mainEvent,
     }),
     trustedProviderId: overrides.trustedProviderId ?? providerId,
@@ -97,6 +99,7 @@ describe("provider payment normalization", () => {
       customerDisplayName: "Ana Reyes",
       eventType: "birthday",
       eventTime: "12:00",
+      eventEndTime: "16:00",
       serviceSummary: "Celebration Package",
       amount: 1250,
       amountInCentavos: 125000,

@@ -317,7 +317,7 @@ describe("customer booking history and details", () => {
     expect(screen.getAllByRole("button", {name: /^Pay /})).toHaveLength(1);
     expect(screen.getByText("Amount due now").closest("div")).toHaveTextContent("₱100,000.00");
     expect(screen.getByText("Original payment terms").closest("details")).not.toHaveAttribute("open");
-    expect(screen.getByText("You'll continue to PayMongo. FEASTA will update your booking after the payment is confirmed.")).toBeVisible();
+    expect(screen.getByText("You'll continue to secure payment checkout. FEASTA will update your booking after the payment is confirmed.")).toBeVisible();
     expect(screen.queryByText("Required upfront payment")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", {name: /Pay full/})).not.toBeInTheDocument();
     expect(screen.getByText(/less than 49 hours away when this booking was accepted/)).toBeVisible();

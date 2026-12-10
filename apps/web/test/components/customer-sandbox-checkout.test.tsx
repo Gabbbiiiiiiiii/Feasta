@@ -16,6 +16,7 @@ vi.mock("@/lib/customer/payments/customer-payment-client", async (importOriginal
 });
 
 import {SandboxCheckoutClient} from "@/components/customer/payments/sandbox-checkout-client";
+import {computeSandboxDirectSplitDisplay} from "@/lib/customer/payments/sandbox-direct-split";
 
 const baseProps = {
   paymentId: "payment_0378199916d5d0718e38879dc1580f7b",
@@ -113,5 +114,56 @@ describe("SandboxCheckoutClient", () => {
     expect(
       screen.queryByRole("button", {name: /authorize test payment/iu}),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("computeSandboxDirectSplitDisplay", () => {
+  const arrangedSnapshot = {
+    settlementRoutingMode: "direct_provider_split_v1",
+    platformCommissionModel: "customer_paid_flat_v1",
+    grossAmountInCentavos: 530_000,
+    platformCommissionTotalInCentavos: 20_000,
+  };
+
+  it("front-loads 100% of FEASTA service fee on minimum (arranged deposit) payment", () => {
+    const split = computeSandboxDirectSplitDisplay({
+      financialSnapshot: arrangedSnapshot,
+      paymentChoice: "minimum",
+      amountInCentavos: 120_000,
+    });
+    expect(split).toEqual({
+      providerShareInCentavos: 100_000,
+      platformFeeInCentavos: 20_000,
+      providerShareFormatted: "₱1,000.00",
+      platformFeeFormatted: "₱200.00",
+    });
+  });
+
+  it("front-loads 100% of FEASTA service fee on full payment", () => {
+    const split = computeSandboxDirectSplitDisplay({
+      financialSnapshot: arrangedSnapshot,
+      paymentChoice: "full",
+      amountInCentavos: 530_000,
+    });
+    expect(split).toEqual({
+      providerShareInCentavos: 510_000,
+      platformFeeInCentavos: 20_000,
+      providerShareFormatted: "₱5,100.00",
+      platformFeeFormatted: "₱200.00",
+    });
+  });
+
+  it("assigns ₱0.00 FEASTA service fee on remaining_balance payment", () => {
+    const split = computeSandboxDirectSplitDisplay({
+      financialSnapshot: arrangedSnapshot,
+      paymentChoice: "remaining_balance",
+      amountInCentavos: 410_000,
+    });
+    expect(split).toEqual({
+      providerShareInCentavos: 410_000,
+      platformFeeInCentavos: 0,
+      providerShareFormatted: "₱4,100.00",
+      platformFeeFormatted: "₱0.00",
+    });
   });
 });

@@ -6,6 +6,7 @@ import {formatCurrency} from "./booking-formatters";
 import {Button} from "@/components/ui/button";
 import type {CustomerBookingDetails} from "@/lib/customer/bookings/customer-booking-types";
 import {canStartCustomerBookingPayment, isCustomerBookingPaymentProcessing} from "@/lib/customer/bookings/customer-booking-payment";
+import {isFlexibleArrangedPayment} from "@/lib/payments/arranged-payment-view";
 
 export function CustomerBookingPaymentAction({
   request,
@@ -44,6 +45,8 @@ export function CustomerBookingPaymentAction({
     paymentRequestId === request.providerRequestId;
 
   const arrangedAccepted = request.arrangedPayment?.status === "accepted";
+  const flexibleArranged = isFlexibleArrangedPayment(request.arrangedPayment);
+  const isCustomerPaidFee = request.platformCommissionModel === "customer_paid_flat_v1";
   const onlyFullPayment = request.checkoutOptions.length === 1 &&
     request.checkoutOptions[0]?.choice === "full";
 
@@ -61,24 +64,29 @@ export function CustomerBookingPaymentAction({
       {request.checkoutOptions.length > 1 ? (
         <p className="text-xs leading-5 text-muted-foreground">
           {arrangedAccepted
-            ? "Pay your arranged first payment now or settle the entire service price upfront."
+            ? "Pay your arranged deposit now or settle the entire booking upfront."
             : "Choose a deposit or pay the entire service price now."}
         </p>
       ) : null}
-      {request.checkoutOptions.map((option) => <section key={option.choice} aria-label={option.choice === "minimum" ? (arrangedAccepted ? "Pay arranged first payment" : "Pay deposit") : option.choice === "full" ? "Pay in full" : "Pay remaining balance"} className="grid min-w-0 gap-3 overflow-hidden rounded-xl border border-border bg-muted/25 p-3.5 sm:p-4">
-        <h4 className="break-words text-sm font-bold">{option.choice === "minimum" ? (arrangedAccepted ? "Pay arranged first payment" : "Pay deposit") : option.choice === "full" ? "Pay in full" : "Pay remaining balance"}</h4>
+      {request.checkoutOptions.map((option) => <section key={option.choice} aria-label={option.choice === "minimum" ? (arrangedAccepted ? "Pay arranged deposit" : "Pay deposit") : option.choice === "full" ? "Pay in full" : "Pay remaining balance"} className="grid min-w-0 gap-3 overflow-hidden rounded-xl border border-border bg-muted/25 p-3.5 sm:p-4">
+        <h4 className="break-words text-sm font-bold">{option.choice === "minimum" ? (arrangedAccepted ? "Pay arranged deposit" : "Pay deposit") : option.choice === "full" ? "Pay in full" : "Pay remaining balance"}</h4>
         <p className="min-w-0 break-words [overflow-wrap:anywhere] text-lg font-bold tabular-nums">{formatCurrency(option.amount)}{option.choice === "minimum" ? " now" : ""}</p>
         {option.choice === "minimum" ? <div className="grid gap-1 text-xs text-muted-foreground">
           <p>{arrangedAccepted
-            ? "Agreed first payment under your arranged payment terms."
+            ? (isCustomerPaidFee
+              ? "Includes your arranged deposit and the full FEASTA service fee."
+              : "Agreed first payment under your arranged payment terms.")
             : Math.round(request.amount * request.downPaymentPercentage) === Math.round(option.amount * 100)
               ? String(request.downPaymentPercentage) + "% of the service price"
               : "Includes the deposit and any services payable upfront."}</p>
-          <p>Remaining after payment: {formatCurrency(presentation.prospectiveBalance ?? 0)}</p>
-          {request.remainingBalanceDueAt ? <p>Balance due: {formatCustomerBalanceDeadline(request.remainingBalanceDueAt)}</p> : null}
+          <p>Remaining after payment: {formatCurrency(presentation.prospectiveBalance ?? 0)}{isCustomerPaidFee ? " (₱0.00 FEASTA fee)" : ""}</p>
+          {flexibleArranged ? (
+            <p>Remaining balance schedule: Flexible — pay online anytime or directly with your caterer</p>
+          ) : request.remainingBalanceDueAt ? (
+            <p>Balance due: {formatCustomerBalanceDeadline(request.remainingBalanceDueAt)}</p>
+          ) : null}
         </div> : option.choice === "full" ? <p className="text-xs text-muted-foreground">Pay the entire service price now, including the FEASTA service fee. No remaining balance after this payment.</p>
           : option.choice === "remaining_balance" ? <p className="text-xs text-muted-foreground">Pay the remaining service balance. The FEASTA service fee was already collected with your first payment.</p>
-          : option.choice === "minimum" ? <p className="text-xs text-muted-foreground">Includes the full FEASTA service fee with this first payment. Your remaining balance will be service only.</p>
           : null}
         <Button
         key={option.choice}
@@ -92,10 +100,10 @@ export function CustomerBookingPaymentAction({
         onClick={() => void onPay(request.providerRequestId, option.choice)}
       >
         <CreditCard aria-hidden="true" className="size-5" />
-        Pay {option.choice === "remaining_balance" ? "balance " : option.choice === "minimum" ? (arrangedAccepted ? "first payment " : "deposit ") : option.choice === "full" && !onlyFullPayment ? "full " : ""}{formatCurrency(option.amount)}
+        Pay {option.choice === "remaining_balance" ? "balance " : option.choice === "minimum" ? (arrangedAccepted ? "arranged deposit " : "deposit ") : option.choice === "full" && !onlyFullPayment ? "full " : ""}{formatCurrency(option.amount)}
       </Button></section>)}
       <p className="text-xs leading-5 text-muted-foreground">
-        You&apos;ll continue to PayMongo. FEASTA will update your booking after the payment is confirmed.
+        You&apos;ll continue to secure payment checkout. FEASTA will update your booking after the payment is confirmed.
       </p>
     </div>
   );

@@ -125,7 +125,19 @@ export function validateInitialPaymentEligibility(
         snapshot?.remainingBalanceInCentavos !== arrangement.grossInCentavos - arrangement.upfrontInCentavos) {
       throw invalidEligibility();
     }
-    return {mode: "minimum_or_full", reason: "arranged_payment", arrangedAccepted: true};
+    if (
+      arrangement.schemaVersion === 2 &&
+      snapshot?.platformCommissionModel === "customer_paid_flat_v1" &&
+      (snapshot?.serviceSubtotalInCentavos !== arrangement.serviceSubtotalInCentavos ||
+        snapshot?.platformCommissionTotalInCentavos !== arrangement.platformFeeInCentavos)
+    ) {
+      throw invalidEligibility();
+    }
+    const terms = snapshot?.packagePaymentTerms as {paymentPolicy?: unknown; fullPaymentAllowed?: unknown} | null | undefined;
+    const mode = terms?.paymentPolicy === "deposit_then_balance" && terms?.fullPaymentAllowed === false
+      ? "minimum_only" as const
+      : "minimum_or_full" as const;
+    return {mode, reason: "arranged_payment", arrangedAccepted: true};
   }
   return {mode: data.mode, reason: data.reason, arrangedAccepted: false};
 }

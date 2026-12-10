@@ -122,8 +122,20 @@ describe("provider request search and pagination", () => {
     await expect(getProviderRequestPage({search: "party", cursor: first.nextCursor})).rejects.toThrow("Start your search again");
   });
   it("uses only eleven request reads for an ordinary ten-row page", async () => {
-    mocks.documents = Array.from({length: 50}, (_, index) => document(index));
-    expect((await getProviderRequestPage()).requests).toHaveLength(10); expect(mocks.reads).toBe(11); expect(mocks.parentReads).toBe(0);
+    mocks.documents = Array.from({length: 50}, (_, index) => document(index, {eventTime: "15:48", eventEndTime: "16:48"}));
+    const page = await getProviderRequestPage();
+    expect(page.requests).toHaveLength(10);
+    expect(page.requests[0].event.eventTime).toBe("15:48");
+    expect(page.requests[0].event.eventEndTime).toBe("16:48");
+    expect(mocks.reads).toBe(11);
+    expect(mocks.parentReads).toBe(0);
+  });
+  it("maps eventEndTime from the request and falls back to the customer-matched parent event", async () => {
+    mocks.documents = [document(0, {eventTime: "15:48", eventEndTime: ""})];
+    mocks.parents.set("event-one", {customerId: "customer-one", status: "pending_provider_approval", eventEndTime: "16:48"});
+    const detail = await getProviderRequestDetail("request-0000");
+    expect(detail.event.eventTime).toBe("15:48");
+    expect(detail.event.eventEndTime).toBe("16:48");
   });
   it("requires authorization on search and details and prevents foreign-provider detail access", async () => {
     mocks.authorize.mockRejectedValueOnce(new Error("Provider access required"));

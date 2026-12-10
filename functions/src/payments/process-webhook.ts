@@ -1,6 +1,7 @@
 import {defineSecret} from "firebase-functions/params";
 import {retrievePayMongoRefund} from "./paymongo-client.js";
 import {balanceEnforcementPaymentOutcomeUpdate} from "./remaining-balance-enforcement-domain.js";
+import {isFlexibleArrangedBalance} from "../provider-requests/arranged-payment-offer.js";
 import {
   FieldValue,
 } from "firebase-admin/firestore";
@@ -988,6 +989,8 @@ export async function processPayMongoWebhook(
             nextStatus,
           paymentChoice:
             payment.paymentChoice,
+          allowInProgressBalance:
+            isFlexibleArrangedBalance(providerRequest),
         });
 
       const operationalConflict =

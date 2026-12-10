@@ -27,6 +27,7 @@ const sampleRequest: ProviderRequestListItem = {
     eventType: "birthday",
     eventDate: "2026-12-10T00:00:00.000Z",
     eventTime: "14:00",
+    eventEndTime: "18:00",
     guestCount: 50,
     venueAddress: "123 Event Hall",
     city: "Cebu City",
@@ -222,6 +223,7 @@ describe("full-screen printable request and booking details", () => {
     expect(within(dialog).getByText("BK-514641333B")).toBeVisible();
     expect(within(dialog).getByText("Your net earning")).toBeVisible();
     expect(within(dialog).getByText("Event overview")).toBeVisible();
+    expect(within(dialog).getByText("2:00 PM–6:00 PM")).toBeVisible();
     expect(within(dialog).getByRole("link", {name: /Open in Maps/})).toHaveAttribute(
       "href",
       expect.stringContaining("google.com/maps/search"),
@@ -256,6 +258,7 @@ describe("full-screen printable request and booking details", () => {
     expect(frame).not.toBeNull();
     const printedHtml = frame.contentDocument?.documentElement.outerHTML ?? "";
     expect(printedHtml).toContain("Booking Request Sheet");
+    expect(printedHtml).toContain("2:00 PM–6:00 PM");
     expect(printedHtml).toContain("BK-514641333B");
     expect(printedHtml).toContain("Sophia Ranalan");
     expect(printedHtml).toContain("Chicken Adobo");
@@ -312,6 +315,7 @@ describe("full-screen printable request and booking details", () => {
     const dialog = screen.getByRole("dialog", {name: "Booking details"});
     expect(dialog).toHaveClass("inset-0", "w-screen", "max-w-none");
     expect(dialog).toHaveAttribute("data-printable-detail-drawer", "true");
+    expect(within(dialog).getByText("6:00 PM–10:00 PM")).toBeVisible();
 
     let iframePrintSpy: ReturnType<typeof vi.fn> | null = null;
     vi.spyOn(document.body, "appendChild").mockImplementation((node: Node) => {
@@ -330,7 +334,21 @@ describe("full-screen printable request and booking details", () => {
     expect(mainPrintSpy).not.toHaveBeenCalled();
     expect(iframePrintSpy).toHaveBeenCalledTimes(1);
     const frame = document.querySelector<HTMLIFrameElement>("iframe[data-feasta-print-frame='true']")!;
-    expect(frame.contentDocument?.documentElement.outerHTML ?? "").toContain("Booking Order Sheet");
+    const bookingPrintedHtml = frame.contentDocument?.documentElement.outerHTML ?? "";
+    expect(bookingPrintedHtml).toContain("Booking Order Sheet");
+    expect(bookingPrintedHtml).toContain("6:00 PM–10:00 PM");
+  });
+
+  it("falls back to the single start time in Event overview when eventEndTime is missing", () => {
+    render(
+      <ProviderRequestDetailDrawer
+        request={{...sampleRequest, event: {...sampleRequest.event, eventEndTime: null}}}
+        open
+        onOpenChange={() => {}}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", {name: "Request details"});
+    expect(within(dialog).getByText("2:00 PM")).toBeVisible();
   });
 
   it("renders DetailReviewLoadingSkeleton with accessible busy status", () => {

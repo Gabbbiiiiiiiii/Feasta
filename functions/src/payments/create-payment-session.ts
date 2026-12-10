@@ -98,6 +98,7 @@ import {
   isDirectProviderSplitRouting,
   PAYMENT_SETTLEMENT_ROUTING_DIRECT_SPLIT_V1,
 } from "./platform-commission-policy.js";
+import {isFlexibleArrangedBalance} from "../provider-requests/arranged-payment-offer.js";
 
 const payMongoSecretKey = defineSecret(
   "PAYMONGO_SECRET_KEY",
@@ -1519,11 +1520,17 @@ async function persistCheckout(
         },
       );
 
+      const remainingBalanceStatus =
+        providerRequest.status === "in_progress" &&
+        isFlexibleArrangedBalance(providerRequest)
+          ? "in_progress"
+          : "confirmed";
+
       transaction.update(
         requestReference,
         {
           status:
-            payment.paymentChoice === "remaining_balance" ? "confirmed" : "payment_processing",
+            payment.paymentChoice === "remaining_balance" ? remainingBalanceStatus : "payment_processing",
           paymentStatus:
             "processing",
           paymentId: input.paymentId,
@@ -1613,13 +1620,19 @@ async function recordCheckoutFailure(
         requestSnapshot.data() ?? {};
 
       if (payment.paymentChoice === "remaining_balance") {
+        const flexibleBalance = isFlexibleArrangedBalance(providerRequest);
         const evidence = classifyProviderRequestRefundPolicyEvidence(providerRequest);
-        if (evidence.status === "invalid" || providerRequest.status !== "confirmed" ||
+        if (
+          evidence.status === "invalid" ||
+          (providerRequest.status !== "confirmed" &&
+            !(flexibleBalance && providerRequest.status === "in_progress")) ||
           (evidence.status === "policy_backed"
             ? requireRefundEligibilityState(providerRequest).activeCancellationRequestId
-            : legacyActiveCancellationRequestId(providerRequest)) !== null) return null;
+            : legacyActiveCancellationRequestId(providerRequest)) !== null
+        ) return null;
         const booking = await transaction.get(db.collection("mainEvents").doc(payment.mainEventId));
-        if (booking.data()?.status !== "confirmed") return null;
+        const bookingStatus = booking.data()?.status;
+        if (bookingStatus !== "confirmed" && !(flexibleBalance && bookingStatus === "in_progress")) return null;
       }
 
       if (
@@ -1655,13 +1668,17 @@ async function recordCheckoutFailure(
       const timestamp =
         serverTimestamp();
 
+      const expectedFailureStatus = payment.paymentChoice === "remaining_balance"
+        ? (providerRequest.status === "in_progress" && isFlexibleArrangedBalance(providerRequest)
+          ? "in_progress"
+          : "confirmed")
+        : "waiting_for_down_payment";
       if (
         input.certainty === "not_sent" &&
         payment.status === "pending" &&
         !payment.checkoutUrl &&
         !payment.paymongoCheckoutId &&
-        providerRequest.status === (payment.paymentChoice === "remaining_balance"
-          ? "confirmed" : "waiting_for_down_payment")
+        providerRequest.status === expectedFailureStatus
       ) {
         transaction.update(
           paymentReference,

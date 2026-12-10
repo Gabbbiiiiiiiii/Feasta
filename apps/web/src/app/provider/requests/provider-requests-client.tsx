@@ -12,7 +12,7 @@ import {DetailReviewLoadingSkeleton} from "@/components/feedback/detail-review-l
 import {PageHeading} from "@/components/layout/page-heading";
 import {StatusBadge} from "@/components/shared/status-badge";
 import {Button} from "@/components/ui/button";
-import {formatEventTime} from "@/lib/presentation/event-time";
+import {formatEventTimeRange} from "@/lib/presentation/event-time";
 import {requestStatusLabel} from "@/lib/provider/requests/provider-request-presentation";
 import type {ProviderRequestListItem, ProviderRequestSummary, ProviderRequestPage, ProviderRequestFilters, ProviderRequestFilter} from "@/lib/provider/requests/provider-request-types";
 import {loadProviderRequestsAction, loadProviderRequestDetailAction} from "./actions";
@@ -212,7 +212,7 @@ export function ProviderRequestsClient({initialPage, initialFilters, initialDeta
       id: "date",
       header: "Event Date",
       cell: (request) => {
-        const timeLabel = formatEventTime(request.event.eventTime);
+        const timeLabel = formatEventTimeRange(request.event.eventTime, request.event.eventEndTime);
 
         return (
           <div className="min-w-[7rem]">
@@ -284,7 +284,7 @@ export function ProviderRequestsClient({initialPage, initialFilters, initialDeta
           request.package?.name?.trim() ||
           request.services[0]?.name?.trim() ||
           null;
-        const timeLabel = formatEventTime(request.event.eventTime);
+        const timeLabel = formatEventTimeRange(request.event.eventTime, request.event.eventEndTime);
 
         return (
           <article className="grid gap-3 rounded-card border border-border bg-card p-4 shadow-card">

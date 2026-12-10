@@ -1100,9 +1100,27 @@ class _ArrangedPaymentCardState extends State<_ArrangedPaymentCard> {
   @override
   Widget build(BuildContext context) {
     final offer = widget.request.arrangedPayment!;
-    final pending = offer.status == 'offered' && widget.request.status == 'pending' &&
-        DateTime.now().isBefore(offer.initialDue);
+    final pending = offer.status == 'offered' &&
+        widget.request.status == 'pending' &&
+        (offer.schemaVersion == 1
+            ? (offer.initialDue != null && DateTime.now().isBefore(offer.initialDue!))
+            : true);
     if (!pending && offer.status != 'accepted') return const SizedBox.shrink();
+    final hasFeeBreakdown =
+        offer.schemaVersion == 2 &&
+        offer.serviceDeposit != null &&
+        offer.platformFee != null &&
+        offer.platformFee! > 0;
+    final firstPaymentLine = offer.schemaVersion == 1 && offer.initialDue != null
+        ? 'First payment: ${_formatCentavos(offer.upfront)} by ${_formatManilaDateTime(offer.initialDue!)} (Manila time)'
+        : hasFeeBreakdown
+            ? 'First payment: ${_formatCentavos(offer.upfront)} (${_formatCentavos(offer.serviceDeposit!)} deposit + ${_formatCentavos(offer.platformFee!)} FEASTA service fee)'
+            : 'First payment: ${_formatCentavos(offer.upfront)}';
+    final balanceLine = offer.schemaVersion == 1 && offer.balanceDue != null
+        ? 'Remaining balance: ${_formatCentavos(offer.balance)} by ${_formatManilaDateTime(offer.balanceDue!)} (Manila time)'
+        : offer.balanceSchedule == 'flexible'
+            ? 'Remaining balance: ${_formatCentavos(offer.balance)} — Flexible (pay online anytime or directly with your caterer${hasFeeBreakdown ? ', ₱0.00 FEASTA fee' : ''})'
+            : 'Remaining balance: ${_formatCentavos(offer.balance)} — Due 24 hours before the event${hasFeeBreakdown ? ' (₱0.00 FEASTA fee)' : ''}';
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: FeastaCard(
@@ -1116,18 +1134,18 @@ class _ArrangedPaymentCardState extends State<_ArrangedPaymentCard> {
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'First payment: ${_formatCentavos(offer.upfront)} by ${_formatManilaDateTime(offer.initialDue)} (Manila time)',
+              firstPaymentLine,
               style: AppTypography.bodySmall,
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Remaining balance: ${_formatCentavos(offer.balance)} by ${_formatManilaDateTime(offer.balanceDue)} (Manila time)',
+              balanceLine,
               style: AppTypography.bodySmall,
             ),
             if (pending) ...[
               const SizedBox(height: AppSpacing.sm),
               Text(
-                'Accepting locks in these payment terms so you can pay through FEASTA. Your booking is confirmed once the first payment clears.',
+                'Accepting locks in these arranged payment terms so you can pay the first payment through FEASTA. Your booking is confirmed once the first payment clears.',
                 style: AppTypography.bodySmall.copyWith(
                   color: AppColors.secondaryTextAccessible,
                 ),

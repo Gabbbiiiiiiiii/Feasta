@@ -4,6 +4,7 @@ import {arrangedPaymentView} from "@/lib/payments/arranged-payment-view";
 export type ProviderInitialPaymentPresentation = {
   kind: "full" | "minimum" | "unavailable";
   amount: number | null;
+  remainingBalance?: number | null;
   explanation: string;
 };
 export const unavailableProviderInitialPayment: ProviderInitialPaymentPresentation = {
@@ -61,7 +62,10 @@ export function providerInitialPaymentPresentation(data: Readonly<Record<string,
     return {
       kind: "minimum",
       amount: arrangement.upfrontInCentavos / 100,
-      explanation: "Arranged payment accepted. The customer can pay the arranged first payment or pay in full.",
+      remainingBalance: (arrangement.grossInCentavos - arrangement.upfrontInCentavos) / 100,
+      explanation: arrangement.schemaVersion === 2 && arrangement.balanceSchedule === "flexible"
+        ? "Arranged payment accepted. The customer pays the arranged deposit first and can settle the remaining balance flexibly online or directly."
+        : "Arranged payment accepted. The customer can pay the arranged first payment or pay in full.",
     };
   }
   // Acceptance snapshots retain nominal package upfront terms. Full-only eligibility
@@ -79,6 +83,7 @@ export function providerInitialPaymentPresentation(data: Readonly<Record<string,
     return {
       kind: "minimum",
       amount: upfront / 100,
+      remainingBalance: (gross - upfront) / 100,
       explanation: eligibility.mode === "minimum_only"
         ? "Down payment only. The customer pays the required down payment first and the remaining balance later."
         : "The customer may choose the minimum down payment or full payment.",
@@ -87,7 +92,7 @@ export function providerInitialPaymentPresentation(data: Readonly<Record<string,
   const explanation = eligibility.reason === "short_notice" && data.initialPaymentEligibilitySchemaVersion === 2
     ? "Full payment is required because the booking was submitted fewer than 72 hours before the event."
     : customerInitialPaymentExplanation(data) ?? "Full payment is required under this booking's saved payment eligibility.";
-  return {kind: "full", amount: gross / 100, explanation};
+  return {kind: "full", amount: gross / 100, remainingBalance: 0, explanation};
 }
 
 /** Resolve catering evidence only from the matching, canonical parent lineup. */
@@ -117,7 +122,10 @@ export function cateringPaymentPresentation(data: StoredRecord, requestId: strin
     (isV2 && eligibility?.reason === "short_notice" && eventStartAt - submittedAt >= 72 * 3600000) ||
     (isV2 && eligibility?.reason === "deposit_eligible" && eventStartAt - submittedAt < 72 * 3600000)) return fail;
   const arrangement = arrangedPaymentView(data.arrangedPaymentOffer);
-  const arrangedDue = arrangement?.status === "accepted" ? Date.parse(arrangement.balanceDueAt) : null;
+  const arrangedAccepted = arrangement?.status === "accepted";
+  const arrangedDue = arrangement?.schemaVersion === 1 && arrangement.status === "accepted" && arrangement.balanceDueAt
+    ? Date.parse(arrangement.balanceDueAt)
+    : null;
   for (const field of ["eventStartAt", "depositEligibilityCutoffAt", "remainingBalanceDueAt", "hardPaymentDeadlineAt", "preparationStartsAt"] as const) {
     const agreementTime = savedTime(agreement[field]);
     const omitAgreementCutoff = field === "depositEligibilityCutoffAt" && agreement[field] == null;
@@ -136,7 +144,7 @@ export function cateringPaymentPresentation(data: StoredRecord, requestId: strin
     }
   }
   const projected = {...data, bookingPaymentAgreement: agreement};
-  if (arrangedDue !== null) {
+  if (arrangedAccepted) {
     if (!consistentOriginalAmounts(projected)) return fail;
   } else if (!consistentOriginalAmounts(projected, data.financialSnapshot === undefined ? undefined : record(data.financialSnapshot) ?? undefined)) {
     return fail;

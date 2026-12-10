@@ -78,7 +78,10 @@ export type ProviderBooking = {
   automaticLifecycle?: boolean;
   bookingPolicy?: import("@/lib/payments/booking-policy-v3-presentation").BookingPolicyPresentation | null;
   balanceEnforcement?: {label: string; explanation: string | null} | null;
+  arrangedPayment?: import("@/lib/payments/arranged-payment-view").ArrangedPaymentView | null;
   canResolveOverdueBalance?: boolean;
+  canConfirmDirectBalance?: boolean;
+  canCancelOverdueBalance?: boolean;
   directRemainingBalanceSettlement?: ProviderDirectRemainingBalanceSettlement | null;
   providerRequestId: string;
   mainEventId: string;

@@ -9,6 +9,7 @@ export type ProviderRequestEvent = {
   eventType: string;
   eventDate: string | null;
   eventTime: string | null;
+  eventEndTime?: string | null;
   guestCount: number | null;
   venueAddress: string | null;
   city: string | null;
@@ -39,6 +40,10 @@ export type ProviderRequestListItem = {
   arrangedPayment?: import("@/lib/payments/arranged-payment-view").ArrangedPaymentView | null;
   canOfferArrangedPayment?: boolean;
   arrangedBalanceCutoffAt?: string | null;
+  arrangedAcceptanceCutoffAt?: string | null;
+  serviceSubtotalInCentavos?: number;
+  platformFeeInCentavos?: number;
+  grossAmountInCentavos?: number;
   packageSnapshot?: import("./provider-request-package-snapshot").RequestPackageSnapshot;
   initialPaymentPresentation?: ProviderInitialPaymentPresentation;
   cancellationCutoff?: import("../cancellation-cutoff-view").BookingCancellationCutoffView | null;

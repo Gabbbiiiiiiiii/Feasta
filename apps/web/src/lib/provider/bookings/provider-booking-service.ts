@@ -456,17 +456,29 @@ function mapProviderBooking(
       : null;
 
   const bookingPolicy = bookingPolicyV3Presentation(request);
+  const arrangedPayment = arrangedPaymentView(request.arrangedPaymentOffer);
+  const flexibleArranged = isFlexibleArrangedPayment(arrangedPayment);
   const directRemainingBalanceSettlement = parseDirectRemainingBalanceSettlementView(
     request.directRemainingBalanceSettlement,
   );
   const refundEligibilityBase = mapRefundEligibility(request, requestStatus, payment);
-  const canResolveOverdueBalance = isProviderOverdueBalanceResolvable({
+  const canCancelOverdueBalance = !flexibleArranged && isProviderOverdueBalanceResolvable({
     request,
     mainEvent,
     requestStatus,
     bookingPolicy,
     activeCancellationLocked: refundEligibilityBase.activeCancellationLocked,
   });
+  const canConfirmDirectBalance = canCancelOverdueBalance || (
+    flexibleArranged &&
+    isProviderFlexibleDirectBalanceResolvable({
+      request,
+      mainEvent,
+      requestStatus,
+      activeCancellationLocked: refundEligibilityBase.activeCancellationLocked,
+    })
+  );
+  const canResolveOverdueBalance = canCancelOverdueBalance;
 
   return {
     providerRequestId,
@@ -479,7 +491,10 @@ function mapProviderBooking(
     automaticLifecycle: request.remainingBalanceTimingSchemaVersion === 3,
     bookingPolicy,
     balanceEnforcement: balanceEnforcementPresentation(request, "provider"),
+    arrangedPayment,
     canResolveOverdueBalance,
+    canConfirmDirectBalance,
+    canCancelOverdueBalance,
     directRemainingBalanceSettlement,
     mainEventStatus,
     paymentStatus: hasBookingSettlement(request) && projectBookingPayment(request) === null ? null :
@@ -499,14 +514,12 @@ function mapProviderBooking(
       100,
     ) ?? "Event",
     eventDate,
-    eventTime: optionalText(
-      request.eventTime ?? mainEvent.eventTime,
-      40,
-    ),
-    eventEndTime: optionalText(
-      request.eventEndTime ?? mainEvent.eventEndTime,
-      40,
-    ),
+    eventTime:
+      optionalText(request.eventTime, 40) ??
+      optionalText(mainEvent.eventTime, 40),
+    eventEndTime:
+      optionalText(request.eventEndTime, 40) ??
+      optionalText(mainEvent.eventEndTime, 40),
     guestCount: nonNegativeInteger(
       request.guestCount ?? mainEvent.guestCount,
     ),
@@ -681,6 +694,35 @@ function isProviderOverdueBalanceResolvable(input: {
     return grace !== null && now >= grace.getTime();
   }
   return false;
+}
+
+function isProviderFlexibleDirectBalanceResolvable(input: {
+  request: DocumentData;
+  mainEvent: DocumentData;
+  requestStatus: ProviderRequestStatus;
+  activeCancellationLocked: boolean;
+}): boolean {
+  const {request, mainEvent, requestStatus, activeCancellationLocked} = input;
+  if (
+    !["confirmed", "in_progress"].includes(requestStatus) ||
+    request.initialPaymentChoice !== "minimum" ||
+    request.settlementSchemaVersion !== 1 ||
+    request.settlementStatus !== "deposit_settled" ||
+    request.directRemainingBalanceSettlement != null ||
+    typeof request.outstandingAmountInCentavos !== "number" ||
+    !Number.isSafeInteger(request.outstandingAmountInCentavos) ||
+    request.outstandingAmountInCentavos <= 0 ||
+    activeCancellationLocked ||
+    request.activeCancellationRequestId != null ||
+    request.approvedCancellationRequestId != null ||
+    request.refundExecutionLock != null ||
+    request.reconciliationRequired === true ||
+    lifecycleEvidence(mainEvent).cancellation
+  ) {
+    return false;
+  }
+  const enforcement = recordValue(request.remainingBalanceEnforcement);
+  return !enforcement || enforcement.status === "clear";
 }
 
 function mapRefundEligibility(
@@ -1086,3 +1128,4 @@ function chunkValues<T>(
   return chunks;
 }
 import {bookingPolicyV3Presentation} from "@/lib/payments/booking-policy-v3-presentation";
+import {arrangedPaymentView, isFlexibleArrangedPayment} from "@/lib/payments/arranged-payment-view";

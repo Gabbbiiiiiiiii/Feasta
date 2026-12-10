@@ -4,8 +4,14 @@ import {FirebaseError} from "firebase/app";
 import {httpsCallable} from "firebase/functions";
 import {auth, functions, initializeBrowserAppCheck} from "@/lib/firebase/client";
 
+import type {ArrangedPaymentBalanceSchedule} from "./arranged-payment-view";
+
 type Response =
-  | {action: "offerArrangement"; upfrontInCentavos: number; initialDueAt: string; balanceDueAt: string}
+  | {
+      action: "offerArrangement";
+      serviceDepositInCentavos: number;
+      balanceSchedule: ArrangedPaymentBalanceSchedule;
+    }
   | {action: "acceptArrangement" | "declineArrangement" | "withdrawArrangement"; offerId: string};
 
 export async function respondToArrangedPayment(providerRequestId: string, response: Response) {

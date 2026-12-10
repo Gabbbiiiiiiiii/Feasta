@@ -48,7 +48,19 @@ export function customerInitialPaymentEligibility(request: StoredRecord): Eligib
       snapshot?.grossAmountInCentavos !== arrangement.grossInCentavos ||
       snapshot?.requiredUpfrontAmountInCentavos !== arrangement.upfrontInCentavos ||
       snapshot?.remainingBalanceInCentavos !== arrangement.grossInCentavos - arrangement.upfrontInCentavos) return {kind: "invalid"};
-    return {kind: "canonical", mode: "minimum_or_full", reason: "arranged_payment",
+    if (
+      arrangement.schemaVersion === 2 &&
+      snapshot?.platformCommissionModel === "customer_paid_flat_v1" &&
+      (snapshot?.serviceSubtotalInCentavos !== arrangement.serviceSubtotalInCentavos ||
+        snapshot?.platformCommissionTotalInCentavos !== arrangement.platformFeeInCentavos)
+    ) {
+      return {kind: "invalid"};
+    }
+    const terms = snapshot?.packagePaymentTerms as StoredRecord | null | undefined;
+    const mode = terms?.paymentPolicy === "deposit_then_balance" && terms?.fullPaymentAllowed === false
+      ? "minimum_only"
+      : "minimum_or_full";
+    return {kind: "canonical", mode, reason: "arranged_payment",
       depositMinimumNoticeHours: submissionBasedV3 ? null : 72};
   }
   return {kind: "canonical", mode: data.mode, reason: String(data.reason),

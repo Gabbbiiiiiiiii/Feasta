@@ -33,6 +33,7 @@ export type ProviderPayment = {
   eventType: string;
   eventDate: string;
   eventTime: string | null;
+  eventEndTime?: string | null;
   serviceSummary: string;
 
   amount: number;

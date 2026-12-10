@@ -1,7 +1,7 @@
 "use client";
 import {ProviderBookingStatus} from "@/components/provider/provider-booking-status";
 
-import {formatEventTime} from "@/lib/presentation/event-time";
+import {formatEventTimeRange} from "@/lib/presentation/event-time";
 
 import {Eye} from "lucide-react";
 import {usePathname, useRouter} from "next/navigation";
@@ -132,7 +132,7 @@ export function ProviderBookingsClient({
         <div className="min-w-0">
           <p className="font-medium text-foreground">{formatDate(booking.eventDate)}</p>
           <p className="text-muted-foreground">
-            {formatEventTime(booking.eventTime) || "Time not provided"}
+            {formatEventTimeRange(booking.eventTime, booking.eventEndTime) || "Time not provided"}
           </p>
         </div>
       ),
@@ -615,7 +615,7 @@ function BookingMobileCard({
       <dl className="grid grid-cols-2 gap-3 text-sm">
         <div>
           <dt className="text-muted-foreground">Date & time</dt>
-          <dd className="mt-1 font-medium">{formatDate(booking.eventDate)} · {formatEventTime(booking.eventTime) || "TBA"}</dd>
+          <dd className="mt-1 font-medium">{formatDate(booking.eventDate)} · {formatEventTimeRange(booking.eventTime, booking.eventEndTime) || "TBA"}</dd>
         </div>
         <div><dt className="text-muted-foreground">Payment</dt><dd className="mt-1 font-medium">{booking.paymentAttention ?? (booking.paymentStatus ? formatLabel(booking.paymentStatus) : "Not recorded")}</dd></div>
       </dl>

@@ -244,35 +244,91 @@ String? customerInitialPaymentExplanation(Map<String, dynamic> request) {
 
 class CustomerArrangedPayment {
   const CustomerArrangedPayment({
+    required this.schemaVersion,
     required this.id,
     required this.status,
     required this.upfront,
     required this.balance,
-    required this.initialDue,
-    required this.balanceDue,
+    required this.balanceSchedule,
+    this.serviceSubtotal,
+    this.platformFee,
+    this.serviceDeposit,
+    this.initialDue,
+    this.balanceDue,
   });
 
-  final String id, status;
+  final int schemaVersion;
+  final String id, status, balanceSchedule;
   final int upfront, balance;
-  final DateTime initialDue, balanceDue;
+  final int? serviceSubtotal, platformFee, serviceDeposit;
+  final DateTime? initialDue, balanceDue;
+
+  bool get isFlexible =>
+      schemaVersion == 2 &&
+      status == 'accepted' &&
+      balanceSchedule == 'flexible';
 
   static CustomerArrangedPayment? fromRecord(Object? value) {
     final row = _map(value);
-    if (row == null || row['schemaVersion'] != 1) return null;
+    if (row == null) return null;
     final id = _string(row['id']);
     final status = _string(row['status']);
+    if (id == null || status == null ||
+        (status != 'offered' && status != 'accepted')) {
+      return null;
+    }
+
+    if (row['schemaVersion'] == 2) {
+      final schedule = _string(row['balanceSchedule']);
+      final serviceSubtotal = _centavos(row['serviceSubtotalInCentavos']);
+      final platformFee = _centavos(row['platformFeeInCentavos']);
+      final gross = _centavos(row['grossInCentavos']);
+      final serviceDeposit = _centavos(row['serviceDepositInCentavos']);
+      final upfront = _centavos(row['upfrontInCentavos']);
+      final remaining = _centavos(row['remainingBalanceInCentavos']);
+      if ((schedule != 'flexible' && schedule != 'standard') ||
+          serviceSubtotal == null || serviceSubtotal < 200 ||
+          platformFee == null || platformFee < 0 ||
+          gross == null || gross != serviceSubtotal + platformFee ||
+          serviceDeposit == null || serviceDeposit < 100 ||
+          serviceSubtotal - serviceDeposit < 100 ||
+          upfront == null || upfront != serviceDeposit + platformFee ||
+          remaining == null || remaining != gross - upfront ||
+          remaining < 100) {
+        return null;
+      }
+      return CustomerArrangedPayment(
+        schemaVersion: 2,
+        id: id,
+        status: status,
+        upfront: upfront,
+        balance: remaining,
+        balanceSchedule: schedule!,
+        serviceSubtotal: serviceSubtotal,
+        platformFee: platformFee,
+        serviceDeposit: serviceDeposit,
+      );
+    }
+
+    if (row['schemaVersion'] != 1) return null;
     final upfront = _centavos(row['upfrontInCentavos']);
     final gross = _centavos(row['grossInCentavos']);
     final initialDue = _timestampDate(row['initialDueAt']);
     final balanceDue = _timestampDate(row['balanceDueAt']);
-    if (id == null || status == null ||
-        (status != 'offered' && status != 'accepted') ||
-        upfront == null || gross == null || upfront < 100 || gross - upfront < 100 ||
+    if (upfront == null || gross == null || upfront < 100 || gross - upfront < 100 ||
         initialDue == null || balanceDue == null || !initialDue.isBefore(balanceDue)) {
       return null;
     }
-    return CustomerArrangedPayment(id: id, status: status, upfront: upfront,
-      balance: gross - upfront, initialDue: initialDue, balanceDue: balanceDue);
+    return CustomerArrangedPayment(
+      schemaVersion: 1,
+      id: id,
+      status: status,
+      upfront: upfront,
+      balance: gross - upfront,
+      balanceSchedule: 'standard',
+      initialDue: initialDue,
+      balanceDue: balanceDue,
+    );
   }
 }
 
@@ -573,6 +629,17 @@ _InitialEligibility _initialPaymentEligibility(Map<String, dynamic> request) {
         snapshot['grossAmountInCentavos'] != terms.upfront + terms.balance) {
       return _InitialEligibility.invalid;
     }
+    if (terms.schemaVersion == 2 &&
+        snapshot['platformCommissionModel'] == 'customer_paid_flat_v1' &&
+        (snapshot['serviceSubtotalInCentavos'] != terms.serviceSubtotal ||
+            snapshot['platformCommissionTotalInCentavos'] != terms.platformFee)) {
+      return _InitialEligibility.invalid;
+    }
+    final packageTerms = _map(snapshot['packagePaymentTerms']);
+    if (packageTerms?['paymentPolicy'] == 'deposit_then_balance' &&
+        packageTerms?['fullPaymentAllowed'] == false) {
+      return _InitialEligibility.minimumOnly;
+    }
     return _InitialEligibility.minimumOrFull;
   }
   return mode == 'minimum_or_full'
@@ -601,7 +668,10 @@ bool _balanceEnforcementBlocksActions(
     final policy = _map(request['bookingLifecyclePolicySnapshot']);
     final arrangement = CustomerArrangedPayment.fromRecord(request['arrangedPaymentOffer']);
     final standardDue = event?.subtract(const Duration(hours: 48));
-    final expectedDue = arrangement?.status == 'accepted' ? arrangement!.balanceDue : standardDue;
+    final expectedDue =
+        arrangement?.schemaVersion == 1 && arrangement?.status == 'accepted'
+            ? arrangement!.balanceDue
+            : standardDue;
     if (event == null ||
         due == null ||
         hard == null ||
@@ -771,14 +841,23 @@ List<CustomerPaymentOption> _checkoutOptions(
   final outstanding = _centavos(request['outstandingAmountInCentavos']);
   final paymentStatus = request['paymentStatus'];
 
-  final balanceEligible =
-      request['status'] == 'confirmed' &&
+  final arrangement = CustomerArrangedPayment.fromRecord(request['arrangedPaymentOffer']);
+  final flexibleBalance = arrangement?.isFlexible == true;
+  final balanceRequestStatusOk =
+      request['status'] == 'confirmed' ||
+      (flexibleBalance && request['status'] == 'in_progress');
+  final balanceMainEventStatusOk =
       const {
         'pending_provider_approval',
         'needs_provider_replacement',
         'waiting_for_down_payment',
         'confirmed',
-      }.contains(mainEventStatus) &&
+      }.contains(mainEventStatus) ||
+      (flexibleBalance && mainEventStatus == 'in_progress');
+
+  final balanceEligible =
+      balanceRequestStatusOk &&
+      balanceMainEventStatusOk &&
       initialChoice == CustomerPaymentChoice.minimum &&
       settlementStatus == 'deposit_settled' &&
       grossSettled == upfront &&

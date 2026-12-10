@@ -5,7 +5,7 @@ import {ProviderBookingStatus, useProviderBookingPresentation} from "@/component
 import {lifecycleLabel} from "@/lib/presentation/booking-lifecycle";
 import {scheduledEventWindow} from "@/lib/presentation/scheduled-event-window";
 
-import {formatEventTime} from "@/lib/presentation/event-time";
+import {formatEventTimeRange} from "@/lib/presentation/event-time";
 
 import {
   ArrowUpRight,
@@ -108,7 +108,9 @@ export function ProviderBookingDetailDrawer({
 
   const venue = booking ? booking.locationSummary || booking.venueAddress || "Not provided" : "Not provided";
   const hasVenue = venue !== "Not provided";
-  const eventTimeLabel = booking ? formatEventTime(booking.eventTime) || "Not provided" : "Not provided";
+  const eventTimeLabel = booking
+    ? formatEventTimeRange(booking.eventTime, booking.eventEndTime) || "Not provided"
+    : "Not provided";
 
   const handlePrintBooking = () => {
     if (!booking) return;
@@ -600,6 +602,12 @@ export function ProviderBookingDetailDrawer({
                   status={booking.paymentStatus}
                   emptyLabel="No payment recorded"
                 />
+                {booking.arrangedPayment?.status === "accepted" ? (
+                  <div className="mt-1 grid gap-2 rounded-xl border border-primary/20 bg-primary-tint/25 p-3 text-xs">
+                    <p className="font-semibold text-foreground">Arranged payment terms</p>
+                    <ArrangedPaymentTerms offer={booking.arrangedPayment} />
+                  </div>
+                ) : null}
                 {booking.directRemainingBalanceSettlement ? (
                   <div className="mt-1 grid gap-1 rounded-xl border border-primary/20 bg-secondary/60 p-3 text-xs">
                     <p className="font-semibold text-primary-strong">
@@ -665,25 +673,35 @@ function LifecycleFooter({
   onConfirmDirectBalance?: () => void;
   onCancelOverdue?: () => void;
 }) {
-  const overdueActions =
-    booking.canResolveOverdueBalance && onConfirmDirectBalance && onCancelOverdue ? (
+  const showConfirmDirect =
+    Boolean(booking.canConfirmDirectBalance ?? booking.canResolveOverdueBalance) &&
+    Boolean(onConfirmDirectBalance);
+  const showCancelOverdue =
+    Boolean(booking.canCancelOverdueBalance ?? booking.canResolveOverdueBalance) &&
+    Boolean(onCancelOverdue);
+  const balanceResolutionActions =
+    showConfirmDirect || showCancelOverdue ? (
       <div className="flex flex-wrap items-center gap-2.5">
-        <Button
-          type="button"
-          variant="primary"
-          disabled={pending}
-          onClick={onConfirmDirectBalance}
-        >
-          Mark remaining balance received directly
-        </Button>
-        <Button
-          type="button"
-          variant="destructive"
-          disabled={pending}
-          onClick={onCancelOverdue}
-        >
-          Cancel for unpaid balance
-        </Button>
+        {showConfirmDirect && onConfirmDirectBalance ? (
+          <Button
+            type="button"
+            variant="primary"
+            disabled={pending}
+            onClick={onConfirmDirectBalance}
+          >
+            Mark remaining balance received directly
+          </Button>
+        ) : null}
+        {showCancelOverdue && onCancelOverdue ? (
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={pending}
+            onClick={onCancelOverdue}
+          >
+            Cancel for unpaid balance
+          </Button>
+        ) : null}
       </div>
     ) : null;
 
@@ -692,7 +710,7 @@ function LifecycleFooter({
       <div className="grid w-full gap-3">
         <BookingPolicySummary policy={booking.bookingPolicy} audience="provider" />
         <div className="flex flex-wrap items-center justify-end gap-2.5">
-          {overdueActions}
+          {balanceResolutionActions}
           {booking.bookingPolicy?.readyToComplete && (
             <Button loading={pending} loadingLabel="Completing booking" onClick={onComplete}>
               Mark Completed
@@ -702,8 +720,8 @@ function LifecycleFooter({
       </div>
     );
   }
-  if (overdueActions) {
-    return overdueActions;
+  if (balanceResolutionActions) {
+    return balanceResolutionActions;
   }
   if (booking.providerRequestStatus === "confirmed" && booking.canStartEvent && !booking.balanceEnforcement) {
     return (
@@ -839,3 +857,4 @@ function formatDateValue(
   }).format(date);
 }
 import {BookingPolicySummary} from "@/components/shared/booking-policy-summary";
+import {ArrangedPaymentTerms} from "@/components/shared/arranged-payment-terms";

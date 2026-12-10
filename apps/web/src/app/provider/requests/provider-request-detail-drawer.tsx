@@ -4,7 +4,7 @@ import {ProviderRequestPackageDetails, SavedPackageLink} from "./provider-reques
 import {ProviderArrangedPayment} from "./provider-arranged-payment";
 
 import {unavailableProviderInitialPayment} from "@/lib/provider/requests/provider-request-payment-presentation";
-import {formatEventTime} from "@/lib/presentation/event-time";
+import {formatEventTimeRange} from "@/lib/presentation/event-time";
 import {requestStatusLabel} from "@/lib/provider/requests/provider-request-presentation";
 
 import {
@@ -57,16 +57,31 @@ export function ProviderRequestDetailDrawer({
 
   const originalTermsSubject = request.type === "addon" ? "service" : "package";
   const payment = request.initialPaymentPresentation ?? unavailableProviderInitialPayment;
+  const acceptanceCutoffMs = request.arrangedAcceptanceCutoffAt
+    ? Date.parse(request.arrangedAcceptanceCutoffAt)
+    : Number.NaN;
   const expectingOfferResponse =
     request.arrangedPayment?.status === "offered" &&
-    Date.parse(request.arrangedPayment.initialDueAt) > renderedAt;
+    (request.arrangedPayment.schemaVersion === 1
+      ? Boolean(request.arrangedPayment.initialDueAt) &&
+        Date.parse(request.arrangedPayment.initialDueAt!) > renderedAt
+      : !Number.isFinite(acceptanceCutoffMs) || acceptanceCutoffMs > renderedAt);
   const bookingRef = request.bookingReference ?? request.mainEventId;
   const venue = formatVenue(request);
   const hasVenue = venue !== "Not provided";
-  const eventTimeLabel = formatEventTime(request.event.eventTime) || "Not provided";
+  const eventTimeLabel =
+    formatEventTimeRange(request.event.eventTime, request.event.eventEndTime) ||
+    "Not provided";
+  const customerGrossPesos =
+    request.grossAmountInCentavos != null
+      ? request.grossAmountInCentavos / 100
+      : request.isCustomerPaidFee
+        ? Math.round((request.amount + request.commissionAmount) * 100) / 100
+        : request.amount;
   const remainingBalance =
     payment.kind === "minimum" && payment.amount !== null
-      ? Math.max(0, Math.round((request.amount - payment.amount) * 100) / 100)
+      ? (payment.remainingBalance ??
+          Math.max(0, Math.round((customerGrossPesos - payment.amount) * 100) / 100))
       : null;
 
   const handlePrintRequest = () => {
@@ -126,11 +141,30 @@ export function ProviderRequestDetailDrawer({
     ) {
       const upfront = request.arrangedPayment.upfrontInCentavos / 100;
       const balance = Math.max(0, (request.arrangedPayment.grossInCentavos - request.arrangedPayment.upfrontInCentavos) / 100);
-      paymentDetails.push(
-        `Arranged payment (${request.arrangedPayment.status === "accepted" ? "Accepted" : "Offer awaiting customer response"}): ` +
-          `First payment ${php(upfront)} due ${formatDateTime(request.arrangedPayment.initialDueAt)}; ` +
-          `remaining balance ${php(balance)} due ${formatDateTime(request.arrangedPayment.balanceDueAt)}.`,
-      );
+      const statusLabel = request.arrangedPayment.status === "accepted"
+        ? "Accepted"
+        : "Offer awaiting customer response";
+      if (request.arrangedPayment.schemaVersion === 2) {
+        const feePart =
+          request.arrangedPayment.platformFeeInCentavos &&
+          request.arrangedPayment.platformFeeInCentavos > 0 &&
+          request.arrangedPayment.serviceDepositInCentavos != null
+            ? ` (${php(request.arrangedPayment.serviceDepositInCentavos / 100)} deposit + ${php(request.arrangedPayment.platformFeeInCentavos / 100)} FEASTA service fee)`
+            : "";
+        const scheduleLabel = request.arrangedPayment.balanceSchedule === "flexible"
+          ? "flexible — pay online anytime or directly with provider"
+          : "due 24 hours before the event";
+        paymentDetails.push(
+          `Arranged payment (${statusLabel}): First payment ${php(upfront)}${feePart}; ` +
+            `remaining balance ${php(balance)} (${scheduleLabel}).`,
+        );
+      } else {
+        paymentDetails.push(
+          `Arranged payment (${statusLabel}): ` +
+            `First payment ${php(upfront)} due ${formatDateTime(request.arrangedPayment.initialDueAt)}; ` +
+            `remaining balance ${php(balance)} due ${formatDateTime(request.arrangedPayment.balanceDueAt)}.`,
+        );
+      }
     }
 
     const originalTermsParts = [

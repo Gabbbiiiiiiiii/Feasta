@@ -1,4 +1,4 @@
-import {parseArrangedPaymentOffer} from "../provider-requests/arranged-payment-offer.js";
+import {isFlexibleArrangedBalance, parseArrangedPaymentOffer} from "../provider-requests/arranged-payment-offer.js";
 
 /** Immutable new-booking contract. Legacy v1/v2 contracts never pass this parser. */
 export const BOOKING_POLICY_SCHEMA_VERSION = 3;
@@ -84,7 +84,7 @@ export function frozenBookingPolicyTimingV3(request: Readonly<Record<string, unk
   };
   const expected = bookingPolicyTimingV3(stored(request.eventStartAt));
   const arrangement = parseArrangedPaymentOffer(request.arrangedPaymentOffer);
-  if (arrangement?.status === "accepted") {
+  if (arrangement?.schemaVersion === 1 && arrangement.status === "accepted") {
     const arrangedDue = arrangement.balanceDueAt.toDate();
     if (arrangedDue > expected.remainingBalanceDueAt) throw new Error("Arranged balance exceeds the standard deadline.");
     expected.remainingBalanceDueAt = arrangedDue;
@@ -128,8 +128,21 @@ export function effectiveBookingStageV3(input: {
   if (request.status === "completed") return "completed";
   const enforcement = request.remainingBalanceEnforcement as {status?: unknown} | null;
   const eligibility = request.refundEligibilityState as {activeCancellationRequestId?: unknown} | null;
+  const snapshot = request.financialSnapshot as Record<string, unknown> | null;
+  const flexibleDepositSettled =
+    isFlexibleArrangedBalance(request) &&
+    request.settlementStatus === "deposit_settled" &&
+    request.initialPaymentChoice === "minimum" &&
+    Number.isSafeInteger(snapshot?.requiredUpfrontAmountInCentavos) &&
+    Number.isSafeInteger(snapshot?.remainingBalanceInCentavos) &&
+    request.grossSettledAmountInCentavos === snapshot?.requiredUpfrontAmountInCentavos &&
+    request.outstandingAmountInCentavos === snapshot?.remainingBalanceInCentavos &&
+    Number(request.outstandingAmountInCentavos) > 0;
+  const settledForProgression =
+    (request.settlementStatus === "fully_settled" && request.outstandingAmountInCentavos === 0) ||
+    flexibleDepositSettled;
   if (!["confirmed", "in_progress"].includes(String(request.status)) ||
-    request.settlementStatus !== "fully_settled" || request.outstandingAmountInCentavos !== 0 ||
+    !settledForProgression ||
     request.approvedCancellationRequestId != null || request.activeCancellationRequestId != null ||
     request.refundExecutionLock != null || request.reconciliationRequired === true ||
     eligibility?.activeCancellationRequestId != null ||

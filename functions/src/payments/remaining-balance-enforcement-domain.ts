@@ -4,6 +4,7 @@ import {remainingBalanceHardDeadline} from "./canonical-balance-timing.js";
 import {checkoutAttemptKey, isAuthoritativelyTerminalUnsuccessful} from "./checkout-attempt-domain.js";
 import {canonicalPaymentLinkageReason} from "./payment-lifecycle.js";
 import {paymentIdForProviderRequestChoice} from "./payment-obligation.js";
+import {isFlexibleArrangedBalance} from "../provider-requests/arranged-payment-offer.js";
 
 type RecordData = Readonly<Record<string, unknown>>;
 export type BalanceEnforcementStatus = "clear" | "on_hold" | "cancellation_pending" |
@@ -105,12 +106,24 @@ export function balanceEnforcementPaymentOutcomeUpdate(input: {
   now?: Date;
 }): Record<string, unknown> {
   const {request, settlementUpdate, status, timestamp} = input;
+  const paid = status === "paid" && settlementUpdate.settlementStatus === "fully_settled" &&
+    settlementUpdate.outstandingAmountInCentavos === 0;
+  if (
+    request.remainingBalanceTimingSchemaVersion === 3 &&
+    isFlexibleArrangedBalance(request) &&
+    ["confirmed", "in_progress"].includes(String(request.status)) &&
+    paid
+  ) {
+    return {
+      remainingBalanceNextCheckAt: null,
+      lifecycleNextTransitionAt: timestamp,
+      remainingBalanceStatus: "paid",
+    };
+  }
   if (![2, 3].includes(Number(request.remainingBalanceTimingSchemaVersion)) || request.status !== "confirmed" ||
     (input.now ?? new Date(Date.now())) < remainingBalanceHardDeadline(request)) return {};
   const previous = request.remainingBalanceEnforcement as BalanceEnforcement | undefined;
   const hadActiveHold = Boolean(previous && previous.status !== "clear");
-  const paid = status === "paid" && settlementUpdate.settlementStatus === "fully_settled" &&
-    settlementUpdate.outstandingAmountInCentavos === 0;
   if (paid) {
     return {
       ...(hadActiveHold ? {

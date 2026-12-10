@@ -17,6 +17,7 @@ import {reconcileCheckoutAttempts} from "../payments/checkout-attempt-reconcilia
 import {paymentIdForProviderRequestChoice} from "../payments/payment-obligation.js";
 import {classifyProviderRequestRefundPolicyEvidence, requireRefundEligibilityState} from "./booking-refund-policy.js";
 import {effectiveBookingStageV3, frozenBookingPolicyTimingV3} from "./booking-policy-v3.js";
+import {isFlexibleArrangedBalance} from "../provider-requests/arranged-payment-offer.js";
 import {isMissingEnrollmentLifecycleHold, LIFECYCLE_RECONCILIATION_REASONS, lifecycleReconciliationReasonFor,
   type LifecycleReconciliationReason} from "./historical-completion-domain.js";
 
@@ -39,7 +40,7 @@ export async function materializeBookingLifecycleV3(providerRequestId: string, n
       return false;
     }
     const awaitingUnpaidRemainingBalance =
-      request.status === "confirmed" &&
+      ["confirmed", "in_progress"].includes(String(request.status)) &&
       request.settlementStatus === "deposit_settled" &&
       Number(request.outstandingAmountInCentavos) > 0;
     try {
@@ -48,6 +49,12 @@ export async function materializeBookingLifecycleV3(providerRequestId: string, n
         now >= automaticCompletionAt(request)) return "complete" as const;
     } catch { /* Missing end evidence blocks completion without preventing preparation/start. */ }
     if (request.status === "in_progress") {
+      if (awaitingUnpaidRemainingBalance) {
+        if (request.lifecycleNextTransitionAt != null) {
+          transaction.update(reference, {lifecycleNextTransitionAt: null});
+        }
+        return false;
+      }
       const next = Timestamp.fromDate(automaticCompletionAt(request));
       if (request.lifecycleNextTransitionAt?.toMillis?.() !== next.toMillis()) transaction.update(reference, {lifecycleNextTransitionAt: next});
       return false;
@@ -91,7 +98,17 @@ export async function materializeBookingLifecycleV3(providerRequestId: string, n
     const paymentSet = await readTrustedProviderRequestPaymentSetInTransaction({transaction, providerRequestId,
       providerRequest: request, mainEventId: String(request.mainEventId), customerId: String(request.customerId),
       providerId: String(request.providerId), mainEvent, invalid: () => {throw new Error("Lifecycle payment authority is invalid.");}});
-    if (paymentSet.mode !== "p5" || !paymentSet.settlement.fullySettled || paymentSet.settlement.outstandingAmountInCentavos !== 0) {
+    const flexibleDepositReady =
+      paymentSet.mode === "p5" &&
+      isFlexibleArrangedBalance(request) &&
+      paymentSet.settlement.status === "deposit_settled" &&
+      paymentSet.settlement.unresolvedPaymentIds.length === 0 &&
+      paymentSet.settlement.settledPaymentIds.length === 1;
+    if (
+      paymentSet.mode !== "p5" ||
+      (!flexibleDepositReady &&
+        (!paymentSet.settlement.fullySettled || paymentSet.settlement.outstandingAmountInCentavos !== 0))
+    ) {
       throw new Error("Lifecycle settlement requires reconciliation.");
     }
     const parentStatus = parseMainEventStatus(mainEvent.status);
@@ -128,8 +145,10 @@ export async function materializeBookingLifecycleV3(providerRequestId: string, n
     if (summary.status !== parentStatus && !isMainEventStatusTransitionAllowed(parentStatus, summary.status)) {
       throw new Error("Automatic lifecycle transition is invalid.");
     }
-    let completionCheckAt = retryAt;
-    try { completionCheckAt = Timestamp.fromDate(automaticCompletionAt(request)); } catch { /* retry completion evidence without preventing start */ }
+    let completionCheckAt: Timestamp | null = flexibleDepositReady ? null : retryAt;
+    if (!flexibleDepositReady) {
+      try { completionCheckAt = Timestamp.fromDate(automaticCompletionAt(request)); } catch { /* retry completion evidence without preventing start */ }
+    }
     transaction.update(reference, {status: "in_progress", startedAt: Timestamp.fromDate(timing.eventStartAt),
       lifecycleReconciliationRequired: false,
       lifecycleMaterializedAt: timestamp, lifecycleNextTransitionAt: completionCheckAt, statusUpdatedAt: timestamp,
@@ -161,6 +180,12 @@ export async function materializeBalanceLifecycleV3(providerRequestId: string, n
     const snapshot = await transaction.get(reference);
     const request = snapshot.data();
     if (!request || request.remainingBalanceTimingSchemaVersion !== 3) return;
+    if (isFlexibleArrangedBalance(request)) {
+      if (request.remainingBalanceNextCheckAt != null) {
+        transaction.update(reference, {remainingBalanceNextCheckAt: null});
+      }
+      return;
+    }
     const timing = frozenBookingPolicyTimingV3(request);
     const classification = classifyProviderRequestRefundPolicyEvidence(request);
     const locked = classification.status === "invalid" || request.activeCancellationRequestId != null ||
@@ -244,6 +269,12 @@ export async function reconcileAutomaticBookingCompletionsV3(now: Date): Promise
       const request = candidate.data();
       // Parked holds stay visible on the booking and wait for an authorized decision.
       if (isMissingEnrollmentLifecycleHold(request)) continue;
+      if (
+        request.settlementStatus === "deposit_settled" &&
+        Number(request.outstandingAmountInCentavos) > 0
+      ) {
+        continue;
+      }
       if (request.remainingBalanceTimingSchemaVersion === 3 && now >= automaticCompletionAt(request)) {
         await executeProviderBookingLifecycle(candidate.id, "completed", {kind: "system", uid: "feasta"}, now);
       }

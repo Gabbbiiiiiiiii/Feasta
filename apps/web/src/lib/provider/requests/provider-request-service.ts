@@ -121,7 +121,11 @@ export async function getProviderRequestPage(input: Partial<ProviderRequestFilte
         const parent = linkedParent?.customerId === data.customerId ? linkedParent : null;
         const request = mapProviderRequest(document, providerId);
         request.bookingReference = optionalText(data.bookingCode ?? data.bookingReference ?? parent?.bookingCode, 160);
-        if (parent) request.responseUnavailableReason = responseUnavailableReason({...data, providerRequestId: data.providerRequestId ?? document.id}, parent, now);
+        if (parent) {
+          request.event.eventTime ??= optionalText(parent.eventTime, 40);
+          request.event.eventEndTime ??= optionalText(parent.eventEndTime, 40);
+          request.responseUnavailableReason = responseUnavailableReason({...data, providerRequestId: data.providerRequestId ?? document.id}, parent, now);
+        }
         const current = parent != null && parent.customerId === data.customerId &&
           (!Array.isArray(parent.providerRequestIds) || parent.providerRequestIds.includes(document.id));
         if (
@@ -167,6 +171,10 @@ export async function getProviderRequestDetail(requestId: string): Promise<Provi
   const data = document.data(), linkedParent = parents.get(data.mainEventId ?? data.bookingId) ?? null;
   const parent = linkedParent?.customerId === data.customerId ? linkedParent : null;
   const request = mapProviderRequest(document, providerId);
+  if (parent) {
+    request.event.eventTime ??= optionalText(parent.eventTime, 40);
+    request.event.eventEndTime ??= optionalText(parent.eventEndTime, 40);
+  }
   // Parent-only selections belong to the catering request, never to another provider's add-on.
   const packageParent = data.type === "catering" && parent?.providerId === providerId &&
     parent?.packageId === data.packageId &&
@@ -287,20 +295,37 @@ function mapProviderRequest(
       160,
     );
 
-  const standardBalanceCutoffMs = storedDate(data.remainingBalanceDueAt)?.getTime() ?? null;
+  const hardDeadlineMs = storedDate(data.hardPaymentDeadlineAt)?.getTime() ?? null;
   const eventStartMs = storedDate(data.eventStartAt)?.getTime() ?? null;
   const submittedMs = storedDate(data.initialPaymentEligibility?.submittedAt)?.getTime() ?? null;
+  const grossPesos = nonNegativeMoney(data.amount);
+  const netBreakdown = providerNetPesosFromRequestData(data, grossPesos);
+  const grossCentavos = Math.round(grossPesos * 100);
+  const serviceSubtotalCentavos = netBreakdown.isCustomerPaid
+    ? (typeof data.serviceSubtotalInCentavos === "number" && Number.isSafeInteger(data.serviceSubtotalInCentavos) && data.serviceSubtotalInCentavos > 0
+      ? data.serviceSubtotalInCentavos
+      : Math.round(netBreakdown.providerNetPesos * 100))
+    : grossCentavos;
+  const platformFeeCentavos = netBreakdown.isCustomerPaid
+    ? (typeof data.platformFeeInCentavos === "number" && Number.isSafeInteger(data.platformFeeInCentavos) && data.platformFeeInCentavos >= 0
+      ? data.platformFeeInCentavos
+      : Math.max(0, grossCentavos - serviceSubtotalCentavos))
+    : 0;
 
   return {
     initialPaymentPresentation: providerInitialPaymentPresentation(data),
     arrangedPayment: arrangedPaymentView(data.arrangedPaymentOffer),
     arrangedBalanceCutoffAt: timestampIso(data.remainingBalanceDueAt),
+    arrangedAcceptanceCutoffAt: timestampIso(data.hardPaymentDeadlineAt),
+    serviceSubtotalInCentavos: serviceSubtotalCentavos,
+    platformFeeInCentavos: platformFeeCentavos,
+    grossAmountInCentavos: grossCentavos,
     canOfferArrangedPayment: status === "pending" && type === "catering" && Boolean(packageId) &&
       data.remainingBalanceTimingSchemaVersion === 3 &&
       (data.initialPaymentEligibilitySchemaVersion === 2 || data.initialPaymentEligibilitySchemaVersion === 3) &&
       data.bookingPaymentPolicySnapshot?.depositAllowed === true &&
       eventStartMs !== null && submittedMs !== null &&
-      standardBalanceCutoffMs !== null && standardBalanceCutoffMs > Date.now() &&
+      hardDeadlineMs !== null && hardDeadlineMs > Date.now() &&
       data.paymentStatus === "unpaid" &&
       (data.settlementStatus == null || data.settlementStatus === "unpaid") &&
       data.paymentId == null && data.initialPaymentId == null && data.financialSnapshot == null &&
@@ -367,6 +392,12 @@ function mapProviderRequest(
       eventTime:
         optionalText(
           data.eventTime,
+          40,
+        ),
+
+      eventEndTime:
+        optionalText(
+          data.eventEndTime,
           40,
         ),
 

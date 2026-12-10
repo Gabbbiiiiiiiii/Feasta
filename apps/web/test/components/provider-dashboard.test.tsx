@@ -45,11 +45,11 @@ describe("provider dashboard", () => {
   });
   it("renders event details with Manila times and existing drawer links", async () => {
     mocks.data.mockResolvedValue({summary: {new: 1, upcoming: 1, payment: 0},
-      upcomingEvents: [{id: "request1", customer: "Maria Santos", event: "wedding", packageName: "Buffet", status: "confirmed", eventAt: "2026-10-10T06:00:00Z"}],
+      upcomingEvents: [{id: "request1", customer: "Maria Santos", event: "wedding", packageName: "Buffet", status: "confirmed", eventAt: "2026-10-10T06:00:00Z", eventEndTime: "18:00"}],
       recentRequests: [{id: "request2", customer: "Juan Cruz", event: "birthday", packageName: null, status: "rejected", eventAt: null}]});
     await renderResolvedDashboard();
     expect(await screen.findByRole("link", {name: /Maria Santos/u})).toHaveAttribute("href", "/provider/bookings?request=request1");
-    expect(screen.getByText(/2:00/u)).toBeVisible();
+    expect(screen.getByText(/2:00\s*PM–6:00 PM/u)).toBeVisible();
     expect(screen.getByText("Declined")).toBeVisible();
     expect(screen.getByRole("link", {name: /Juan Cruz/u})).toHaveAttribute("href", "/provider/requests?request=request2");
   });

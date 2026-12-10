@@ -1,5 +1,6 @@
 import type {ProviderEarningsStatement} from "@/lib/provider/payments/provider-earnings-statement-types";
 import {formatPaymentPurpose} from "@/lib/payments/payment-purpose";
+import {formatEventTimeRange} from "@/lib/presentation/event-time";
 import type {ProviderPayment} from "@/lib/provider/payments/provider-payment-types";
 import type {ProviderSubscriptionAnalytics} from "@/lib/provider/subscription/provider-subscription-analytics-service";
 import type {StructuredReportSpec} from "@/lib/reports/structured-report-types";
@@ -181,17 +182,22 @@ export function buildProviderCompletedBookingsReportSpec(
       {key: "providerNet", header: "Booking Value", weight: 1.15, align: "right"},
       {key: "completedAt", header: "Completed At", weight: 1.25},
     ],
-    rows: payload.rows.map((booking) => ({
-      customer: booking.customerDisplayName,
-      eventType: formatLabel(booking.eventType),
-      packageName: booking.packageName ?? booking.serviceSummary,
-      eventDate: booking.eventTime
-        ? `${formatManilaDate(booking.eventDate)} · ${booking.eventTime}`
-        : formatManilaDate(booking.eventDate),
-      guests: `${formatInteger(booking.guestCount)} pax`,
-      providerNet: formatPeso(booking.providerNetAmount),
-      completedAt: formatManilaDateTime(booking.completedAt),
-    })),
+    rows: payload.rows.map((booking) => {
+      const timeLabel =
+        formatEventTimeRange(booking.eventTime, booking.eventEndTime) ||
+        booking.eventTime;
+      return {
+        customer: booking.customerDisplayName,
+        eventType: formatLabel(booking.eventType),
+        packageName: booking.packageName ?? booking.serviceSummary,
+        eventDate: timeLabel
+          ? `${formatManilaDate(booking.eventDate)} · ${timeLabel}`
+          : formatManilaDate(booking.eventDate),
+        guests: `${formatInteger(booking.guestCount)} pax`,
+        providerNet: formatPeso(booking.providerNetAmount),
+        completedAt: formatManilaDateTime(booking.completedAt),
+      };
+    }),
   };
 }
 

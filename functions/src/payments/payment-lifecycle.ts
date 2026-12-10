@@ -24,6 +24,7 @@ import {
   isValidSandboxCheckoutUrl,
   SANDBOX_CHECKOUT_ID_PREFIX,
 } from "./payment-gateway-mode.js";
+import {isFlexibleArrangedBalance} from "../provider-requests/arranged-payment-offer.js";
 
 const PAYMENT_COMPATIBLE_MAIN_EVENT_STATUSES =
   new Set<MainEventStatus>([
@@ -142,9 +143,19 @@ export function checkoutEligibilityReason(
     );
 
   if ((input.payment?.paymentChoice ?? input.paymentChoice) === "remaining_balance") {
-    if (!mainEventStatus || !(mainEventStatus === "confirmed" ||
-      PAYMENT_COMPATIBLE_MAIN_EVENT_STATUSES.has(mainEventStatus))) return "main_event_not_payment_eligible";
-    if (requestStatus !== "confirmed") return "provider_request_not_payment_eligible";
+    const flexibleBalance = isFlexibleArrangedBalance(input.providerRequest);
+    if (
+      !mainEventStatus ||
+      !(
+        mainEventStatus === "confirmed" ||
+        (flexibleBalance && mainEventStatus === "in_progress") ||
+        PAYMENT_COMPATIBLE_MAIN_EVENT_STATUSES.has(mainEventStatus)
+      )
+    ) return "main_event_not_payment_eligible";
+    if (
+      requestStatus !== "confirmed" &&
+      !(flexibleBalance && requestStatus === "in_progress")
+    ) return "provider_request_not_payment_eligible";
     if (!input.payment) return null;
     const status = parsePaymentStatus(input.payment.status);
     return status && CHECKOUT_PAYMENT_STATUSES.has(status)
@@ -222,6 +233,7 @@ export function webhookLifecycleConflictReason(
     mainEventStatus: unknown;
     nextPaymentStatus: PaymentStatus;
     paymentChoice?: unknown;
+    allowInProgressBalance?: boolean;
   },
 ): string | null {
   if (input.nextPaymentStatus === "refunded") {
@@ -251,8 +263,8 @@ export function webhookLifecycleConflictReason(
       "remaining_balance"
   ) {
     if (
-      requestStatus !==
-      "confirmed"
+      requestStatus !== "confirmed" &&
+      !(input.allowInProgressBalance && requestStatus === "in_progress")
     ) {
       return "provider_request_lifecycle_conflict";
     }
@@ -263,8 +275,12 @@ export function webhookLifecycleConflictReason(
       );
 
     if (
-      !balanceMainEventStatus || !(balanceMainEventStatus === "confirmed" ||
-        PAYMENT_COMPATIBLE_MAIN_EVENT_STATUSES.has(balanceMainEventStatus))
+      !balanceMainEventStatus ||
+      !(
+        balanceMainEventStatus === "confirmed" ||
+        (input.allowInProgressBalance && balanceMainEventStatus === "in_progress") ||
+        PAYMENT_COMPATIBLE_MAIN_EVENT_STATUSES.has(balanceMainEventStatus)
+      )
     ) {
       return "main_event_lifecycle_conflict";
     }

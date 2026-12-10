@@ -8,6 +8,7 @@ import {SummaryCard} from "@/components/data";
 import {PageHeading} from "@/components/layout/page-heading";
 import {StatusBadge} from "@/components/shared/status-badge";
 import {requireProvider, requireProviderIdentityAccess} from "@/lib/auth/session";
+import {formatEventTime} from "@/lib/presentation/event-time";
 import {getProviderDashboardData} from "@/lib/provider/dashboard/provider-dashboard-service";
 import {getLimitedProviderDashboardData} from "@/lib/provider/dashboard/limited-provider-dashboard-service";
 import type {ProviderDashboardItem} from "@/lib/provider/dashboard/provider-dashboard-types";
@@ -55,8 +56,30 @@ function DashboardList({title, items, empty, description, bookings = false}: {
         <Link href={`/provider/${bookings ? "bookings" : "requests"}?request=${encodeURIComponent(item.id)}`} className="grid gap-2 rounded-lg py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <div className="flex flex-wrap items-start justify-between gap-2"><span className="min-w-0 break-words font-semibold">{item.customer}</span><StatusBadge status={item.status} label={item.status === "pending" ? "New request" : item.status === "rejected" ? "Declined" : undefined} /></div>
           <span className="break-words text-sm capitalize">{item.event}{item.packageName ? ` / ${item.packageName}` : ""}</span>
-          <span className="text-sm text-muted-foreground">{item.eventAt ? new Intl.DateTimeFormat("en-PH", {dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila"}).format(new Date(item.eventAt)) : "Event date not available"}</span>
+          <span className="text-sm text-muted-foreground">{formatDashboardEventSchedule(item.eventAt, item.eventEndTime)}</span>
         </Link>
       </li>)}</ul>}
   </section>;
+}
+
+function formatDashboardEventSchedule(
+  eventAt: string | null,
+  eventEndTime?: string | null,
+): string {
+  if (!eventAt) return "Event date not available";
+  const date = new Date(eventAt);
+  if (Number.isNaN(date.getTime())) return "Event date not available";
+  const dateLabel = new Intl.DateTimeFormat("en-PH", {
+    dateStyle: "medium",
+    timeZone: "Asia/Manila",
+  }).format(date);
+  const startTime = new Intl.DateTimeFormat("en-PH", {
+    timeStyle: "short",
+    timeZone: "Asia/Manila",
+  }).format(date);
+  const endTime = formatEventTime(eventEndTime);
+  const normalizedStart = startTime.replace(/\u202f/gu, " ");
+  const timeRange =
+    endTime && endTime !== normalizedStart ? `${startTime}–${endTime}` : startTime;
+  return `${dateLabel} · ${timeRange}`;
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import {initialPaymentReviewApplies} from "@/lib/presentation/booking-lifecycle";
 import {balanceEnforcementBlocksActions} from "@/lib/payments/remaining-balance-enforcement";
+import {isFlexibleArrangedPaymentRecord} from "@/lib/payments/arranged-payment-view";
 
 import {createHash} from "node:crypto";
 import {parseCustomerPaymentChoice, type CustomerPaymentChoice} from "@feasta/shared-types";
@@ -61,8 +62,15 @@ export function customerBookingCheckoutOptions(
   if (request.paymentId !== request.initialPaymentId &&
     (balanceId == null || request.paymentId !== balanceId)) return [];
 
-  if (request.status === "confirmed" && ["pending_provider_approval", "needs_provider_replacement", "waiting_for_down_payment", "confirmed"]
-      .includes(String(mainEventStatus)) &&
+  const flexibleBalance = isFlexibleArrangedPaymentRecord(request.arrangedPaymentOffer);
+  const balanceRequestStatusOk =
+    request.status === "confirmed" ||
+    (flexibleBalance && request.status === "in_progress");
+  const balanceMainEventStatusOk =
+    ["pending_provider_approval", "needs_provider_replacement", "waiting_for_down_payment", "confirmed"]
+      .includes(String(mainEventStatus)) ||
+    (flexibleBalance && mainEventStatus === "in_progress");
+  if (balanceRequestStatusOk && balanceMainEventStatusOk &&
     choice === "minimum" && request.settlementStatus === "deposit_settled" &&
     request.grossSettledAmountInCentavos === upfront &&
     request.outstandingAmountInCentavos === balance && balance > 0 &&

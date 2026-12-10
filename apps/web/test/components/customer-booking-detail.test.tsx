@@ -703,7 +703,7 @@ describe("customer booking dedicated detail page", () => {
       name: "View Maria's Catering provider profile",
     })).toHaveAttribute("href", "/customer/providers/provider-001");
     expect(container).not.toHaveTextContent("internal-payment-id-must-not-render");
-    expect(container).toHaveTextContent(/PayMongo/u);
+    expect(container).toHaveTextContent(/secure payment checkout/u);
   });
 
   it.each([

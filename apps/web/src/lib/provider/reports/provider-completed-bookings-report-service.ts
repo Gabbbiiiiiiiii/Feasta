@@ -157,7 +157,12 @@ export async function getProviderCompletedBookingsReport(
       packageName,
       serviceSummary,
       eventDate,
-      eventTime: optionalText(request.eventTime ?? mainEvent.eventTime, 40),
+      eventTime:
+        optionalText(request.eventTime, 40) ??
+        optionalText(mainEvent.eventTime, 40),
+      eventEndTime:
+        optionalText(request.eventEndTime, 40) ??
+        optionalText(mainEvent.eventEndTime, 40),
       guestCount: nonNegativeInteger(
         request.guestCount ?? mainEvent.guestCount,
       ),

@@ -9,6 +9,7 @@ import {canRetryCheckout, checkoutAttemptKey,
   isAuthoritativelyTerminalUnsuccessful} from "./checkout-attempt-domain.js";
 import {validStoredCheckoutReason} from "./payment-lifecycle.js";
 import {createPayMongoCheckout} from "./paymongo-client.js";
+import {isFlexibleArrangedBalance} from "../provider-requests/arranged-payment-offer.js";
 
 type CheckoutInput = Parameters<typeof createPayMongoCheckout>[0];
 
@@ -34,7 +35,12 @@ export async function createDurableCheckout(
     if (payment?.paymentChoice === "remaining_balance") {
       const requestSnapshot = await transaction.get(db.collection("providerRequests").doc(payment.providerRequestId));
       const request = requestSnapshot.data();
-      if (!request || request.status !== "confirmed" ||
+      const allowedStatus =
+        request?.status === "confirmed" ||
+        (request != null &&
+          isFlexibleArrangedBalance(request) &&
+          request.status === "in_progress");
+      if (!request || !allowedStatus ||
         request.directRemainingBalanceSettlement != null) throw reconciliationRequired();
       const enforcementStatus = (request.remainingBalanceEnforcement as {status?: unknown} | null)?.status;
       if (["cancellation_pending", "refund_processing", "refunded", "reconciliation_required"]

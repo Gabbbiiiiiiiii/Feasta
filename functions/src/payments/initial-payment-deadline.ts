@@ -54,11 +54,12 @@ export function originalInitialPaymentDeadline(request: Readonly<Record<string, 
   }
   if (request.initialPaymentDeadlinePolicyVersion === 4) {
     const arrangement = parseArrangedPaymentOffer(request.arrangedPaymentOffer);
-    if (arrangement?.status === "accepted" && (arrangement.respondedAt?.toMillis() !== accepted ||
+    const v1Accepted = arrangement?.schemaVersion === 1 && arrangement.status === "accepted";
+    if (v1Accepted && (arrangement.respondedAt?.toMillis() !== accepted ||
         arrangement.initialDueAt.toMillis() <= accepted || arrangement.initialDueAt.toMillis() >= canonical)) {
       throw new Error("The arranged initial payment timing is invalid.");
     }
-    const expected = arrangement?.status === "accepted" ? arrangement.initialDueAt.toDate() :
+    const expected = v1Accepted ? arrangement.initialDueAt.toDate() :
       calculateInitialPaymentDeadlineV4({acceptedAt: new Date(accepted), eventStartAt: new Date(eventStart),
       hardDeadlines: [canonical, optional(request.hardPaymentDeadlineAt)].filter(value => value !== Infinity).map(value => new Date(value))});
     if (!(request.initialPaymentDeadlineAt instanceof Timestamp) || request.initialPaymentDeadlineAt.toMillis() !== expected.getTime() ||

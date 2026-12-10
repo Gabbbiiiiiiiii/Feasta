@@ -19,6 +19,7 @@ export type ProviderCompletedBookingsReportRow = {
   serviceSummary: string;
   eventDate: string;
   eventTime: string | null;
+  eventEndTime?: string | null;
   guestCount: number;
   providerNetAmount: number;
   completedAt: string | null;

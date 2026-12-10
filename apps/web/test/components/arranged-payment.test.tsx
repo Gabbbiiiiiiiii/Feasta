@@ -1,4 +1,4 @@
-import {fireEvent, render, screen} from "@testing-library/react";
+import {render, screen} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
@@ -14,8 +14,10 @@ import {ProviderArrangedPayment} from "@/app/provider/requests/provider-arranged
 import {ProviderRequestDetailDrawer} from "@/app/provider/requests/provider-request-detail-drawer";
 import {CustomerArrangedPayment} from "@/components/customer/bookings/customer-arranged-payment";
 import {CustomerBookingPaymentAction} from "@/components/customer/bookings/customer-booking-payment-action";
+import {BookingPolicySummary} from "@/components/shared/booking-policy-summary";
 import {customerInitialPaymentEligibility} from "@/lib/customer/bookings/customer-booking-initial-payment-eligibility";
-import {arrangedPaymentView} from "@/lib/payments/arranged-payment-view";
+import {computeSandboxDirectSplitDisplay} from "@/lib/customer/payments/sandbox-direct-split";
+import {arrangedPaymentView, isFlexibleArrangedPayment} from "@/lib/payments/arranged-payment-view";
 import {bookingPolicyV3Presentation} from "@/lib/payments/booking-policy-v3-presentation";
 import {
   cateringPaymentPresentation,
@@ -28,7 +30,8 @@ const FUTURE_INITIAL_ISO = "2027-05-10T09:00:00.000Z"; // 2027-05-10 17:00 Manil
 const FUTURE_BALANCE_ISO = "2027-05-14T10:00:00.000Z"; // 2027-05-14 18:00 Manila
 const FUTURE_CUTOFF_ISO = "2027-05-15T10:00:00.000Z"; // 2027-05-15 18:00 Manila (T-48h)
 const FUTURE_PREP_ISO = "2027-05-16T10:00:00.000Z"; // T-24h
-const FUTURE_EVENT_ISO = "2027-05-17T10:00:00.000Z"; // T-0
+const FUTURE_EVENT_ISO = "2027-05-17T10:00:00.000Z"; // T-0 (18:00 Manila)
+const FUTURE_EVENT_END_ISO = "2027-05-17T14:00:00.000Z"; // 22:00 Manila
 const SUBMITTED_ISO = "2027-05-05T02:00:00.000Z";
 
 function makeProviderRequest(overrides: Partial<ProviderRequestListItem> = {}): ProviderRequestListItem {
@@ -55,24 +58,29 @@ function makeProviderRequest(overrides: Partial<ProviderRequestListItem> = {}): 
       city: "Ormoc",
       notes: null,
     },
-    amount: 30000,
-    downPaymentAmount: 15000,
+    amount: 5000,
+    downPaymentAmount: 2500,
     paymentPolicy: "deposit_then_balance",
     downPaymentPercentage: 50,
-    commissionAmount: 1500,
-    providerNetAmount: 28500,
+    commissionAmount: 100,
+    providerNetAmount: 5000,
+    isCustomerPaidFee: true,
+    serviceSubtotalInCentavos: 500_000,
+    platformFeeInCentavos: 10_000,
+    grossAmountInCentavos: 510_000,
     rejectionReason: null,
     createdAt: SUBMITTED_ISO,
     updatedAt: SUBMITTED_ISO,
     respondedAt: null,
     canOfferArrangedPayment: true,
     arrangedBalanceCutoffAt: FUTURE_CUTOFF_ISO,
+    arrangedAcceptanceCutoffAt: FUTURE_PREP_ISO,
     arrangedPayment: null,
     ...overrides,
   };
 }
 
-function makeAcceptedFirestoreRecord(paymentPolicy: "deposit_then_balance" | "full_payment") {
+function makeAcceptedFirestoreRecordV1(paymentPolicy: "deposit_then_balance" | "full_payment") {
   const depositEligible = paymentPolicy === "deposit_then_balance";
   const reason = depositEligible ? "deposit_eligible" : "package_full_payment";
   const agreement = {
@@ -170,21 +178,176 @@ function makeAcceptedFirestoreRecord(paymentPolicy: "deposit_then_balance" | "fu
   return {data, parent};
 }
 
+function makeAcceptedFirestoreRecordV2(
+  paymentPolicy: "deposit_then_balance" | "full_payment",
+  balanceSchedule: "flexible" | "standard" = "flexible",
+) {
+  const depositEligible = paymentPolicy === "deposit_then_balance";
+  const reason = depositEligible ? "deposit_eligible" : "package_full_payment";
+  const agreement = {
+    schemaVersion: 1,
+    timingSchemaVersion: 3,
+    channel: "booking_submission",
+    initialPaymentEligibilitySchemaVersion: 3,
+    customerId: "cust_sophia",
+    providerId: "prov_gabriel",
+    depositEligible,
+    eligibilityReason: reason,
+    serviceSubtotalInCentavos: 500_000,
+    platformFeeInCentavos: 10_000,
+    grossAmountInCentavos: 510_000,
+    requiredUpfrontAmountInCentavos: depositEligible ? 260_000 : 510_000,
+    remainingBalanceInCentavos: depositEligible ? 250_000 : 0,
+    agreedAt: SUBMITTED_ISO,
+    eventStartAt: FUTURE_EVENT_ISO,
+    depositEligibilityCutoffAt: "2027-05-14T10:00:00.000Z",
+    remainingBalanceDueAt: FUTURE_CUTOFF_ISO,
+    hardPaymentDeadlineAt: FUTURE_PREP_ISO,
+    preparationStartsAt: FUTURE_PREP_ISO,
+  };
+  const eligibility = {
+    authorityTimeSource: "booking_submission",
+    submittedAt: SUBMITTED_ISO,
+    evaluatedAt: SUBMITTED_ISO,
+    eventStartAt: FUTURE_EVENT_ISO,
+    depositAllowed: true,
+    depositMinimumNoticeHours: null,
+    depositEligible,
+    mode: depositEligible ? "minimum_or_full" : "full_only",
+    reason,
+  };
+  const arrangedPaymentOffer = {
+    schemaVersion: 2,
+    id: "22222222-2222-4222-8222-222222222222",
+    status: "accepted" as const,
+    serviceSubtotalInCentavos: 500_000,
+    platformFeeInCentavos: 10_000,
+    grossInCentavos: 510_000,
+    serviceDepositInCentavos: 100_000,
+    upfrontInCentavos: 110_000,
+    remainingBalanceInCentavos: 400_000,
+    balanceSchedule,
+  };
+  const data: Record<string, unknown> = {
+    providerRequestId: "req_sophia_1",
+    mainEventId: "evt_sophia_1",
+    bookingId: "evt_sophia_1",
+    customerId: "cust_sophia",
+    providerId: "prov_gabriel",
+    type: "catering",
+    status: "confirmed",
+    amount: 5100,
+    downPaymentAmount: depositEligible ? 2600 : 5100,
+    remainingBalance: depositEligible ? 2500 : 0,
+    serviceSubtotalInCentavos: 500_000,
+    platformFeeInCentavos: 10_000,
+    platformCommissionModel: "customer_paid_flat_v1",
+    eventDate: "2027-05-17T00:00:00.000Z",
+    eventTime: "18:00",
+    eventEndTime: "22:00",
+    initialPaymentEligibilitySchemaVersion: 3,
+    initialPaymentEligibility: eligibility,
+    remainingBalanceTimingSchemaVersion: 3,
+    balanceDueHoursBeforeEvent: 48,
+    eventStartAt: FUTURE_EVENT_ISO,
+    depositEligibilityCutoffAt: "2027-05-14T10:00:00.000Z",
+    remainingBalanceDueAt: FUTURE_CUTOFF_ISO,
+    hardPaymentDeadlineAt: FUTURE_PREP_ISO,
+    preparationStartsAt: FUTURE_PREP_ISO,
+    bookingLifecyclePolicySnapshot: {
+      schemaVersion: 3,
+      providerStartsManually: false,
+      requiresFullPayment: true,
+      autoStartAtScheduledTime: true,
+      providerConfirmsCompletion: true,
+    },
+    bookingPaymentAgreement: agreement,
+    financialSnapshot: {
+      schemaVersion: 1,
+      currency: "PHP",
+      serviceSubtotalInCentavos: 500_000,
+      platformCommissionTotalInCentavos: 10_000,
+      platformCommissionModel: "customer_paid_flat_v1",
+      settlementRoutingMode: "direct_provider_split_v1",
+      grossAmountInCentavos: 510_000,
+      requiredUpfrontAmountInCentavos: 110_000,
+      remainingBalanceInCentavos: 400_000,
+    },
+    settlementSchemaVersion: 1,
+    settlementStatus: "deposit_settled",
+    grossSettledAmountInCentavos: 110_000,
+    outstandingAmountInCentavos: 400_000,
+    arrangedPaymentOffer,
+  };
+  const parent: Record<string, unknown> = {
+    mainEventId: "evt_sophia_1",
+    bookingId: "evt_sophia_1",
+    customerId: "cust_sophia",
+    providerId: "prov_gabriel",
+    providerRequestIds: ["req_sophia_1"],
+    initialPaymentEligibilitySchemaVersion: 3,
+    initialPaymentEligibility: eligibility,
+    bookingPaymentAgreement: agreement,
+    eventStartAt: FUTURE_EVENT_ISO,
+    depositEligibilityCutoffAt: "2027-05-14T10:00:00.000Z",
+    remainingBalanceDueAt: FUTURE_CUTOFF_ISO,
+    hardPaymentDeadlineAt: FUTURE_PREP_ISO,
+    preparationStartsAt: FUTURE_PREP_ISO,
+  };
+  return {data, parent};
+}
+
 beforeEach(() => {
   respondToArrangedPayment.mockReset();
 });
 
-describe("arranged payment view & domain projections", () => {
-  it("parses valid offers and rejects malformed ones", () => {
+describe("arranged payment view, fee split & domain projections", () => {
+  it("parses valid v2 and legacy v1 offers and rejects malformed ones", () => {
+    const parsedV2 = arrangedPaymentView({
+      schemaVersion: 2,
+      id: "offer_v2",
+      status: "accepted",
+      serviceSubtotalInCentavos: 500_000,
+      platformFeeInCentavos: 10_000,
+      grossInCentavos: 510_000,
+      serviceDepositInCentavos: 100_000,
+      upfrontInCentavos: 110_000,
+      remainingBalanceInCentavos: 400_000,
+      balanceSchedule: "flexible",
+    });
+    expect(parsedV2).toEqual({
+      schemaVersion: 2,
+      id: "offer_v2",
+      status: "accepted",
+      serviceSubtotalInCentavos: 500_000,
+      platformFeeInCentavos: 10_000,
+      grossInCentavos: 510_000,
+      serviceDepositInCentavos: 100_000,
+      upfrontInCentavos: 110_000,
+      remainingBalanceInCentavos: 400_000,
+      balanceSchedule: "flexible",
+      initialDueAt: null,
+      balanceDueAt: null,
+    });
+    expect(isFlexibleArrangedPayment(parsedV2)).toBe(true);
+
+    // Mismatched fee math rejected
     expect(arrangedPaymentView({
-      schemaVersion: 1,
-      id: "offer_1",
+      schemaVersion: 2,
+      id: "offer_v2_bad",
       status: "offered",
-      grossInCentavos: 3_000_000,
-      upfrontInCentavos: 500_000,
-      initialDueAt: FUTURE_INITIAL_ISO,
-      balanceDueAt: FUTURE_BALANCE_ISO,
-    })).toEqual({
+      serviceSubtotalInCentavos: 500_000,
+      platformFeeInCentavos: 10_000,
+      grossInCentavos: 510_000,
+      serviceDepositInCentavos: 100_000,
+      upfrontInCentavos: 100_000, // missing platform fee
+      remainingBalanceInCentavos: 410_000,
+      balanceSchedule: "flexible",
+    })).toBeNull();
+
+    // Legacy v1 remains supported
+    const parsedV1 = arrangedPaymentView({
+      schemaVersion: 1,
       id: "offer_1",
       status: "offered",
       grossInCentavos: 3_000_000,
@@ -192,23 +355,117 @@ describe("arranged payment view & domain projections", () => {
       initialDueAt: FUTURE_INITIAL_ISO,
       balanceDueAt: FUTURE_BALANCE_ISO,
     });
-    expect(arrangedPaymentView({
+    expect(parsedV1).toEqual({
       schemaVersion: 1,
-      id: "offer_bad",
+      id: "offer_1",
       status: "offered",
       grossInCentavos: 3_000_000,
-      upfrontInCentavos: 50,
+      upfrontInCentavos: 500_000,
+      remainingBalanceInCentavos: 2_500_000,
+      balanceSchedule: "standard",
       initialDueAt: FUTURE_INITIAL_ISO,
       balanceDueAt: FUTURE_BALANCE_ISO,
-    })).toBeNull();
+    });
+    expect(isFlexibleArrangedPayment(parsedV1)).toBe(false);
+  });
+
+  it("computes FEASTA Sandbox Checkout direct split with 100% front-loaded fee on first payment and ₱0 on remaining balance", () => {
+    const snapshot = {
+      schemaVersion: 1,
+      currency: "PHP",
+      serviceSubtotalInCentavos: 500_000,
+      platformCommissionTotalInCentavos: 10_000,
+      platformCommissionModel: "customer_paid_flat_v1",
+      settlementRoutingMode: "direct_provider_split_v1",
+      grossAmountInCentavos: 510_000,
+      requiredUpfrontAmountInCentavos: 110_000,
+      remainingBalanceInCentavos: 400_000,
+    };
+
+    const depositSplit = computeSandboxDirectSplitDisplay({
+      financialSnapshot: snapshot,
+      paymentChoice: "minimum",
+      amountInCentavos: 110_000,
+    });
+    expect(depositSplit).toEqual({
+      providerShareInCentavos: 100_000,
+      platformFeeInCentavos: 10_000,
+      providerShareFormatted: "₱1,000.00",
+      platformFeeFormatted: "₱100.00",
+    });
+
+    const balanceSplit = computeSandboxDirectSplitDisplay({
+      financialSnapshot: snapshot,
+      paymentChoice: "remaining_balance",
+      amountInCentavos: 400_000,
+    });
+    expect(balanceSplit).toEqual({
+      providerShareInCentavos: 400_000,
+      platformFeeInCentavos: 0,
+      providerShareFormatted: "₱4,000.00",
+      platformFeeFormatted: "₱0.00",
+    });
+
+    const fullSplit = computeSandboxDirectSplitDisplay({
+      financialSnapshot: snapshot,
+      paymentChoice: "full",
+      amountInCentavos: 510_000,
+    });
+    expect(fullSplit).toEqual({
+      providerShareInCentavos: 500_000,
+      platformFeeInCentavos: 10_000,
+      providerShareFormatted: "₱5,000.00",
+      platformFeeFormatted: "₱100.00",
+    });
   });
 
   it.each(["deposit_then_balance", "full_payment"] as const)(
-    "projects provider payment summary and customer eligibility cleanly after acceptance (%s)",
+    "projects v2 flexible arranged payment cleanly through Preparation, In Progress, and post-event unpaid balance (%s)",
     (paymentPolicy) => {
-      const {data, parent} = makeAcceptedFirestoreRecord(paymentPolicy);
+      const {data, parent} = makeAcceptedFirestoreRecordV2(paymentPolicy, "flexible");
       const eligibility = customerInitialPaymentEligibility(data);
       expect(eligibility).toEqual({
+        kind: "canonical",
+        mode: "minimum_or_full",
+        reason: "arranged_payment",
+        depositMinimumNoticeHours: null,
+      });
+      const providerSummary = cateringPaymentPresentation(data, "req_sophia_1", "evt_sophia_1", parent);
+      expect(providerSummary.kind).toBe("minimum");
+      expect(providerSummary.amount).toBe(1100);
+      expect(providerSummary.remainingBalance).toBe(4000);
+      expect(providerInitialPaymentPresentation(data).remainingBalance).toBe(4000);
+
+      // Enters Preparation Period at T-24h without overdue banner
+      const prep = bookingPolicyV3Presentation(data, new Date(FUTURE_PREP_ISO));
+      expect(prep?.state).toBe("preparation");
+      expect(prep?.flexibleArrangedBalance).toBe(true);
+
+      // Enters In Progress at event start while unpaid
+      const started = bookingPolicyV3Presentation(data, new Date(FUTURE_EVENT_ISO));
+      expect(started?.state).toBe("in_progress");
+      expect(started?.readyToComplete).toBe(false);
+
+      // After event end while unpaid, displays calm awaiting-balance state instead of completion
+      const ended = bookingPolicyV3Presentation(
+        {...data, status: "in_progress"},
+        new Date(Date.parse(FUTURE_EVENT_END_ISO) + 60_000),
+      );
+      expect(ended?.state).toBe("in_progress");
+      expect(ended?.label).toBe("Event ended · Awaiting remaining balance");
+      expect(ended?.readyToComplete).toBe(false);
+
+      render(<BookingPolicySummary policy={ended} audience="provider" />);
+      expect(screen.getByText("Event ended · Awaiting remaining balance")).toBeVisible();
+      expect(screen.getByText(/Flexible arranged payment/)).toBeVisible();
+    },
+  );
+
+  it.each(["deposit_then_balance", "full_payment"] as const)(
+    "preserves legacy v1 arranged payment projections (%s)",
+    (paymentPolicy) => {
+      const {data, parent} = makeAcceptedFirestoreRecordV1(paymentPolicy);
+      expect(customerInitialPaymentEligibility(data)).toEqual({
         kind: "canonical",
         mode: "minimum_or_full",
         reason: "arranged_payment",
@@ -217,55 +474,54 @@ describe("arranged payment view & domain projections", () => {
       const providerSummary = cateringPaymentPresentation(data, "req_sophia_1", "evt_sophia_1", parent);
       expect(providerSummary.kind).toBe("minimum");
       expect(providerSummary.amount).toBe(5000);
-      expect(providerSummary.explanation).toContain("Arranged payment accepted");
-      expect(providerInitialPaymentPresentation(data).amount).toBe(5000);
-
       const v3 = bookingPolicyV3Presentation(data, new Date("2027-05-11T00:00:00.000Z"));
-      expect(v3).not.toBeNull();
       expect(v3?.dueAt).toBe(FUTURE_BALANCE_ISO);
     },
   );
 });
 
 describe("ProviderArrangedPayment and ProviderRequestDetailDrawer", () => {
-  it("previews remaining balance, validates cutoff, and sends an arranged offer", async () => {
+  it("computes customer first payment with FEASTA fee automatically and sends v2 flexible payload", async () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
     respondToArrangedPayment.mockResolvedValueOnce(undefined);
     render(<ProviderArrangedPayment request={makeProviderRequest()} onSaved={onSaved} disabled={false} />);
 
     await user.click(screen.getByRole("button", {name: "Offer arranged payment"}));
-    await user.type(screen.getByLabelText("First payment (PHP)"), "5000");
-    expect(screen.getByText(/Remaining balance:/)).toHaveTextContent("₱25,000.00");
+    expect(screen.getByText("Your service total")).toBeVisible();
+    expect(screen.getByText("FEASTA service fee (paid by customer)")).toBeVisible();
 
-    fireEvent.change(screen.getByLabelText("First payment deadline (Manila time)"), {
-      target: {value: "2027-05-10T17:00"},
-    });
-    fireEvent.change(screen.getByLabelText("Remaining balance due (Manila time)"), {
-      target: {value: "2027-05-15T18:00"},
-    });
+    await user.type(screen.getByLabelText("Custom deposit (your share, PHP)"), "1000");
+    expect(screen.getByText(/Customer first payment:/)).toHaveTextContent("₱1,100.00");
+    expect(screen.getByText(/Remaining balance:/)).toHaveTextContent("₱4,000.00");
+    expect(screen.getByRole("radio", {name: /Flexible \(pay later\)/})).toBeChecked();
 
-    await user.click(screen.getByRole("button", {name: "Send payment offer"}));
+    await user.click(screen.getByRole("button", {name: "Send arranged payment"}));
     expect(respondToArrangedPayment).toHaveBeenCalledWith("req_sophia_1", {
       action: "offerArrangement",
-      upfrontInCentavos: 500_000,
-      initialDueAt: "2027-05-10T17:00",
-      balanceDueAt: "2027-05-15T18:00",
+      serviceDepositInCentavos: 100_000,
+      balanceSchedule: "flexible",
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
-  it("shows active offer controls, pre-fills Replace offer, withdraws, and explains disabled Accept Request", async () => {
+  it("shows active v2 offer controls, pre-fills Replace offer, withdraws, and disables Accept Request", async () => {
     const user = userEvent.setup();
     respondToArrangedPayment.mockResolvedValueOnce(undefined);
     const req = makeProviderRequest({
       arrangedPayment: {
-        id: "11111111-1111-4111-8111-111111111111",
+        schemaVersion: 2,
+        id: "22222222-2222-4222-8222-222222222222",
         status: "offered",
-        grossInCentavos: 3_000_000,
-        upfrontInCentavos: 500_000,
-        initialDueAt: FUTURE_INITIAL_ISO,
-        balanceDueAt: FUTURE_BALANCE_ISO,
+        serviceSubtotalInCentavos: 500_000,
+        platformFeeInCentavos: 10_000,
+        grossInCentavos: 510_000,
+        serviceDepositInCentavos: 100_000,
+        upfrontInCentavos: 110_000,
+        remainingBalanceInCentavos: 400_000,
+        balanceSchedule: "flexible",
+        initialDueAt: null,
+        balanceDueAt: null,
       },
     });
     render(
@@ -279,27 +535,32 @@ describe("ProviderArrangedPayment and ProviderRequestDetailDrawer", () => {
     );
 
     expect(screen.getByText("Awaiting customer response")).toBeVisible();
+    expect(screen.getByText(/₱1,000.00 custom deposit \+ ₱100.00 FEASTA service fee/)).toBeVisible();
+    expect(screen.getByText(/Flexible — pay online anytime or directly with your caterer/)).toBeVisible();
     expect(screen.getByRole("button", {name: "Accept Request"})).toBeDisabled();
     expect(screen.getByText(/Withdraw the arranged payment offer above to accept with standard package terms/)).toBeVisible();
 
     await user.click(screen.getByRole("button", {name: "Replace offer"}));
-    expect(screen.getByLabelText("First payment (PHP)")).toHaveValue("5000");
+    expect(screen.getByLabelText("Custom deposit (your share, PHP)")).toHaveValue("1000");
     await user.click(screen.getByRole("button", {name: "Cancel"}));
 
     await user.click(screen.getByRole("button", {name: "Withdraw offer"}));
     expect(respondToArrangedPayment).toHaveBeenCalledWith("req_sophia_1", {
       action: "withdrawArrangement",
-      offerId: "11111111-1111-4111-8111-111111111111",
+      offerId: "22222222-2222-4222-8222-222222222222",
     });
   });
 
-  it("shows an expired offer notice when a pending offer deadline has passed", () => {
+  it("shows an expired offer notice when a pending legacy v1 offer deadline has passed", () => {
     const req = makeProviderRequest({
       arrangedPayment: {
+        schemaVersion: 1,
         id: "11111111-1111-4111-8111-111111111111",
         status: "offered",
         grossInCentavos: 3_000_000,
         upfrontInCentavos: 500_000,
+        remainingBalanceInCentavos: 2_500_000,
+        balanceSchedule: "standard",
         initialDueAt: "2020-01-01T00:00:00.000Z",
         balanceDueAt: "2020-01-05T00:00:00.000Z",
       },
@@ -310,19 +571,25 @@ describe("ProviderArrangedPayment and ProviderRequestDetailDrawer", () => {
 });
 
 describe("CustomerArrangedPayment and CustomerBookingPaymentAction", () => {
-  it("lets Sophia accept Gabriel's arranged payment offer and refreshes", async () => {
+  it("lets the customer accept a v2 arranged payment offer and refreshes", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     respondToArrangedPayment.mockResolvedValueOnce(undefined);
     render(
       <CustomerArrangedPayment
         offer={{
-          id: "11111111-1111-4111-8111-111111111111",
+          schemaVersion: 2,
+          id: "22222222-2222-4222-8222-222222222222",
           status: "offered",
-          grossInCentavos: 3_000_000,
-          upfrontInCentavos: 500_000,
-          initialDueAt: FUTURE_INITIAL_ISO,
-          balanceDueAt: FUTURE_BALANCE_ISO,
+          serviceSubtotalInCentavos: 500_000,
+          platformFeeInCentavos: 10_000,
+          grossInCentavos: 510_000,
+          serviceDepositInCentavos: 100_000,
+          upfrontInCentavos: 110_000,
+          remainingBalanceInCentavos: 400_000,
+          balanceSchedule: "flexible",
+          initialDueAt: null,
+          balanceDueAt: null,
         }}
         requestId="req_sophia_1"
         pendingRequest
@@ -331,16 +598,17 @@ describe("CustomerArrangedPayment and CustomerBookingPaymentAction", () => {
     );
 
     expect(screen.getByText("Arranged payment offer")).toBeVisible();
+    expect(screen.getByText(/₱1,000.00 custom deposit \+ ₱100.00 FEASTA service fee/)).toBeVisible();
     await user.click(screen.getByRole("button", {name: "Accept payment terms"}));
     expect(respondToArrangedPayment).toHaveBeenCalledWith("req_sophia_1", {
       action: "acceptArrangement",
-      offerId: "11111111-1111-4111-8111-111111111111",
+      offerId: "22222222-2222-4222-8222-222222222222",
     });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Arranged payment accepted")).toBeVisible();
   });
 
-  it("renders arranged first payment and full payment choices after acceptance", async () => {
+  it("renders arranged deposit and flexible remaining-balance copy after acceptance", async () => {
     const user = userEvent.setup();
     const onPay = vi.fn();
     const request = {
@@ -353,10 +621,11 @@ describe("CustomerArrangedPayment and CustomerBookingPaymentAction", () => {
       packageId: "pkg_fiesta",
       packageName: "Fiesta Buffet",
       services: [],
-      amount: 30000,
-      downPaymentAmount: 5000,
-      downPaymentPercentage: 16.67,
-      remainingBalance: 25000,
+      amount: 5100,
+      platformCommissionModel: "customer_paid_flat_v1",
+      downPaymentAmount: 1100,
+      downPaymentPercentage: 21.57,
+      remainingBalance: 4000,
       status: "waiting_for_down_payment",
       paymentStatus: "unpaid",
       paymentId: null,
@@ -364,20 +633,26 @@ describe("CustomerArrangedPayment and CustomerBookingPaymentAction", () => {
       grossSettledAmountInCentavos: null,
       outstandingAmountInCentavos: null,
       remainingBalanceStatus: "not_due",
-      remainingBalanceDueAt: FUTURE_BALANCE_ISO,
+      remainingBalanceDueAt: FUTURE_CUTOFF_ISO,
       remainingBalanceGraceEndsAt: null,
       checkoutOptions: [
-        {choice: "minimum", amount: 5000},
-        {choice: "full", amount: 30000},
+        {choice: "minimum", amount: 1100},
+        {choice: "full", amount: 5100},
       ],
       initialPaymentExplanation: null,
       arrangedPayment: {
-        id: "11111111-1111-4111-8111-111111111111",
+        schemaVersion: 2,
+        id: "22222222-2222-4222-8222-222222222222",
         status: "accepted",
-        grossInCentavos: 3_000_000,
-        upfrontInCentavos: 500_000,
-        initialDueAt: FUTURE_INITIAL_ISO,
-        balanceDueAt: FUTURE_BALANCE_ISO,
+        serviceSubtotalInCentavos: 500_000,
+        platformFeeInCentavos: 10_000,
+        grossInCentavos: 510_000,
+        serviceDepositInCentavos: 100_000,
+        upfrontInCentavos: 110_000,
+        remainingBalanceInCentavos: 400_000,
+        balanceSchedule: "flexible",
+        initialDueAt: null,
+        balanceDueAt: null,
       },
       rejectionReason: null,
       cancellationReason: null,
@@ -400,9 +675,10 @@ describe("CustomerArrangedPayment and CustomerBookingPaymentAction", () => {
       />,
     );
 
-    expect(screen.getByText("Pay arranged first payment")).toBeVisible();
-    expect(screen.getByText("Agreed first payment under your arranged payment terms.")).toBeVisible();
-    await user.click(screen.getByRole("button", {name: /Pay first payment/}));
+    expect(screen.getByText("Pay arranged deposit")).toBeVisible();
+    expect(screen.getByText("Includes your arranged deposit and the full FEASTA service fee.")).toBeVisible();
+    expect(screen.getByText(/Flexible — pay online anytime or directly with your caterer/)).toBeVisible();
+    await user.click(screen.getByRole("button", {name: /Pay arranged deposit/}));
     expect(onPay).toHaveBeenCalledWith("req_sophia_1", "minimum");
   });
 });

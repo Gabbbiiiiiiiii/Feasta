@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:crypto/crypto.dart';
 import 'package:feasta/shared/models/customer_payment_request.dart';
 import 'package:feasta/shared/models/feasta_models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,6 +77,122 @@ void main() {
         }),
         isNull,
       );
+    });
+
+    test('parses valid v2 flexible/standard records and rejects mismatched fee math', () {
+      final flexible = CustomerArrangedPayment.fromRecord({
+        'schemaVersion': 2,
+        'id': '22222222-2222-4222-8222-222222222222',
+        'status': 'accepted',
+        'serviceSubtotalInCentavos': 500000,
+        'platformFeeInCentavos': 10000,
+        'grossInCentavos': 510000,
+        'serviceDepositInCentavos': 100000,
+        'upfrontInCentavos': 110000,
+        'remainingBalanceInCentavos': 400000,
+        'balanceSchedule': 'flexible',
+      });
+      expect(flexible, isNotNull);
+      expect(flexible!.schemaVersion, 2);
+      expect(flexible.serviceDeposit, 100000);
+      expect(flexible.platformFee, 10000);
+      expect(flexible.upfront, 110000);
+      expect(flexible.balance, 400000);
+      expect(flexible.isFlexible, isTrue);
+
+      final mismatchedFee = CustomerArrangedPayment.fromRecord({
+        'schemaVersion': 2,
+        'id': '22222222-2222-4222-8222-222222222222',
+        'status': 'offered',
+        'serviceSubtotalInCentavos': 500000,
+        'platformFeeInCentavos': 10000,
+        'grossInCentavos': 510000,
+        'serviceDepositInCentavos': 100000,
+        'upfrontInCentavos': 100000,
+        'remainingBalanceInCentavos': 410000,
+        'balanceSchedule': 'flexible',
+      });
+      expect(mismatchedFee, isNull);
+    });
+
+    test('exposes remainingBalance option while in_progress for flexible arranged payment', () {
+      final eventStart = DateTime.utc(2027, 6, 20, 10);
+      final due = eventStart.subtract(const Duration(hours: 48));
+      final hard = eventStart.subtract(const Duration(hours: 24));
+      final submitted = DateTime.utc(2027, 6, 10, 2);
+      final now = eventStart.add(const Duration(hours: 1));
+      final initialPaymentId =
+          'payment_${sha256.convert(utf8.encode('provider-request:req_payment_options_1:payment-choice:minimum:v1')).toString().substring(0, 32)}';
+      final request = CustomerProviderPaymentRequest.fromDoc(
+        _FakeRequestDoc({
+          'status': 'in_progress',
+          'paymentStatus': 'paid',
+          'initialPaymentChoice': 'minimum',
+          'initialPaymentId': initialPaymentId,
+          'paymentId': initialPaymentId,
+          'settlementSchemaVersion': 1,
+          'settlementStatus': 'deposit_settled',
+          'grossSettledAmountInCentavos': 110000,
+          'outstandingAmountInCentavos': 400000,
+          'remainingBalanceTimingSchemaVersion': 3,
+          'balanceDueHoursBeforeEvent': 48,
+          'eventStartAt': Timestamp.fromDate(eventStart),
+          'remainingBalanceDueAt': Timestamp.fromDate(due),
+          'hardPaymentDeadlineAt': Timestamp.fromDate(hard),
+          'preparationStartsAt': Timestamp.fromDate(hard),
+          'bookingLifecyclePolicySnapshot': <String, dynamic>{
+            'schemaVersion': 3,
+            'providerStartsManually': false,
+            'requiresFullPayment': true,
+            'autoStartAtScheduledTime': true,
+            'providerConfirmsCompletion': true,
+          },
+          'initialPaymentEligibilitySchemaVersion': 3,
+          'bookingPaymentPolicySnapshot': <String, dynamic>{},
+          'initialPaymentEligibility': <String, dynamic>{
+            'authorityTimeSource': 'booking_submission',
+            'submittedAt': Timestamp.fromDate(submitted),
+            'evaluatedAt': Timestamp.fromDate(submitted),
+            'eventStartAt': Timestamp.fromDate(eventStart),
+            'depositAllowed': true,
+            'depositMinimumNoticeHours': null,
+            'depositEligible': true,
+            'mode': 'minimum_or_full',
+            'reason': 'deposit_eligible',
+          },
+          'financialSnapshot': <String, dynamic>{
+            'schemaVersion': 1,
+            'currency': 'PHP',
+            'serviceSubtotalInCentavos': 500000,
+            'platformCommissionTotalInCentavos': 10000,
+            'platformCommissionModel': 'customer_paid_flat_v1',
+            'grossAmountInCentavos': 510000,
+            'requiredUpfrontAmountInCentavos': 110000,
+            'remainingBalanceInCentavos': 400000,
+          },
+          'arrangedPaymentOffer': <String, dynamic>{
+            'schemaVersion': 2,
+            'id': '22222222-2222-4222-8222-222222222222',
+            'status': 'accepted',
+            'serviceSubtotalInCentavos': 500000,
+            'platformFeeInCentavos': 10000,
+            'grossInCentavos': 510000,
+            'serviceDepositInCentavos': 100000,
+            'upfrontInCentavos': 110000,
+            'remainingBalanceInCentavos': 400000,
+            'balanceSchedule': 'flexible',
+          },
+        }),
+        mainEventStatus: 'in_progress',
+        now: now,
+      );
+
+      expect(request.arrangedPayment?.isFlexible, isTrue);
+      expect(
+        request.checkoutOptions.map((o) => o.choice).toList(),
+        [CustomerPaymentChoice.remainingBalance],
+      );
+      expect(request.checkoutOptions.single.amountInCentavos, 400000);
     });
   });
 

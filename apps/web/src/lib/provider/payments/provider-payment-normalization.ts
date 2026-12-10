@@ -101,10 +101,12 @@ export function normalizeProviderPaymentRecord(input: {
       100,
     ) ?? "Event",
     eventDate,
-    eventTime: optionalText(
-      providerRequest.eventTime ?? mainEvent.eventTime,
-      40,
-    ),
+    eventTime:
+      optionalText(providerRequest.eventTime, 40) ??
+      optionalText(mainEvent.eventTime, 40),
+    eventEndTime:
+      optionalText(providerRequest.eventEndTime, 40) ??
+      optionalText(mainEvent.eventEndTime, 40),
     serviceSummary: serviceSummary(providerRequest),
     amount: amountInCentavos / 100,
     amountInCentavos,

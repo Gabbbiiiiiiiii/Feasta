@@ -9,16 +9,25 @@ export function BookingPolicySummary({policy, audience = "customer"}: {policy?: 
   if (!policy) return null;
   const ended = policy.endAt != null && now != null && now >= policy.endAt;
   const endedReview = policy.endedReview || (ended && policy.state === "review");
-  const label = ended && policy.state === "in_progress" ? AWAITING_COMPLETION_LABEL : endedReview && policy.completionHold ? COMPLETION_ON_HOLD_LABEL : policy.label;
+  const hasUnpaidBalance = policy.remainingAmountInCentavos != null && policy.remainingAmountInCentavos > 0;
+  const flexibleUnpaid = Boolean(policy.flexibleArrangedBalance && hasUnpaidBalance);
+  const label = ended && policy.state === "in_progress"
+    ? (flexibleUnpaid ? "Event ended · Awaiting remaining balance" : AWAITING_COMPLETION_LABEL)
+    : endedReview && policy.completionHold ? COMPLETION_ON_HOLD_LABEL : policy.label;
   return <section className="my-3 rounded-xl border p-4" aria-label="Booking payment policy">
     <h3 className="font-semibold">{label}</h3>
     {endedReview && <p>{policy.completionHold ? ENDED_REVIEW_MESSAGE : BOOKING_REVIEW_MESSAGE}</p>}
     {policy.state === "hold" && <p>Your payment was started before the deadline. We’re waiting for final payment confirmation.</p>}
-    {["due", "grace_period", "upcoming"].includes(policy.state) && policy.remainingAmountInCentavos != null && policy.remainingAmountInCentavos > 0 && <>
-      <p>Remaining balance: {money(policy.remainingAmountInCentavos)}</p>
+    {flexibleUnpaid && ["upcoming", "preparation", "in_progress"].includes(policy.state) && <>
+      <p>Remaining balance: {money(policy.remainingAmountInCentavos!)}</p>
+      <p>{audience === "customer"
+        ? "Flexible arranged payment — pay online anytime or settle directly with your caterer."
+        : "Flexible arranged payment — your event proceeds without payment blocks. The customer can pay online anytime, or you can mark the balance received directly once paid."}</p></>}
+    {!flexibleUnpaid && ["due", "grace_period", "upcoming"].includes(policy.state) && hasUnpaidBalance && <>
+      <p>Remaining balance: {money(policy.remainingAmountInCentavos!)}</p>
       <p>Due by {time(policy.deadlineAt)} (24 hours before the event).</p></>}
-    {policy.state === "overdue" && policy.remainingAmountInCentavos != null && policy.remainingAmountInCentavos > 0 && <>
-      <p>Remaining balance: {money(policy.remainingAmountInCentavos)}</p>
+    {!flexibleUnpaid && policy.state === "overdue" && hasUnpaidBalance && <>
+      <p>Remaining balance: {money(policy.remainingAmountInCentavos!)}</p>
       <p>Was due: {time(policy.deadlineAt)}</p>
       <p>{audience === "customer"
         ? "The remaining balance is past its 24-hour due time. Your booking remains confirmed — you can still pay the remaining balance online to finalize this booking."
