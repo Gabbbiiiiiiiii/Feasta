@@ -1718,6 +1718,11 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    // Server-managed FCM device registrations for push delivery.
+    match /userPushDevices/{deviceId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

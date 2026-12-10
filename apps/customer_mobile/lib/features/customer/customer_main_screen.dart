@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart' hide Type;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/router/customer_route_guard.dart';
+import '../../core/services/customer_push_notification_service.dart';
 import '../../core/services/device_permission_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
@@ -86,6 +89,15 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
       await DevicePermissionService.requestCorePermissionsIfNeeded(context);
       if (!mounted) {
         return;
+      }
+      final signedInUid = controller?.currentIdentity?.uid;
+      if (signedInUid != null && signedInUid.isNotEmpty) {
+        unawaited(
+          CustomerPushNotificationService.shared.syncForSignedInUser(
+            signedInUid,
+            force: true,
+          ),
+        );
       }
       _startupChecksCompleted = true;
 
