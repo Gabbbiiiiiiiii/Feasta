@@ -161,9 +161,29 @@ describe("ProviderDiscountsClient", () => {
     fireEvent.change(screen.getByLabelText(/maximum bookings/iu), {
       target: {value: "5"},
     });
-    fireEvent.click(screen.getByLabelText(/Family Platter/iu));
-    fireEvent.click(screen.getByLabelText(/Event Photography/iu));
 
+    // Starts and Ends begin empty with placeholder-gray styling until set
+    const startsInput = screen.getByLabelText(/starts \(manila time/iu);
+    const endsInput = screen.getByLabelText(/ends \(manila time/iu);
+    expect(startsInput).toHaveValue("");
+    expect(endsInput).toHaveValue("");
+    expect(startsInput).toHaveClass("text-placeholder");
+    expect(endsInput).toHaveClass("text-placeholder");
+
+    fireEvent.change(startsInput, {target: {value: "2026-12-15T09:00"}});
+    fireEvent.change(endsInput, {target: {value: "2026-12-30T23:59"}});
+    expect(startsInput).not.toHaveClass("text-placeholder");
+    expect(endsInput).not.toHaveClass("text-placeholder");
+
+    // Select all available toggles to Unselect all and back cleanly
+    fireEvent.click(screen.getByRole("button", {name: /select all available \(2\)/iu}));
+    expect(screen.getByLabelText(/Family Platter/iu)).toBeChecked();
+    expect(screen.getByLabelText(/Event Photography/iu)).toBeChecked();
+    fireEvent.click(screen.getByRole("button", {name: /^unselect all$/iu}));
+    expect(screen.getByLabelText(/Family Platter/iu)).not.toBeChecked();
+    expect(screen.getByLabelText(/Event Photography/iu)).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", {name: /select all available \(2\)/iu}));
     fireEvent.click(screen.getByRole("button", {name: /create discount/iu}));
 
     await waitFor(() => expect(mocks.createDiscount).toHaveBeenCalledTimes(1));

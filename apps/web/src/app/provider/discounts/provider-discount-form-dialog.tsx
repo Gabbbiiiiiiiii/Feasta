@@ -82,16 +82,6 @@ function offeringHasOtherActiveConflict(
   return {conflict: true, title: active.title};
 }
 
-function defaultPromoWindow(now: Date): {start: string; end: string} {
-  const start = new Date(now.getTime());
-  start.setSeconds(0, 0);
-  const end = new Date(start.getTime() + 14 * 24 * 60 * 60 * 1000);
-  return {
-    start: toManilaDateTimeInputValue(start),
-    end: toManilaDateTimeInputValue(end),
-  };
-}
-
 function safeCallableMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) {
     const cleaned = error.message
@@ -125,7 +115,6 @@ export function ProviderDiscountFormDialog({
   const capId = useId();
 
   const [nowMs] = useState(() => Date.now());
-  const initialDefaults = useMemo(() => defaultPromoWindow(new Date(nowMs)), [nowMs]);
 
   const [title, setTitle] = useState(() => editing?.title ?? "");
   const [discountType, setDiscountType] = useState<ProviderDiscountType>(
@@ -145,10 +134,10 @@ export function ProviderDiscountFormDialog({
       : "1000",
   );
   const [startsAtInput, setStartsAtInput] = useState(() =>
-    editing ? toManilaDateTimeInputValue(editing.startsAt) : initialDefaults.start,
+    editing ? toManilaDateTimeInputValue(editing.startsAt) : "",
   );
   const [endsAtInput, setEndsAtInput] = useState(() =>
-    editing ? toManilaDateTimeInputValue(editing.endsAt) : initialDefaults.end,
+    editing ? toManilaDateTimeInputValue(editing.endsAt) : "",
   );
   const [maxBookingsInput, setMaxBookingsInput] = useState(() =>
     editing?.maxBookings !== null && editing?.maxBookings !== undefined
@@ -297,9 +286,28 @@ export function ProviderDiscountFormDialog({
     );
   };
 
-  const selectAllAvailable = () => {
-    setSelectedPackageIds(availablePackages.map((item) => item.id));
-    setSelectedAddonIds(availableAddons.map((item) => item.id));
+  const totalAvailableCount =
+    availablePackages.length + availableAddons.length;
+  const allAvailableSelected =
+    totalAvailableCount > 0 &&
+    availablePackages.every((item) => selectedPackageIds.includes(item.id)) &&
+    availableAddons.every((item) => selectedAddonIds.includes(item.id));
+  const hasAnySelection =
+    selectedPackageIds.length + selectedAddonIds.length > 0;
+
+  const toggleSelectAllAvailable = () => {
+    if (allAvailableSelected) {
+      setSelectedPackageIds([]);
+      setSelectedAddonIds([]);
+    } else {
+      setSelectedPackageIds(availablePackages.map((item) => item.id));
+      setSelectedAddonIds(availableAddons.map((item) => item.id));
+    }
+  };
+
+  const unselectAllOfferings = () => {
+    setSelectedPackageIds([]);
+    setSelectedAddonIds([]);
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -353,7 +361,11 @@ export function ProviderDiscountFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+        onPointerDownOutside={(event) => event.preventDefault()}
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <DialogHeader>
           <DialogTitle>
             {editing ? "Edit discount promo" : "Create discount promo"}
@@ -521,8 +533,14 @@ export function ProviderDiscountFormDialog({
                 type="datetime-local"
                 value={startsAtInput}
                 onChange={(e) => setStartsAtInput(e.target.value)}
+                className={!startsAtInput ? "text-placeholder" : undefined}
                 required
               />
+              {!startsAtInput ? (
+                <p className="text-xs text-muted-foreground">
+                  Not set yet — select start date and time.
+                </p>
+              ) : null}
             </div>
 
             <div className="grid gap-1.5">
@@ -534,8 +552,14 @@ export function ProviderDiscountFormDialog({
                 type="datetime-local"
                 value={endsAtInput}
                 onChange={(e) => setEndsAtInput(e.target.value)}
+                className={!endsAtInput ? "text-placeholder" : undefined}
                 required
               />
+              {!endsAtInput ? (
+                <p className="text-xs text-muted-foreground">
+                  Not set yet — select end date and time.
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -549,15 +573,27 @@ export function ProviderDiscountFormDialog({
                   Each offering can belong to one active or scheduled promo at a time.
                 </p>
               </div>
-              {availablePackages.length + availableAddons.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={selectAllAvailable}
-                  className="text-xs font-bold text-primary-strong underline-offset-4 hover:underline"
-                >
-                  Select all available (
-                  {availablePackages.length + availableAddons.length})
-                </button>
+              {totalAvailableCount > 0 ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllAvailable}
+                    className="text-xs font-bold text-primary-strong underline-offset-4 hover:underline"
+                  >
+                    {allAvailableSelected
+                      ? "Unselect all"
+                      : `Select all available (${totalAvailableCount})`}
+                  </button>
+                  {!allAvailableSelected && hasAnySelection ? (
+                    <button
+                      type="button"
+                      onClick={unselectAllOfferings}
+                      className="text-xs font-bold text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                    >
+                      Unselect all
+                    </button>
+                  ) : null}
+                </div>
               ) : null}
             </div>
 
