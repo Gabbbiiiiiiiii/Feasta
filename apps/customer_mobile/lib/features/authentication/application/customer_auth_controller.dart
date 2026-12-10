@@ -37,6 +37,7 @@ class CustomerAuthenticationController extends ChangeNotifier {
   CustomerAuthenticationController({
     required this.repository,
     this.sessions,
+    this.onBeforeSignOut,
     String initialLocation = CustomerAppLocations.browse,
   }) : _intendedLocation =
            CustomerRouteGuard.sanitizeIntendedLocation(initialLocation) ??
@@ -45,6 +46,7 @@ class CustomerAuthenticationController extends ChangeNotifier {
   @visibleForTesting
   final CustomerAuthStateRepository repository;
   final CustomerSessionCoordinator? sessions;
+  final Future<void> Function()? onBeforeSignOut;
 
   CustomerAuthenticationState _state =
       const CustomerAuthenticationState.loading();
@@ -258,6 +260,14 @@ class CustomerAuthenticationController extends ChangeNotifier {
     _setState(const CustomerAuthenticationState.loading());
 
     try {
+      // Unregister device push token while auth credentials are still valid.
+      if (onBeforeSignOut != null) {
+        try {
+          await onBeforeSignOut!().timeout(const Duration(seconds: 5));
+        } catch (_) {
+          // Best-effort cleanup must never block sign-out.
+        }
+      }
       // Invalidate repository work before awaiting listener cancellation.
       await repository.signOut().timeout(const Duration(seconds: 15));
     } catch (_) {

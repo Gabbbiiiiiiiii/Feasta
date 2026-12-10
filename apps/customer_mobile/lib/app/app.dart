@@ -3,6 +3,7 @@ import 'dart:async';
 import '../features/customer/event_list/event_list_scope.dart';
 import 'package:flutter/material.dart';
 import '../core/security/customer_session_coordinator.dart';
+import '../core/services/customer_push_notification_service.dart';
 
 import '../core/theme/app_theme.dart';
 import '../features/authentication/application/customer_auth_controller.dart';
@@ -38,6 +39,7 @@ class _FeastaAppState extends State<FeastaApp> with WidgetsBindingObserver {
   late final bool _ownsController;
   bool _onboardingLoaded = false;
   bool _needsOnboarding = false;
+  String? _lastPushSyncedUid;
 
   @override
   void initState() {
@@ -51,12 +53,46 @@ class _FeastaAppState extends State<FeastaApp> with WidgetsBindingObserver {
         CustomerAuthenticationController(
           repository: FirebaseCustomerAuthStateRepository(),
           sessions: CustomerSessionCoordinator.shared,
+          onBeforeSignOut:
+              CustomerPushNotificationService.shared.unregisterBeforeSignOut,
           initialLocation: widget.initialLocation,
         );
 
+    if (_ownsController) {
+      CustomerPushNotificationService.shared.attachNavigation(
+        navigatorKey: _eventListNavigatorKey,
+      );
+    }
+
     _controller.start();
-    _controller.addListener(_reportStartup);
+    _controller.addListener(_handleControllerChanged);
     _reportStartup();
+  }
+
+  void _handleControllerChanged() {
+    _reportStartup();
+    _syncPushRegistration();
+  }
+
+  void _syncPushRegistration() {
+    if (!_ownsController) return;
+    final gateKind = _controller.state.gate.kind;
+    final isAuthenticatedCustomer =
+        gateKind == AuthenticationGateKind.customerReady ||
+        gateKind == AuthenticationGateKind.customerPhoneVerificationRequired;
+    final uid = _controller.currentIdentity?.uid;
+
+    if (!isAuthenticatedCustomer || uid == null || uid.isEmpty) {
+      _lastPushSyncedUid = null;
+      return;
+    }
+
+    if (_lastPushSyncedUid == uid) {
+      return;
+    }
+
+    _lastPushSyncedUid = uid;
+    unawaited(CustomerPushNotificationService.shared.syncForSignedInUser(uid));
   }
 
   void _reportStartup() {
@@ -87,7 +123,7 @@ class _FeastaAppState extends State<FeastaApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _controller.removeListener(_reportStartup);
+    _controller.removeListener(_handleControllerChanged);
     if (_ownsController) {
       _controller.dispose();
     }

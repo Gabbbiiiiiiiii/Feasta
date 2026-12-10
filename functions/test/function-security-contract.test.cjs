@@ -70,6 +70,8 @@ const policies = [
   ["revokeAllCustomerSessions", "auth/manage-customer-account.ts", ["requireAuth(request)", "requireRole", "requireRecentAuthentication", "revokeRefreshTokens", "appCheckCallableOptions"]],
   ["updateRoleAccountProfile", "auth/manage-role-account.ts", ["requireAuth(request)", "requireRole", "enforceCallableRateLimit", "rejectUnknownFields", "writeAuditLogInTransaction", "appCheckCallableOptions"]],
   ["updateAccountPreferences", "auth/manage-role-account.ts", ["requireAuth(request)", "requireRole", "enforceCallableRateLimit", "rejectUnknownFields", "writeAuditLogInTransaction", "appCheckCallableOptions"]],
+  ["registerPushDevice", "notifications/push-notifications.ts", ["requireAuth(request)", "requireRole", "enforceCallableRateLimit", "rejectUnknownFields", "appCheckCallableOptions", "db.runTransaction", "pushDeviceDocumentId"]],
+  ["unregisterPushDevice", "notifications/push-notifications.ts", ["requireAuth(request)", "requireRole", "enforceCallableRateLimit", "rejectUnknownFields", "appCheckCallableOptions", "db.runTransaction", "pushDeviceDocumentId"]],
   ["revokeAllAccountSessions", "auth/manage-role-account.ts", ["requireAuth(request)", "requireRole", "requireRecentAuthentication", "enforceCallableRateLimit", "revokeRefreshTokens", "appCheckCallableOptions"]],
   ["deactivateProviderAccount", "auth/manage-role-account.ts", ["requireAuth(request)", "requireRole", "requireRecentAuthentication", "enforceCallableRateLimit", "activeProviderRequestStatuses", "revokeRefreshTokens", "writeAuditLogInTransaction", "appCheckCallableOptions"]],
   [
@@ -719,6 +721,7 @@ test("all source exports remain in the reviewed inventory", () => {
   "discontinueAgreementTemplate",
   "discontinueBusinessDocumentType",
   "discontinueServiceCategory",
+  "dispatchNotificationPush",
   "ensureProviderIdentity",
   "ensureUserProfile",
   "executeProviderRequestRefund",
@@ -758,6 +761,7 @@ test("all source exports remain in the reviewed inventory", () => {
   "reconcileUnresolvedRefundStatuses",
   "refreshProviderPayoutAccount",
   "registerProvider",
+  "registerPushDevice",
   "registerVerificationDocument",
   "rejectProviderRequest",
   "rejectProviderRequestCancellation",
@@ -788,6 +792,7 @@ test("all source exports remain in the reviewed inventory", () => {
   "submitReview",
   "syncPhoneVerification",
   "syncUserAuthState",
+  "unregisterPushDevice",
   "updateAccountPreferences",
   "updateAdminDefaultCancellationPolicy",
   "updateAgreementTemplate",
@@ -814,6 +819,12 @@ test("trigger and public HTTP exports have explicit non-callable controls", () =
   assert.ok(index.includes("executeIdempotently"));
   assert.ok(index.includes("notifications.promotionFanout"));
   assert.ok(source("system/health-check.ts").includes("status: \"ok\""));
+  const push = source("notifications/push-notifications.ts");
+  assert.ok(push.includes("onDocumentCreated"));
+  assert.ok(push.includes("notifications/{notificationId}"));
+  assert.ok(push.includes("executeIdempotently"));
+  assert.ok(push.includes("evaluateRecipientPushEligibility"));
+  assert.ok(push.includes("isPermanentInvalidPushTokenError"));
 });
 
 test("active-account authorization checks Firebase Auth disabled state", () => {

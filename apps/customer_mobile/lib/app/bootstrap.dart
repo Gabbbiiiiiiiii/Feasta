@@ -3,10 +3,12 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../core/services/customer_push_notification_service.dart';
 import '../core/utils/startup_guard.dart';
 import '../core/utils/startup_timings.dart';
 import '../core/security/runtime_security.dart';
@@ -58,6 +60,14 @@ Future<void> bootstrap() async {
     isReleaseMode: kReleaseMode,
     expectedDemoProjectId: demoOptions?.projectId,
   );
+
+  if (!kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS)) {
+    FirebaseMessaging.onBackgroundMessage(
+      feastaFirebaseMessagingBackgroundHandler,
+    );
+  }
 
   if (demoOptions == null) {
     await StartupTimings.measure('app_check_activate', _activateAppCheck);

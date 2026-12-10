@@ -1,11 +1,18 @@
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_radius.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/widgets/widgets.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/router/customer_route_guard.dart';
 import '../../app/router/customer_auth_navigation.dart';
 import '../../core/helpers/auth_guard.dart';
-import '../../core/services/device_permission_service.dart';
+import '../../core/services/customer_push_notification_service.dart';
 import '../../shared/models/feasta_models.dart';
 import '../../shared/widgets/loading_skeleton.dart';
 import '../authentication/application/customer_auth_scope.dart';
@@ -13,6 +20,8 @@ import '../authentication/data/repositories/auth_repository.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
 import '../notifications/notifications_screen.dart';
 import '../presentation/widgets/customer_login_modal.dart';
+import 'account/data/firebase_customer_account_repository.dart';
+import 'account/domain/customer_account_management.dart';
 import 'account/presentation/customer_account_management_screen.dart';
 import 'customer_main_screen.dart';
 import 'phone_verification_screen.dart';
@@ -545,21 +554,48 @@ class _AccountMenuItem extends StatelessWidget {
 }
 
 class AccountSettingsScreen extends StatefulWidget {
-  const AccountSettingsScreen({super.key});
+  final Future<CustomerPrivacyPreferences?> Function()? loadServerPreferences;
+  final Future<void> Function(CustomerPrivacyPreferences preferences)?
+  saveServerPreferences;
+  final Future<CustomerPushSyncResult> Function({required bool enabled})?
+  applyPushPreference;
+  final bool? isSignedIn;
+
+  const AccountSettingsScreen({
+    super.key,
+    this.loadServerPreferences,
+    this.saveServerPreferences,
+    this.applyPushPreference,
+    this.isSignedIn,
+  });
 
   @override
   State<AccountSettingsScreen> createState() => _AccountSettingsScreenState();
 }
 
 class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
-  static const _pushNotificationsKey = 'account_push_notifications_enabled';
-  static const _emailOffersKey = 'account_email_offers_enabled';
-  static const _floatingIconKey = 'account_floating_icon_enabled';
+  static const _pushNotificationsKey =
+      CustomerPushNotificationService.pushPreferenceStorageKey;
+  static const _emailOffersKey =
+      CustomerPushNotificationService.emailOffersStorageKey;
 
   bool pushNotifications = true;
-  bool emailOffers = true;
-  bool floatingIcon = true;
+  bool emailOffers = false;
+  bool _emailNotificationsEnabled = true;
   bool isLoading = true;
+  bool _isSaving = false;
+  String? _loadError;
+
+  bool get _hasSignedInAccount {
+    final override = widget.isSignedIn;
+    if (override != null) {
+      return override;
+    }
+    if (Firebase.apps.isEmpty) {
+      return false;
+    }
+    return FirebaseAuth.instance.currentUser != null;
+  }
 
   @override
   void initState() {
@@ -567,114 +603,322 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
     _loadSettings();
   }
 
+  Future<CustomerPrivacyPreferences?> _fetchServerPreferences() async {
+    final customLoader = widget.loadServerPreferences;
+    if (customLoader != null) {
+      return customLoader();
+    }
+
+    if (Firebase.apps.isEmpty) {
+      return null;
+    }
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null || uid.isEmpty) {
+      return null;
+    }
+
+    final snapshot = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .get();
+    final data = snapshot.data();
+    if (data == null) {
+      return null;
+    }
+
+    return CustomerPrivacyPreferences(
+      marketingConsent: data['marketingConsent'] == true,
+      pushNotificationsEnabled: data['pushNotificationsEnabled'] != false,
+      emailNotificationsEnabled: data['emailNotificationsEnabled'] != false,
+    );
+  }
+
+  Future<void> _persistServerPreferences(
+    CustomerPrivacyPreferences preferences,
+  ) async {
+    final customSaver = widget.saveServerPreferences;
+    if (customSaver != null) {
+      await customSaver(preferences);
+      return;
+    }
+
+    await FirebaseCustomerAccountRepository().updatePreferences(preferences);
+  }
+
+  Future<CustomerPushSyncResult> _syncDevicePush(bool enabled) async {
+    final customSync = widget.applyPushPreference;
+    if (customSync != null) {
+      return customSync(enabled: enabled);
+    }
+
+    return CustomerPushNotificationService.shared.applyPushPreference(
+      enabled: enabled,
+      requestPermissionIfNeeded: true,
+      registerWithServer: _hasSignedInAccount,
+    );
+  }
+
   Future<void> _loadSettings() async {
+    if (mounted) {
+      setState(() {
+        isLoading = true;
+        _loadError = null;
+      });
+    }
+
     final prefs = await SharedPreferences.getInstance();
+    var nextPush = prefs.getBool(_pushNotificationsKey) ?? true;
+    var nextEmailOffers = prefs.getBool(_emailOffersKey) ?? false;
+    var nextEmailNotifications = true;
+
+    if (_hasSignedInAccount) {
+      try {
+        final serverPrefs = await _fetchServerPreferences();
+        if (serverPrefs != null) {
+          nextPush = serverPrefs.pushNotificationsEnabled;
+          nextEmailOffers = serverPrefs.marketingConsent;
+          nextEmailNotifications = serverPrefs.emailNotificationsEnabled;
+          await prefs.setBool(_pushNotificationsKey, nextPush);
+          await prefs.setBool(_emailOffersKey, nextEmailOffers);
+        }
+      } catch (_) {
+        if (!mounted) return;
+        setState(() {
+          isLoading = false;
+          _loadError =
+              'We could not load your saved notification preferences. Check your connection and try again.';
+        });
+        return;
+      }
+    }
 
     if (!mounted) return;
 
     setState(() {
-      pushNotifications = prefs.getBool(_pushNotificationsKey) ?? true;
-      emailOffers = prefs.getBool(_emailOffersKey) ?? true;
-      floatingIcon = prefs.getBool(_floatingIconKey) ?? true;
+      pushNotifications = nextPush;
+      emailOffers = nextEmailOffers;
+      _emailNotificationsEnabled = nextEmailNotifications;
       isLoading = false;
+      _loadError = null;
     });
   }
 
-  Future<void> _setPreference(String key, bool value) async {
+  Future<void> _setLocalPreference(String key, bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(key, value);
   }
 
-  Future<void> _togglePushNotifications(bool value) async {
-    if (value) {
-      await DevicePermissionService.requestNotificationPermission();
-    }
+  Future<void> _updatePreferences({
+    required bool nextPush,
+    required bool nextEmailOffers,
+    required bool pushChanged,
+  }) async {
+    if (_isSaving) return;
 
-    await _setPreference(_pushNotificationsKey, value);
-
-    if (!mounted) return;
+    final previousPush = pushNotifications;
+    final previousEmailOffers = emailOffers;
 
     setState(() {
-      pushNotifications = value;
+      pushNotifications = nextPush;
+      emailOffers = nextEmailOffers;
+      _isSaving = true;
     });
+
+    try {
+      if (_hasSignedInAccount) {
+        await _persistServerPreferences(
+          CustomerPrivacyPreferences(
+            marketingConsent: nextEmailOffers,
+            pushNotificationsEnabled: nextPush,
+            emailNotificationsEnabled: _emailNotificationsEnabled,
+          ),
+        );
+      }
+
+      await _setLocalPreference(_pushNotificationsKey, nextPush);
+      await _setLocalPreference(_emailOffersKey, nextEmailOffers);
+
+      if (pushChanged) {
+        final syncResult = await _syncDevicePush(nextPush);
+        if (mounted && nextPush) {
+          if (syncResult == CustomerPushSyncResult.permissionDenied) {
+            FeastaSnackbars.show(
+              context,
+              message:
+                  'Preference saved. Allow notifications for FEASTA in device settings to receive alerts.',
+              tone: FeastaSnackbarTone.warning,
+            );
+          } else if (syncResult == CustomerPushSyncResult.unavailable) {
+            FeastaSnackbars.show(
+              context,
+              message:
+                  'Preference saved. Device alerts will connect automatically when push service is available.',
+              tone: FeastaSnackbarTone.info,
+            );
+          }
+        }
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        pushNotifications = previousPush;
+        emailOffers = previousEmailOffers;
+      });
+      final message = error is CustomerAccountException
+          ? error.friendlyMessage
+          : 'Could not save your preference. Check your connection and try again.';
+      FeastaSnackbars.show(
+        context,
+        message: message,
+        tone: FeastaSnackbarTone.error,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSaving = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _togglePushNotifications(bool value) async {
+    await _updatePreferences(
+      nextPush: value,
+      nextEmailOffers: emailOffers,
+      pushChanged: true,
+    );
   }
 
   Future<void> _toggleEmailOffers(bool value) async {
-    await _setPreference(_emailOffersKey, value);
-
-    if (!mounted) return;
-
-    setState(() {
-      emailOffers = value;
-    });
-  }
-
-  Future<void> _toggleFloatingIcon(bool value) async {
-    await _setPreference(_floatingIconKey, value);
-
-    if (!mounted) return;
-
-    setState(() {
-      floatingIcon = value;
-    });
-  }
-
-  void _editLanguage() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Language selection is coming soon.')),
+    await _updatePreferences(
+      nextPush: pushNotifications,
+      nextEmailOffers: value,
+      pushChanged: false,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _surface,
-      body: SafeArea(
-        child: Column(
+    final signedIn = _hasSignedInAccount;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        body: Column(
           children: [
-            _SettingsTopBar(onBack: () => Navigator.pop(context)),
+            _SettingsTopBar(onBack: () => Navigator.of(context).maybePop()),
             Expanded(
               child: isLoading
                   ? const FeastaSkeletonList(
-                      itemCount: 4,
-                      padding: EdgeInsets.all(20),
+                      itemCount: 2,
+                      padding: EdgeInsets.all(AppSpacing.md),
+                    )
+                  : _loadError != null
+                  ? Center(
+                      child: FeastaApplicationErrorState(
+                        kind: FeastaErrorKind.load,
+                        message: _loadError,
+                        onRetry: _loadSettings,
+                      ),
                     )
                   : ListView(
-                      padding: const EdgeInsets.fromLTRB(20, 22, 20, 28),
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        20,
+                        AppSpacing.md,
+                        24,
+                      ),
                       children: [
-                        _LanguageCard(onEdit: _editLanguage),
-                        const SizedBox(height: 14),
-                        _SettingToggleCard(
-                          title: 'Receive push notifications',
-                          value: pushNotifications,
-                          onChanged: _togglePushNotifications,
-                        ),
-                        const SizedBox(height: 14),
-                        _SettingToggleCard(
-                          title: 'Receive offers by email',
-                          value: emailOffers,
-                          onChanged: _toggleEmailOffers,
-                        ),
-                        const SizedBox(height: 14),
-                        _SettingToggleCard(
-                          title: 'Show floating icon',
-                          value: floatingIcon,
-                          onChanged: _toggleFloatingIcon,
-                        ),
-                        const SizedBox(height: 34),
-                        const Center(
+                        const Padding(
+                          padding: EdgeInsets.only(left: 2, bottom: 10),
                           child: Text(
-                            'Version: $_appVersion (1)',
+                            'NOTIFICATIONS & PREFERENCES',
                             style: TextStyle(
-                              color: _textPrimary,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
+                              color: _textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.7,
                             ),
                           ),
                         ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(
+                              AppRadius.medium,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x08000000),
+                                blurRadius: 12,
+                                offset: Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          child: Material(
+                            color: AppColors.surface,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.medium,
+                              ),
+                              side: const BorderSide(color: _divider),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              children: [
+                                _SettingsToggleRow(
+                                  leading: const Icon(
+                                    Icons.notifications_none_rounded,
+                                    color: _primary,
+                                    size: 21,
+                                  ),
+                                  title: 'Receive push notifications',
+                                  subtitle:
+                                      'Get real-time updates about your services, bookings, and alerts',
+                                  value: pushNotifications,
+                                  enabled: !_isSaving,
+                                  onChanged: _togglePushNotifications,
+                                ),
+                                Divider(
+                                  height: 1,
+                                  thickness: 1,
+                                  indent: 16,
+                                  endIndent: 16,
+                                  color: _divider.withValues(alpha: 0.7),
+                                ),
+                                _SettingsToggleRow(
+                                  leading: const Icon(
+                                    Icons.mail_outline_rounded,
+                                    color: _primary,
+                                    size: 21,
+                                  ),
+                                  title: 'Receive offers by email',
+                                  subtitle:
+                                      'Stay updated on promotions, discounts, and news',
+                                  value: emailOffers,
+                                  enabled: !_isSaving,
+                                  onChanged: _toggleEmailOffers,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (!signedIn)
+                          const Padding(
+                            padding: EdgeInsets.fromLTRB(4, 12, 4, 0),
+                            child: Text(
+                              'Sign in to sync your notification preferences across your FEASTA account.',
+                              style: TextStyle(
+                                color: AppColors.secondaryText,
+                                fontSize: 12.5,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
             ),
+            const _SettingsFooter(),
           ],
         ),
       ),
@@ -690,125 +934,176 @@ class _SettingsTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(8, 16, 20, 16),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'Back',
-            onPressed: onBack,
-            icon: const Icon(Icons.arrow_back, color: _textPrimary, size: 30),
-          ),
-          const SizedBox(width: 8),
-          const Text(
-            'Settings',
-            style: TextStyle(
-              color: _textPrimary,
-              fontSize: 30,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ],
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(bottom: BorderSide(color: _divider)),
       ),
-    );
-  }
-}
-
-class _LanguageCard extends StatelessWidget {
-  final VoidCallback onEdit;
-
-  const _LanguageCard({required this.onEdit});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
-      decoration: _settingsCardDecoration(),
-      child: Row(
-        children: [
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Language',
-                  style: TextStyle(
-                    color: _textSecondary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 10, 16, 12),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: 'Back',
+                onPressed: onBack,
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  color: _textPrimary,
+                  size: 24,
                 ),
-                SizedBox(height: 14),
-                Text(
-                  'English',
-                  style: TextStyle(
-                    color: _textPrimary,
-                    fontSize: 23,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          TextButton(
-            onPressed: onEdit,
-            child: const Text(
-              'Edit',
-              style: TextStyle(
-                color: _primary,
-                fontSize: 16,
-                fontWeight: FontWeight.w900,
               ),
-            ),
+              const SizedBox(width: 4),
+              const Text(
+                'Settings',
+                style: TextStyle(
+                  color: _textPrimary,
+                  fontSize: 23,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _SettingToggleCard extends StatelessWidget {
+class _SettingsToggleRow extends StatelessWidget {
+  final Widget leading;
   final String title;
+  final String subtitle;
   final bool value;
+  final bool enabled;
   final ValueChanged<bool> onChanged;
 
-  const _SettingToggleCard({
+  const _SettingsToggleRow({
+    required this.leading,
     required this.title,
+    required this.subtitle,
     required this.value,
+    required this.enabled,
     required this.onChanged,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: _divider),
+    return InkWell(
+      onTap: enabled ? () => onChanged(!value) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            ExcludeSemantics(
+              child: Container(
+                width: 42,
+                height: 42,
+                decoration: const BoxDecoration(
+                  color: AppColors.primarySubtle,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: leading,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: _textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(
+                      color: _textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w400,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Switch(
+              value: value,
+              onChanged: enabled ? onChanged : null,
+              thumbColor: const WidgetStatePropertyAll(AppColors.surface),
+              trackColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.selected)) {
+                  return AppColors.accent;
+                }
+                return AppColors.borderStrong;
+              }),
+              trackOutlineColor: const WidgetStatePropertyAll(
+                Colors.transparent,
+              ),
+              materialTapTargetSize: MaterialTapTargetSize.padded,
+            ),
+          ],
+        ),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: CheckboxListTile(
-        value: value,
-        activeColor: _primary,
-        checkColor: Colors.white,
-        controlAffinity: ListTileControlAffinity.leading,
-        checkboxShape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(4),
-        ),
-        contentPadding: const EdgeInsets.fromLTRB(18, 12, 16, 12),
-        title: Text(
-          title,
-          style: const TextStyle(
-            color: _textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
+    );
+  }
+}
+
+class _SettingsFooter extends StatelessWidget {
+  const _SettingsFooter();
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+            child: Divider(
+              height: 1,
+              thickness: 1,
+              color: _divider.withValues(alpha: 0.65),
+            ),
           ),
-        ),
-        onChanged: (value) {
-          if (value != null) {
-            onChanged(value);
-          }
-        },
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Version $_appVersion (1)',
+                  style: TextStyle(
+                    color: _textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                SizedBox(height: 3),
+                Text(
+                  'FEASTA App',
+                  style: TextStyle(
+                    color: AppColors.secondaryText,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -928,17 +1223,6 @@ class _AccountErrorState extends StatelessWidget {
       ),
     );
   }
-}
-
-BoxDecoration _settingsCardDecoration() {
-  return BoxDecoration(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(18),
-    border: Border.all(color: _divider),
-    boxShadow: const [
-      BoxShadow(color: Color(0x0D000000), blurRadius: 16, offset: Offset(0, 6)),
-    ],
-  );
 }
 
 String _profileName(UserModel user, CustomerModel? customer) {
