@@ -1,5 +1,7 @@
 import {
+  findSubscriptionPlanById,
   isPendingSubscriptionCheckoutExpired,
+  resolveEntitlementPlanId,
 } from "@feasta/shared-types/provider-subscription";
 import * as logger from "firebase-functions/logger";
 import {onSchedule} from "firebase-functions/v2/scheduler";
@@ -134,6 +136,8 @@ export const reconcileProviderSubscriptions = onSchedule(
             entitlementRef,
             {
               tier: planned.nextTier,
+              planId: planned.nextPlanId,
+              planNameSnapshot: planned.nextPlanName,
               status: planned.nextStatus,
               ...(planned.nextStatus === "lapsed"
                 ? {cancelAtPeriodEnd: false}
@@ -165,21 +169,27 @@ export const reconcileProviderSubscriptions = onSchedule(
               `provider_sub_${planned.transitionKind}_${providerId}_${periodKey}`;
             const notificationId = rawNotificationId.slice(0, 180);
 
+            const previousPlan = findSubscriptionPlanById(
+              catalog,
+              resolveEntitlementPlanId(entitlement),
+            );
+            const planLabel =
+              previousPlan?.name ?? entitlement.planNameSnapshot ?? "Premium";
             const graceDayUnit = catalog.gracePeriodDays === 1 ? "" : "s";
             const graceMessage =
-              "Your Premium billing period ended. Renew within " +
+              `Your ${planLabel} billing period ended. Renew within ` +
               `${catalog.gracePeriodDays} day${graceDayUnit} ` +
-              "to keep your Premium benefits.";
+              `to keep your ${planLabel} benefits.`;
             const lapsedMessage =
-              "Your Premium subscription has lapsed and your account " +
+              `Your ${planLabel} subscription has lapsed and your account ` +
               "has moved back to Basic plan limits.";
 
             createNotificationWithIdInTransaction(transaction, notificationId, {
               userId: ownerUid,
               title:
                 planned.transitionKind === "entered_grace"
-                  ? "Premium subscription in grace period"
-                  : "Premium subscription ended",
+                  ? `${planLabel} subscription in grace period`
+                  : `${planLabel} subscription ended`,
               message:
                 planned.transitionKind === "entered_grace"
                   ? graceMessage
@@ -191,6 +201,7 @@ export const reconcileProviderSubscriptions = onSchedule(
                 providerId,
                 transitionKind: planned.transitionKind,
                 tier: planned.nextTier,
+                planId: planned.nextPlanId,
                 status: planned.nextStatus,
               },
             });

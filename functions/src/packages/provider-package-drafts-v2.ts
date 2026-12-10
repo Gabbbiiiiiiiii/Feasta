@@ -84,7 +84,11 @@ function resolveGlobalOccasionForCallable(
   }
 }
 /** Exact canonical envelope; every lifecycle, identity and discovery field is server-owned. */
-export function parseV2DraftWrite(value: unknown, update: boolean) {
+export function parseV2DraftWrite(
+  value: unknown,
+  update: boolean,
+  options?: {allowEmptyDescription?: boolean},
+) {
   // V3 shares canonical package field validation with V2.
   // V3 write admission remains separately disabled.
   if (value !== null && typeof value === "object" && !Array.isArray(value) &&
@@ -132,7 +136,8 @@ export function parseV2DraftWrite(value: unknown, update: boolean) {
   // internal only: canonical occasion resolution below supplies the stored primary.
   const base = parseCanonicalPackageWrite({...input, eventType: "birthday",
     serviceOptions: Object.fromEntries(Object.entries(offer.serviceOptions).map(([tier, option]) =>
-      [tier, {price: option!.price, includedServices: option!.includedServices}]))});
+      [tier, {price: option!.price, includedServices: option!.includedServices}]))},
+    options);
   assertCanonicalPackageServiceCategory(base);
   assertCanonicalPackagePaymentTerms(base);
   plainText(input.name, 2, 80, "INVALID_NAME");
@@ -141,7 +146,8 @@ export function parseV2DraftWrite(value: unknown, update: boolean) {
   }
   // Allow LF and CRLF paragraph breaks for validation only.
   // Keep the original description unchanged for lossless recovery.
-  plainText(input.description.replace(/\r\n|\n/gu, ""), input.description === "" ? 0 : 10, 5000, "INVALID_NAME");
+  const allowEmptyDescription = options?.allowEmptyDescription === true && input.description === "";
+  plainText(input.description.replace(/\r\n|\n/gu, ""), allowEmptyDescription ? 0 : 10, 5000, "INVALID_NAME");
   if (input.balanceDueDaysBeforeEvent !== undefined && input.balanceDueDaysBeforeEvent !== null) {
     fail("SERVER_OWNED_FIELD", "invalid-argument");
   }
@@ -318,7 +324,7 @@ function callable(mode: Mode) {
         }
         recoveryInput = inspection.input;
       }
-      const parsed = recoveryInput ? parseV2DraftWrite(recoveryInput, false) : directParsed;
+      const parsed = recoveryInput ? parseV2DraftWrite(recoveryInput, false, {allowEmptyDescription: true}) : directParsed;
       // V3 private drafts require an additional explicit local demo opt-in.
       // V3 remains demo-only even when production V2 draft writes are enabled.
       // The existing V2 feature gate cannot activate V3 on its own.

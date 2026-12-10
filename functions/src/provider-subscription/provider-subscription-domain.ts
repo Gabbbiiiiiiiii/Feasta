@@ -1,19 +1,26 @@
 import {
+  DEFAULT_BASIC_PLAN_ID,
+  DEFAULT_PREMIUM_PLAN_ID,
   PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS,
   PROVIDER_SUBSCRIPTION_CATALOG_DOC_ID,
+  SUBSCRIPTION_PLAN_ID_PATTERN,
+  buildDefaultPremiumSubscriptionPlan,
   canAddPackageGalleryImage,
   canPublishAnotherAddonService,
   canPublishAnotherPackage,
   computeNextSubscriptionPeriod,
-  defaultProviderSubscriptionCatalog,
   defaultProviderSubscriptionEntitlement,
+  findSubscriptionPlanById,
+  normalizeProviderSubscriptionCatalog,
   resolveEffectiveSubscriptionFeatures,
   resolveEffectiveSubscriptionStatus,
-  resolvePremiumCheckoutPriceInCentavos,
+  resolveEntitlementPlanId,
+  resolveFeaturedPaidPlan,
+  resolvePlanCheckoutPriceInCentavos,
   type ProviderSubscriptionAdminOverrideAction,
   type ProviderSubscriptionCatalog,
   type ProviderSubscriptionEntitlement,
-  type ProviderSubscriptionPlanDefinition,
+  type ProviderSubscriptionPlan,
   type ProviderSubscriptionStatus,
   type ProviderSubscriptionTier,
   type ResolvedProviderSubscriptionFeatures,
@@ -26,6 +33,9 @@ import type {
   Transaction,
 } from "firebase-admin/firestore";
 
+import {
+  writeAdminNotificationsInTransaction,
+} from "../shared/admin-notification-domain.js";
 import {serverTimestamp} from "../shared/timestamps.js";
 import {
   COMPANY_SUBSCRIPTION_LEDGER_COLLECTION,
@@ -44,96 +54,10 @@ const COLLECTIONS = {
   providerSubscriptions: "providerSubscriptions",
 } as const;
 
-function readNonNegativeInt(
-  value: unknown,
-  fallback: number,
-): number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-    ? value
-    : fallback;
-}
-
-function readPositiveIntOrNull(
-  value: unknown,
-  fallback: number | null,
-): number | null {
-  if (value === null) return null;
-  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
-    return value;
-  }
-  return fallback;
-}
-
-function mapPlan(
-  tier: "basic" | "premium",
-  data: DocumentData,
-  defaults: ProviderSubscriptionPlanDefinition,
-): ProviderSubscriptionPlanDefinition {
-  return {
-    tier,
-    priceInCentavos: readNonNegativeInt(data.priceInCentavos, defaults.priceInCentavos),
-    introPriceInCentavos:
-      tier === "premium"
-        ? readNonNegativeInt(
-          data.introPriceInCentavos,
-          defaults.introPriceInCentavos ?? 0,
-        )
-        : null,
-    maxPublishedPackages:
-      tier === "premium"
-        ? null
-        : readPositiveIntOrNull(data.maxPublishedPackages, defaults.maxPublishedPackages),
-    maxPublishedAddonServices:
-      tier === "premium"
-        ? null
-        : readPositiveIntOrNull(
-          data.maxPublishedAddonServices,
-          defaults.maxPublishedAddonServices,
-        ),
-    maxPackageGalleryImages: (() => {
-      const value = readPositiveIntOrNull(
-        data.maxPackageGalleryImages,
-        defaults.maxPackageGalleryImages,
-      );
-      return value ?? defaults.maxPackageGalleryImages;
-    })(),
-    discoveryBoostWeight:
-      tier === "premium"
-        ? readNonNegativeInt(data.discoveryBoostWeight, defaults.discoveryBoostWeight)
-        : 0,
-    analyticsLevel:
-      tier === "premium"
-        ? "detailed"
-        : "basic",
-  };
-}
-
 function mapCatalog(data: DocumentData | undefined): ProviderSubscriptionCatalog {
-  const defaults = defaultProviderSubscriptionCatalog();
-  if (!data) return defaults;
-
-  const basic = (data.basic ?? {}) as DocumentData;
-  const premium = (data.premium ?? {}) as DocumentData;
-
-  return {
-    schemaVersion: 1,
-    isPublic: true,
-    currencyCode: "PHP",
-    billingPeriodDays:
-      typeof data.billingPeriodDays === "number" && data.billingPeriodDays > 0
-        ? data.billingPeriodDays
-        : defaults.billingPeriodDays,
-    gracePeriodDays: readNonNegativeInt(data.gracePeriodDays, defaults.gracePeriodDays),
-    catalogVersion:
-      typeof data.catalogVersion === "number" && data.catalogVersion > 0
-        ? data.catalogVersion
-        : 1,
-    catalogEffectiveAt: null,
-    basic: mapPlan("basic", basic, defaults.basic),
-    premium: mapPlan("premium", premium, defaults.premium),
-    updatedAt: null,
-    updatedBy: typeof data.updatedBy === "string" ? data.updatedBy : null,
-  };
+  return normalizeProviderSubscriptionCatalog(
+    data as Record<string, unknown> | undefined,
+  );
 }
 
 function mapEntitlement(
@@ -151,6 +75,20 @@ function mapEntitlement(
   };
 
   const tier = data.tier === "premium" ? "premium" : "basic";
+  const rawPlanId = typeof data.planId === "string" ? data.planId.trim() : "";
+  const planId =
+    rawPlanId.length > 0 && SUBSCRIPTION_PLAN_ID_PATTERN.test(rawPlanId)
+      ? tier === "basic" && rawPlanId !== DEFAULT_BASIC_PLAN_ID
+        ? DEFAULT_BASIC_PLAN_ID
+        : rawPlanId
+      : tier === "premium"
+        ? DEFAULT_PREMIUM_PLAN_ID
+        : DEFAULT_BASIC_PLAN_ID;
+  const planNameSnapshot =
+    typeof data.planNameSnapshot === "string" &&
+    data.planNameSnapshot.trim().length > 0
+      ? data.planNameSnapshot.trim()
+      : null;
   const status =
     data.status === "grace" || data.status === "lapsed" || data.status === "active"
       ? data.status
@@ -160,6 +98,8 @@ function mapEntitlement(
     schemaVersion: 1,
     providerId,
     tier,
+    planId,
+    planNameSnapshot,
     status,
     currentPeriodStartAt: toIso(data.currentPeriodStartAt),
     currentPeriodEndAt: toIso(data.currentPeriodEndAt),
@@ -298,9 +238,11 @@ function writeProviderSubscriptionProjection(
   transaction.set(
     db.collection(COLLECTIONS.providers).doc(providerId),
     {
-      isPremiumSubscriber: features.premiumFeaturesActive,
+      isPremiumSubscriber: features.showPremiumBadge,
       subscriptionDiscoveryBoost: features.discoveryBoostWeight,
       subscriptionTier: features.effectiveTier,
+      subscriptionPlanId: features.effectivePlanId,
+      subscriptionPlanName: features.effectivePlanName,
       subscriptionUpdatedAt: serverTimestamp(),
     },
     {merge: true},
@@ -340,10 +282,11 @@ export async function assertProviderCanPublishPackage(input: {
       );
   }
 
-  const limit = catalog.basic.maxPublishedPackages ?? 5;
+  const limit = features.maxPublishedPackages ?? catalog.basic.maxPublishedPackages ?? 5;
   throw new HttpsError(
     "failed-precondition",
-    `Basic plan allows up to ${limit} published packages. Upgrade to Premium for unlimited packages.`,
+    `${features.effectivePlanName} plan allows up to ${limit} published packages. ` +
+      "Upgrade your subscription for higher limits.",
     {reason: "PROVIDER_SUBSCRIPTION_PACKAGE_LIMIT"},
   );
 }
@@ -381,10 +324,14 @@ export async function assertProviderCanPublishAddonService(input: {
       );
   }
 
-  const limit = catalog.basic.maxPublishedAddonServices ?? 5;
+  const limit =
+    features.maxPublishedAddonServices ??
+    catalog.basic.maxPublishedAddonServices ??
+    5;
   throw new HttpsError(
     "failed-precondition",
-    `Basic plan allows up to ${limit} published services. Upgrade to Premium for unlimited services.`,
+    `${features.effectivePlanName} plan allows up to ${limit} published services. ` +
+      "Upgrade your subscription for higher limits.",
     {reason: "PROVIDER_SUBSCRIPTION_ADDON_LIMIT"},
   );
 }
@@ -428,6 +375,7 @@ export function activatePremiumEntitlementWrite(input: {
   db: Firestore;
   providerId: string;
   catalog: ProviderSubscriptionCatalog;
+  planId?: string | null;
   existingEntitlement?: ProviderSubscriptionEntitlement | null;
   priceInCentavos: number;
   catalogVersion: number;
@@ -436,6 +384,8 @@ export function activatePremiumEntitlementWrite(input: {
   periodDays?: number;
   now?: Date;
 }): {
+  planId: string;
+  planName: string;
   periodStartAt: Date;
   periodEndAt: Date;
 } {
@@ -446,9 +396,27 @@ export function activatePremiumEntitlementWrite(input: {
     input.periodDays > 0
       ? input.periodDays
       : input.catalog.billingPeriodDays || PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS;
+
+  const targetPlan =
+    (input.planId ? findSubscriptionPlanById(input.catalog, input.planId) : null) ??
+    resolveFeaturedPaidPlan(input.catalog) ??
+    findSubscriptionPlanById(input.catalog, DEFAULT_PREMIUM_PLAN_ID) ??
+    buildDefaultPremiumSubscriptionPlan(input.catalog.premium);
+
+  // Switching to a different paid plan takes effect immediately for a fresh cycle.
+  // Renewing the same active paid plan extends from the existing period end.
+  const existingPlanId = input.existingEntitlement
+    ? resolveEntitlementPlanId(input.existingEntitlement)
+    : null;
+  const isSameActivePaidPlan =
+    input.existingEntitlement?.tier === "premium" &&
+    existingPlanId === targetPlan.planId;
+
   const {periodStartAt, periodEndAt} = computeNextSubscriptionPeriod({
     now,
-    currentPeriodEndAt: input.existingEntitlement?.currentPeriodEndAt ?? null,
+    currentPeriodEndAt: isSameActivePaidPlan
+      ? (input.existingEntitlement?.currentPeriodEndAt ?? null)
+      : null,
     periodDays: billingDays,
   });
 
@@ -463,6 +431,8 @@ export function activatePremiumEntitlementWrite(input: {
       schemaVersion: 1,
       providerId: input.providerId,
       tier: "premium",
+      planId: targetPlan.planId,
+      planNameSnapshot: targetPlan.name,
       status: "active",
       currentPeriodStartAt: periodStartAt,
       currentPeriodEndAt: periodEndAt,
@@ -490,18 +460,28 @@ export function activatePremiumEntitlementWrite(input: {
     input.providerId,
     {
       effectiveTier: "premium",
+      effectivePlanId: targetPlan.planId,
+      effectivePlanName: targetPlan.name,
       effectiveStatus: "active",
       premiumFeaturesActive: true,
-      showPremiumBadge: true,
-      maxPublishedPackages: input.catalog.premium.maxPublishedPackages,
-      maxPublishedAddonServices: input.catalog.premium.maxPublishedAddonServices,
-      maxPackageGalleryImages: input.catalog.premium.maxPackageGalleryImages,
-      discoveryBoostWeight: input.catalog.premium.discoveryBoostWeight,
-      analyticsLevel: input.catalog.premium.analyticsLevel,
+      showPremiumBadge: targetPlan.showVerifiedBadge,
+      badgeLabel: targetPlan.showVerifiedBadge
+        ? (targetPlan.badgeLabel ?? targetPlan.name)
+        : null,
+      maxPublishedPackages: targetPlan.maxPublishedPackages,
+      maxPublishedAddonServices: targetPlan.maxPublishedAddonServices,
+      maxPackageGalleryImages: targetPlan.maxPackageGalleryImages,
+      discoveryBoostWeight: targetPlan.discoveryBoostWeight,
+      analyticsLevel: targetPlan.analyticsLevel,
     },
   );
 
-  return {periodStartAt, periodEndAt};
+  return {
+    planId: targetPlan.planId,
+    planName: targetPlan.name,
+    periodStartAt,
+    periodEndAt,
+  };
 }
 
 export async function settleProviderSubscriptionPaymentInTransaction(input: {
@@ -512,16 +492,29 @@ export async function settleProviderSubscriptionPaymentInTransaction(input: {
   paymentData: Record<string, unknown>;
   paymentMethod?: "gcash" | "card" | "maya" | null;
   gatewayPaymentId?: string | null;
+  adminRecipientIds?: readonly string[];
   now?: Date;
 }): Promise<{
   paymentId: string;
   applied: boolean;
   duplicate: boolean;
   tier: "premium";
+  planId: string;
+  planName: string;
   periodStartAt: string | null;
   periodEndAt: string | null;
 }> {
   const {transaction, db, paymentId, paymentRef, paymentData} = input;
+  const requestedPlanId =
+    typeof paymentData.planId === "string" &&
+    SUBSCRIPTION_PLAN_ID_PATTERN.test(paymentData.planId.trim())
+      ? paymentData.planId.trim()
+      : DEFAULT_PREMIUM_PLAN_ID;
+  const fallbackPlanName =
+    typeof paymentData.planName === "string" &&
+    paymentData.planName.trim().length > 0
+      ? paymentData.planName.trim()
+      : "Premium";
 
   if (paymentData.status === "paid") {
     return {
@@ -529,6 +522,8 @@ export async function settleProviderSubscriptionPaymentInTransaction(input: {
       applied: false,
       duplicate: true,
       tier: "premium",
+      planId: requestedPlanId,
+      planName: fallbackPlanName,
       periodStartAt: null,
       periodEndAt: null,
     };
@@ -586,6 +581,8 @@ export async function settleProviderSubscriptionPaymentInTransaction(input: {
       applied: false,
       duplicate: true,
       tier: "premium",
+      planId: requestedPlanId,
+      planName: fallbackPlanName,
       periodStartAt: null,
       periodEndAt: null,
     };
@@ -600,18 +597,20 @@ export async function settleProviderSubscriptionPaymentInTransaction(input: {
       ? paymentData.catalogVersion
       : catalog.catalogVersion;
 
-  const {periodStartAt, periodEndAt} = activatePremiumEntitlementWrite({
-    transaction,
-    db,
-    providerId,
-    catalog,
-    existingEntitlement,
-    priceInCentavos: amountInCentavos,
-    catalogVersion,
-    introUsed: true,
-    paymentId,
-    now: input.now,
-  });
+  const {planId, planName, periodStartAt, periodEndAt} =
+    activatePremiumEntitlementWrite({
+      transaction,
+      db,
+      providerId,
+      catalog,
+      planId: requestedPlanId,
+      existingEntitlement,
+      priceInCentavos: amountInCentavos,
+      catalogVersion,
+      introUsed: true,
+      paymentId,
+      now: input.now,
+    });
 
   const wallet = parseCompanySubscriptionWallet(
     walletSnap.exists ? (walletSnap.data() ?? {}) : null,
@@ -627,6 +626,8 @@ export async function settleProviderSubscriptionPaymentInTransaction(input: {
   transaction.update(paymentRef, {
     status: "paid",
     currency: "PHP",
+    planId,
+    planName,
     ...(input.paymentMethod ? {paymentMethod: input.paymentMethod} : {}),
     ...(input.gatewayPaymentId
       ? {gatewayPaymentId: input.gatewayPaymentId}
@@ -662,6 +663,7 @@ export async function settleProviderSubscriptionPaymentInTransaction(input: {
     paymentId,
     withdrawalId: null,
     providerId,
+    planId,
     amountInCentavos: plannedCredit.amountInCentavos,
     currency: "PHP",
     gatewayMode:
@@ -671,41 +673,142 @@ export async function settleProviderSubscriptionPaymentInTransaction(input: {
     createdAt: timestamp,
   });
 
+  if (input.adminRecipientIds && input.adminRecipientIds.length > 0) {
+    const providerBusinessName =
+      typeof paymentData.providerBusinessName === "string" &&
+      paymentData.providerBusinessName.trim().length > 0
+        ? paymentData.providerBusinessName.trim()
+        : "A provider";
+    const priorPlanId = resolveEntitlementPlanId(existingEntitlement);
+    const isPlanSwitch =
+      existingEntitlement.tier === "premium" && priorPlanId !== planId;
+    const isRenewal =
+      existingEntitlement.tier === "premium" && priorPlanId === planId;
+    const formattedPhp = formatSubscriptionPhp(plannedCredit.amountInCentavos);
+    const title = isPlanSwitch
+      ? `Provider switched to ${planName}`
+      : isRenewal
+        ? `Provider renewed ${planName}`
+        : `Provider subscribed to ${planName}`;
+
+    writeAdminNotificationsInTransaction(
+      transaction,
+      db,
+      input.adminRecipientIds,
+      {
+        scope: "sub_paid",
+        entityId: paymentId,
+        title,
+        message:
+          `${providerBusinessName} paid ${formattedPhp} for ${planName} ` +
+          `(${catalog.billingPeriodDays} days).`,
+        type: "provider_subscription_paid",
+        relatedCollection: "providerSubscriptionPayments",
+        relatedId: paymentId,
+        metadata: {
+          providerId,
+          planId,
+          planName,
+          amountInCentavos: plannedCredit.amountInCentavos,
+          isPlanSwitch,
+          isRenewal,
+        },
+      },
+    );
+  }
+
   return {
     paymentId,
     applied: true,
     duplicate: false,
     tier: "premium",
+    planId,
+    planName,
     periodStartAt: periodStartAt.toISOString(),
     periodEndAt: periodEndAt.toISOString(),
   };
 }
 
+function formatSubscriptionPhp(centavos: number): string {
+  const hasCentavos = centavos % 100 !== 0;
+  return `₱${new Intl.NumberFormat("en-PH", {
+    minimumFractionDigits: hasCentavos ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(centavos / 100)}`;
+}
+
 export function resolveCheckoutQuote(input: {
   catalog: ProviderSubscriptionCatalog;
   entitlement: ProviderSubscriptionEntitlement;
+  planId?: string | null;
 }): {
+  plan: ProviderSubscriptionPlan;
+  planId: string;
+  planName: string;
   amountInCentavos: number;
+  regularPriceInCentavos: number;
   usingIntro: boolean;
   alreadyPremium: boolean;
+  isPlanSwitch: boolean;
 } {
+  let targetPlan: ProviderSubscriptionPlan | null = null;
+  if (typeof input.planId === "string" && input.planId.trim().length > 0) {
+    targetPlan = findSubscriptionPlanById(input.catalog, input.planId);
+    if (!targetPlan || targetPlan.kind !== "paid") {
+      throw new HttpsError(
+        "invalid-argument",
+        "Choose a valid paid subscription plan.",
+      );
+    }
+    if (targetPlan.status !== "active") {
+      throw new HttpsError(
+        "failed-precondition",
+        "This subscription plan is no longer available for new signups.",
+      );
+    }
+  } else {
+    targetPlan = resolveFeaturedPaidPlan(input.catalog);
+    if (!targetPlan) {
+      throw new HttpsError(
+        "failed-precondition",
+        "No active paid subscription plan is currently available.",
+      );
+    }
+  }
+
   const features = resolveEffectiveSubscriptionFeatures(
     input.catalog,
     input.entitlement,
   );
-  const usingIntro = !input.entitlement.introUsed;
+  const amountInCentavos = resolvePlanCheckoutPriceInCentavos({
+    plan: targetPlan,
+    introUsed: input.entitlement.introUsed,
+  });
+  const usingIntro =
+    !input.entitlement.introUsed &&
+    targetPlan.introPriceInCentavos !== null &&
+    targetPlan.introPriceInCentavos >= 0 &&
+    targetPlan.introPriceInCentavos < targetPlan.priceInCentavos;
+  const isPlanSwitch =
+    features.premiumFeaturesActive &&
+    features.effectivePlanId !== targetPlan.planId;
+
   return {
-    amountInCentavos: resolvePremiumCheckoutPriceInCentavos({
-      catalog: input.catalog,
-      introUsed: input.entitlement.introUsed,
-    }),
+    plan: targetPlan,
+    planId: targetPlan.planId,
+    planName: targetPlan.name,
+    amountInCentavos,
+    regularPriceInCentavos: targetPlan.priceInCentavos,
     usingIntro,
     alreadyPremium: features.premiumFeaturesActive,
+    isPlanSwitch,
   };
 }
 
 export type SubscriptionReconciliationPlan = {
   nextTier: ProviderSubscriptionTier;
+  nextPlanId: string;
+  nextPlanName: string;
   nextStatus: ProviderSubscriptionStatus;
   features: ResolvedProviderSubscriptionFeatures;
   transitionKind: "entered_grace" | "lapsed";
@@ -743,6 +846,8 @@ export function planSubscriptionReconciliationTransition(input: {
     }
     return {
       nextTier: "premium",
+      nextPlanId: resolveEntitlementPlanId(entitlement),
+      nextPlanName: features.effectivePlanName,
       nextStatus: "grace",
       features,
       transitionKind: "entered_grace",
@@ -751,6 +856,8 @@ export function planSubscriptionReconciliationTransition(input: {
 
   return {
     nextTier: "basic",
+    nextPlanId: DEFAULT_BASIC_PLAN_ID,
+    nextPlanName: features.effectivePlanName,
     nextStatus: "lapsed",
     features,
     transitionKind: "lapsed",

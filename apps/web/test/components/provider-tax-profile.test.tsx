@@ -3,6 +3,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   beforeEach,
@@ -20,6 +21,7 @@ const mocks =
   vi.hoisted(() => ({
     refresh: vi.fn(),
     submit: vi.fn(),
+    requestUpdate: vi.fn(),
     success: vi.fn(),
     error: vi.fn(),
   }));
@@ -39,6 +41,8 @@ vi.mock(
   () => ({
     submitProviderTaxProfile:
       mocks.submit,
+    requestProviderTaxProfileUpdate:
+      mocks.requestUpdate,
   }),
 );
 
@@ -101,6 +105,19 @@ beforeEach(() => {
 
       verificationStatus:
         "pending",
+
+      changed: true,
+    });
+
+  mocks.requestUpdate
+    .mockResolvedValue({
+      providerId:
+        "provider-one",
+
+      verificationStatus:
+        "verified",
+
+      pendingUpdate: true,
 
       changed: true,
     });
@@ -364,6 +381,109 @@ describe(
                 "non_vat",
             }),
         );
+      },
+    );
+
+    it(
+      "allows a verified provider to request a tax profile update while keeping the verified profile locked and active",
+      async () => {
+        render(
+          <ProviderTaxProfileClient
+            initialProfile={profile({
+              birRegisteredName: "Angelo Taberara",
+              tin: "123456789",
+              taxType: "vat_registered",
+              verificationStatus: "verified",
+            })}
+          />,
+        );
+
+        // Verified profile stays locked in place
+        expect(screen.getByLabelText("BIR registered name")).toBeDisabled();
+
+        // Open Request update dialog
+        fireEvent.click(screen.getByRole("button", {name: "Request update"}));
+        const dialog = screen.getByRole("dialog", {
+          name: "Request tax profile update",
+        });
+
+        // Unchanged details cannot be submitted
+        fireEvent.change(
+          within(dialog).getByLabelText("Reason for update"),
+          {
+            target: {
+              value: "Updated BIR COR from VAT Registered to Non-VAT.",
+            },
+          },
+        );
+        fireEvent.click(
+          within(dialog).getByRole("button", {name: "Submit update request"}),
+        );
+        expect(
+          within(dialog).getByText(
+            "Change at least one tax field before requesting an update.",
+          ),
+        ).toBeVisible();
+        expect(mocks.requestUpdate).not.toHaveBeenCalled();
+
+        // Change classification to Non-VAT and submit
+        fireEvent.click(
+          within(dialog).getByRole("radio", {name: /Non-VAT/iu}),
+        );
+        fireEvent.click(
+          within(dialog).getByRole("button", {name: "Submit update request"}),
+        );
+
+        await waitFor(() => {
+          expect(mocks.requestUpdate).toHaveBeenCalledWith({
+            birRegisteredName: "Angelo Taberara",
+            tin: "123456789",
+            taxType: "non_vat",
+            reason: "Updated BIR COR from VAT Registered to Non-VAT.",
+          });
+        });
+
+        // Pending update card appears while verified profile remains active & locked
+        expect(
+          await screen.findByText("Update request pending review"),
+        ).toBeVisible();
+        expect(screen.getByText("Verified")).toBeVisible();
+        expect(
+          screen.queryByRole("button", {name: "Request update"}),
+        ).not.toBeInTheDocument();
+      },
+    );
+
+    it(
+      "shows a previously rejected update reason while keeping the verified profile active",
+      () => {
+        render(
+          <ProviderTaxProfileClient
+            initialProfile={profile({
+              birRegisteredName: "Angelo Taberara",
+              tin: "123456789",
+              taxType: "vat_registered",
+              verificationStatus: "verified",
+              lastUpdateRejection: {
+                birRegisteredName: "Angelo Taberara",
+                tin: "123456789",
+                taxType: "non_vat",
+                reason: "Please attach updated BIR registration details.",
+                rejectedAt: "2026-12-10T04:00:00.000Z",
+              },
+            })}
+          />,
+        );
+
+        expect(
+          screen.getByText("Previous update request was not approved"),
+        ).toBeVisible();
+        expect(
+          screen.getByText("Please attach updated BIR registration details."),
+        ).toBeVisible();
+        expect(
+          screen.getByRole("button", {name: "Request update"}),
+        ).toBeEnabled();
       },
     );
   },

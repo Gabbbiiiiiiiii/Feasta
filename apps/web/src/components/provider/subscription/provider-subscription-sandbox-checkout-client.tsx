@@ -2,6 +2,7 @@
 
 import {
   BarChart3,
+  Box,
   CheckCircle2,
   ChevronLeft,
   CreditCard,
@@ -76,6 +77,11 @@ export type ProviderSubscriptionBillingProfile = {
 type ProviderSubscriptionSandboxCheckoutClientProps = {
   paymentId: string;
   checkoutSessionId: string;
+  planName?: string;
+  maxPublishedPackages?: number | null;
+  hasDiscoveryBoost?: boolean;
+  hasDetailedAnalytics?: boolean;
+  isPlanSwitch?: boolean;
   amountFormatted: string;
   regularAmountFormatted: string;
   discountFormatted: string | null;
@@ -90,6 +96,11 @@ type ProviderSubscriptionSandboxCheckoutClientProps = {
 export function ProviderSubscriptionSandboxCheckoutClient({
   paymentId,
   checkoutSessionId,
+  planName = "Premium",
+  maxPublishedPackages = null,
+  hasDiscoveryBoost = true,
+  hasDetailedAnalytics = true,
+  isPlanSwitch = false,
   amountFormatted,
   regularAmountFormatted,
   discountFormatted,
@@ -496,7 +507,7 @@ export function ProviderSubscriptionSandboxCheckoutClient({
           <div className="rounded-card border border-primary/30 bg-[linear-gradient(180deg,color-mix(in_srgb,var(--primary-tint)_45%,var(--card))_0%,color-mix(in_srgb,var(--primary-tint)_22%,var(--card))_100%)] p-6 shadow-card sm:p-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-[1.5rem] font-extrabold leading-tight tracking-tight text-foreground">
-                FEASTA Premium
+                FEASTA {planName}
               </h2>
               {usingIntro ? (
                 <span className="inline-flex items-center rounded-full bg-primary px-2.5 py-0.5 text-[0.6875rem] font-semibold text-primary-foreground">
@@ -511,12 +522,25 @@ export function ProviderSubscriptionSandboxCheckoutClient({
               </p>
               <ul className="mt-3 grid gap-3 text-[0.84375rem] leading-[1.45] text-foreground/90">
                 <li className="flex items-start gap-2.5">
-                  <InfinityIcon
-                    className="mt-0.5 size-4 shrink-0 text-link"
-                    strokeWidth={1.75}
-                    aria-hidden
-                  />
-                  <span>Unlimited published packages</span>
+                  {maxPublishedPackages === null ? (
+                    <>
+                      <InfinityIcon
+                        className="mt-0.5 size-4 shrink-0 text-link"
+                        strokeWidth={1.75}
+                        aria-hidden
+                      />
+                      <span>Unlimited published packages</span>
+                    </>
+                  ) : (
+                    <>
+                      <Box
+                        className="mt-0.5 size-4 shrink-0 text-link"
+                        strokeWidth={1.75}
+                        aria-hidden
+                      />
+                      <span>Up to {maxPublishedPackages} published packages</span>
+                    </>
+                  )}
                 </li>
                 <li className="flex items-start gap-2.5">
                   <ImageIcon
@@ -528,29 +552,33 @@ export function ProviderSubscriptionSandboxCheckoutClient({
                     Up to {premiumGalleryLimit} gallery images per package
                   </span>
                 </li>
-                <li className="flex items-start gap-2.5">
-                  <TrendingUp
-                    className="mt-0.5 size-4 shrink-0 text-link"
-                    strokeWidth={1.75}
-                    aria-hidden
-                  />
-                  <span>Marketplace discovery boost</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <BarChart3
-                    className="mt-0.5 size-4 shrink-0 text-link"
-                    strokeWidth={1.75}
-                    aria-hidden
-                  />
-                  <span>Detailed conversion &amp; earnings analytics</span>
-                </li>
+                {hasDiscoveryBoost ? (
+                  <li className="flex items-start gap-2.5">
+                    <TrendingUp
+                      className="mt-0.5 size-4 shrink-0 text-link"
+                      strokeWidth={1.75}
+                      aria-hidden
+                    />
+                    <span>Marketplace discovery boost</span>
+                  </li>
+                ) : null}
+                {hasDetailedAnalytics ? (
+                  <li className="flex items-start gap-2.5">
+                    <BarChart3
+                      className="mt-0.5 size-4 shrink-0 text-link"
+                      strokeWidth={1.75}
+                      aria-hidden
+                    />
+                    <span>Detailed conversion &amp; earnings analytics</span>
+                  </li>
+                ) : null}
               </ul>
             </div>
 
             <dl className="mt-6 grid gap-2.5 border-t border-primary/15 pt-5 text-sm">
               <div className="flex items-center justify-between gap-4">
                 <dt className="text-muted-foreground">
-                  Premium plan ({billingPeriodDays} days)
+                  {planName} plan ({billingPeriodDays} days)
                 </dt>
                 <dd className="font-medium tabular-nums text-foreground">
                   {regularAmountFormatted}
@@ -662,8 +690,10 @@ export function ProviderSubscriptionSandboxCheckoutClient({
               in FEASTA Sandbox mode (no real charge).
               {usingIntro
                 ? ` Introductory rate covers your first ${billingPeriodDays} days, then ${regularAmountFormatted} per period.`
-                : ` Covers ${billingPeriodDays} days of Premium access.`}{" "}
-              After Premium ends, features stay active for a {gracePeriodDays}
+                : isPlanSwitch
+                  ? ` Switching to ${planName} takes effect immediately for a fresh ${billingPeriodDays}-day cycle; remaining days on your previous plan are not refunded.`
+                  : ` Covers ${billingPeriodDays} days of ${planName} access.`}{" "}
+              After {planName} ends, features stay active for a {gracePeriodDays}
               -day grace period and existing published items are never
               auto-unpublished.
             </p>

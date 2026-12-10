@@ -1,4 +1,4 @@
-import {render, screen} from "@testing-library/react";
+import {fireEvent, render, screen} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {describe, expect, it, vi} from "vitest";
 
@@ -188,6 +188,8 @@ describe("compact provider finance overview", () => {
       earningSummary: {pendingAmountInCentavos: 1100, availableAmountInCentavos: 2200, paidAmountInCentavos: 3300, reversedAmountInCentavos: 4400},
       settlementSummary: {awaitingAvailabilityAmountInCentavos: 5500, readyAmountInCentavos: 6600, reservedAmountInCentavos: 7700, paidOutAmountInCentavos: 8800, reconciliationRequiredCount: 1},
     }} />);
+    expect(screen.getByLabelText("Total Net Earnings")).toHaveTextContent("₱••••••");
+    fireEvent.click(screen.getByRole("button", {name: "Show amounts"}));
     expect(screen.getByLabelText("Total Net Earnings")).toHaveTextContent("66.00");
     expect(screen.getByLabelText("Direct Payouts Settled")).toHaveTextContent("33.00");
     expect(screen.getByLabelText("Refund Reversals")).toHaveTextContent("44.00");

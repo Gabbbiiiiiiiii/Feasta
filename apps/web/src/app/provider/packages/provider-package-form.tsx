@@ -200,6 +200,8 @@ export function ProviderPackageForm({
   ] = useState(
     initialEditorProgress?.progress.description ?? initialPackage?.description ?? "",
   );
+  const [descriptionTouched, setDescriptionTouched] = useState(false);
+  const [step1Submitted, setStep1Submitted] = useState(false);
 
   const [selectedOccasions, setSelectedOccasions] = useState<string[]>(() => {
     if (initialEditorProgress?.progress.occasion) {
@@ -558,6 +560,15 @@ export function ProviderPackageForm({
     ? maximumGuestsError
     : undefined;
 
+  const descriptionError = useMemo(() => {
+    const trimmed = description.trim();
+    const contentLength = [...description.replace(/\r\n|\n/gu, "").trim()].length;
+    if (contentLength < 10 || trimmed.length > 2000) {
+      return "Description must be between 10 and 2000 characters.";
+    }
+    return undefined;
+  }, [description]);
+
   const validationError =
     useMemo(() => {
       if (guestInputErrors.minimum) return {field: "minimumGuests", message: guestInputErrors.minimum};
@@ -569,11 +580,8 @@ export function ProviderPackageForm({
         return {field: "name", message: `Package name must be between 2 and ${usesV2 ? 80 : 120} characters.`};
       }
 
-      if (
-        (description.trim().length > 0 && description.trim().length < 10) ||
-        description.trim().length > 2000
-      ) {
-        return {field: "description", message: "Description must be between 10 and 2000 characters."};
+      if (descriptionError) {
+        return {field: "description", message: descriptionError};
       }
 
       if (occasionError) {
@@ -623,7 +631,7 @@ export function ProviderPackageForm({
     }, [
       usesV2,
       name,
-      description,
+      descriptionError,
       occasionError,
       offerConfiguration.error,
       parsedPrice,
@@ -1315,26 +1323,31 @@ export function ProviderPackageForm({
 
       </div>
       <FormField
-        label="Description (optional)"
+        label="Description"
+        required
         className="relative" labelClassName="pr-24"
-        error={validationError?.field === "description" ? validationError.message : undefined}
+        error={
+          validationError?.field === "description" || ((descriptionTouched || step1Submitted) && Boolean(descriptionError))
+            ? descriptionError
+            : undefined
+        }
       >
         <span className="absolute right-0 top-0 text-xs tabular-nums text-muted-foreground">{description.length}/2000</span>
         <Textarea
           value={description}
-          onChange={(event) =>
-            setDescription(
-              event.target.value,
-            )
-          }
+          onChange={(event) => {
+            setDescription(event.target.value);
+            if (!descriptionTouched) setDescriptionTouched(true);
+            setError(null);
+          }}
+          onBlur={() => setDescriptionTouched(true)}
           maxLength={2000}
           rows={3}
-          placeholder="Describe your package, what makes it special, and who it is suitable for."
+          placeholder="Describe your package, food measurements or serving sizes (e.g., 16-inch bilao, 2kg roast, 500g tray), and any details customers should know."
           className="w-full rounded-md border bg-background px-3 py-2 text-sm"
         />
         <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          Keep this easy to understand. Exact dishes, quantities,
-          prices, and service inclusions belong in the next steps.
+          Include package highlights, specific food measurements or serving sizes, dietary notes, or anything else you want customers to know (10–2,000 characters).
         </p>
       </FormField>
 
@@ -1643,7 +1656,7 @@ export function ProviderPackageForm({
       </p> : null}
       {savedProgress ? <p role="status" className="text-xs text-muted-foreground">Private progress saved (revision {savedProgress.revision}). This is not a package draft or publication.</p> : null}
       {progressError ? <p role="alert" className="text-sm text-destructive">{progressError}</p> : null}
-      {error && !(step === 0 && error === occasionError) ? (
+      {error && !(step === 0 && (error === occasionError || error === descriptionError)) ? (
         <div
           role="alert"
           className="text-sm text-destructive"
@@ -1715,6 +1728,7 @@ export function ProviderPackageForm({
               onClick={() => {
                 const fields = step === 0 ? ["name", "description", "eventType", "serviceCategoryCode"] : step === 1 ? ["price", "minimumGuests", "maximumGuests", "serviceOptions"] : step === 3 ? ["serviceOptions"] : [];
                 const pricingError = step === 1 ? serializeProviderPackageOfferDraft({...offerDraft, themeOptions: []}).error : null;
+                if (step === 0) setStep1Submitted(true);
                 if (step === 1) setStep2Submitted(true);
                 const guestError = step === 1 ? (minimumGuestsError || maximumGuestsError || null) : null;
                 const message = (step === 2 ? packageClassificationError() || foodError : null) || pricingError || guestError || (validationError && fields.includes(validationError.field) && !(step === 1 && validationError.field === "serviceOptions") ? validationError.message : null) || (step === 1 ? dropOffLimitError || paymentTermsError || depositError : null);

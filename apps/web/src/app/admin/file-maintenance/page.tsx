@@ -9,7 +9,7 @@ import {
   getAdminBusinessDocumentTypes,
 } from "@/lib/documents/document-catalog-service";
 import {getAdminDefaultCancellationPolicy} from "@/lib/admin/file-maintenance/admin-cancellation-policy-service";
-import {getAdminProviderSubscriptionCatalog} from "@/lib/admin/file-maintenance/admin-provider-subscription-service";
+import {getAdminProviderSubscriptionCatalogWithUsage} from "@/lib/admin/file-maintenance/admin-provider-subscription-service";
 import {getAdminServiceCategories} from "@/lib/admin/file-maintenance/admin-service-category-service";
 import {requireAdmin} from "@/lib/auth/session";
 
@@ -46,14 +46,14 @@ export default async function AdminFileMaintenancePage({
     agreementTypes,
     businessDocuments,
     cancellationPolicy,
-    subscriptionCatalog,
+    subscriptionCatalogView,
   ] = await Promise.all([
     getAdminServiceCategories(),
     getAdminAgreementTemplates(),
     getAdminAgreementTypes(),
     getAdminBusinessDocumentTypes(),
     getAdminDefaultCancellationPolicy(),
-    getAdminProviderSubscriptionCatalog(),
+    getAdminProviderSubscriptionCatalogWithUsage(),
   ]);
 
   return (
@@ -63,7 +63,8 @@ export default async function AdminFileMaintenancePage({
       initialAgreementTypes={agreementTypes}
       initialBusinessDocuments={businessDocuments}
       initialCancellationPolicy={cancellationPolicy}
-      initialSubscriptionCatalog={subscriptionCatalog}
+      initialSubscriptionCatalog={subscriptionCatalogView.catalog}
+      initialSubscriptionPlanUsage={subscriptionCatalogView.planUsageById}
       initialTab={initialTab}
     />
   );

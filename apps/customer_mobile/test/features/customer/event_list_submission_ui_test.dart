@@ -4,7 +4,8 @@ import 'package:feasta/features/customer/event_list/event_list_controller.dart';
 import 'package:feasta/features/customer/event_list/event_list_scope.dart';
 import 'package:feasta/features/customer/event_list/event_list_store.dart';
 import 'package:feasta/features/customer/event_list/event_list_submission_screen.dart';
-import 'booking_agreement_fixtures.dart';
+import 'booking_disclosure_fixtures.dart';
+import 'booking_refund_policy_test.dart' show refundFixture;
 import 'customer_event_list_test.dart' show EventAuth, MemoryEventStorage;
 import 'event_list_submission_test.dart' show submissionEntry, SubmissionMemory;
 
@@ -51,16 +52,18 @@ void main() {
                             calls.add(name);
                             return {
                               'agreements': [
-                                agreementFixture(),
-                                agreementFixture(
+                                serverAmountDisclosure(),
+                                serverAmountDisclosure(
                                   provider: 'provider_456',
-                                  keyCharacter: 'b',
                                 ),
                               ],
                               'refundPolicies': {
-                                'rolloutMode': 'off',
-                                'acknowledgementsRequired': false,
-                                'policies': [],
+                                'rolloutMode': 'required',
+                                'acknowledgementsRequired': true,
+                                'policies': [
+                                  refundFixture(),
+                                  refundFixture(provider: 'provider_456'),
+                                ],
                               },
                             };
                           },
@@ -78,6 +81,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(calls, ['getMultiProviderBookingDisclosures']);
         expect(find.text('Review event request'), findsOneWidget);
+        expect(find.textContaining('Booking & Payment Agreement'), findsNothing);
         final submit = tester.widget<ElevatedButton>(
           find.widgetWithText(ElevatedButton, 'Submit event booking request'),
         );

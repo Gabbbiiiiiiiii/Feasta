@@ -31,9 +31,11 @@ import {
   serverTimestamp,
 } from "../shared/timestamps.js";
 import {
+  parsePendingTaxProfileUpdate,
   parseProviderTaxVerificationStatus,
   validateProviderTaxProfileReview,
   validateProviderTaxProfileSubmission,
+  validateProviderTaxProfileUpdateRequest,
 } from "./provider-tax-profile-domain.js";
 
 const PROVIDER_TAX_PROFILES_COLLECTION =
@@ -266,6 +268,12 @@ export const submitProviderTaxProfile =
             rejectionReason:
               null,
 
+            pendingUpdate:
+              null,
+
+            lastUpdateRejection:
+              null,
+
             schemaVersion: 1,
             notificationRevision: Number.isSafeInteger(existing?.notificationRevision) &&
               (existing?.notificationRevision as number) >= 0 &&
@@ -344,6 +352,281 @@ export const submitProviderTaxProfile =
             providerId,
             verificationStatus:
               "pending" as const,
+            changed: true,
+          };
+        },
+      );
+    },
+  );
+
+export const requestProviderTaxProfileUpdate =
+  onCall(
+    appCheckCallableOptions,
+    async (request) => {
+      const actor =
+        requireAuth(request);
+
+      await requireRole(
+        actor.uid,
+        [USER_ROLES.provider],
+      );
+
+      await enforceCallableRateLimit(
+        request,
+        {
+          scope:
+            "providerTaxProfile.requestUpdate",
+          limit: 10,
+          windowSeconds:
+            10 * 60,
+        },
+      );
+
+      const input =
+        validateProviderTaxProfileUpdateRequest(
+          request.data ?? {},
+        );
+
+      const userReference =
+        db.collection(
+          "users",
+        ).doc(actor.uid);
+
+      const userSnapshot =
+        await userReference.get();
+
+      const providerId =
+        documentId(
+          userSnapshot
+            .data()
+            ?.providerId,
+        );
+
+      if (
+        !userSnapshot.exists ||
+        userSnapshot.data()
+          ?.role !==
+          USER_ROLES.provider ||
+        !providerId
+      ) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Your provider profile is not linked.",
+        );
+      }
+
+      const providerReference =
+        db.collection(
+          "providers",
+        ).doc(providerId);
+
+      const taxProfileReference =
+        db.collection(
+          PROVIDER_TAX_PROFILES_COLLECTION,
+        ).doc(providerId);
+
+      // Bounded recipient snapshot. Never accept client-supplied Admin IDs.
+      const administrators = await db.collection("users")
+        .where("role", "==", USER_ROLES.admin)
+        .limit(101)
+        .get();
+      if (administrators.size > 100) {
+        throw new HttpsError(
+          "resource-exhausted",
+          "The administrator recipient list exceeds the supported limit.",
+        );
+      }
+      const adminIds = administrators.docs
+        .filter((doc) => {
+          const data = doc.data();
+          return data.role === USER_ROLES.admin &&
+            data.accountStatus === "active" &&
+            data.isActive !== false &&
+            data.isBlocked !== true &&
+            data.isDeleted !== true;
+        })
+        .map((doc) => doc.id);
+      const verificationMatches = await db.collection("providerVerifications")
+        .where("providerId", "==", providerId)
+        .limit(2)
+        .get();
+      const verificationId = verificationMatches.size === 1
+        ? verificationMatches.docs[0].id
+        : null;
+
+      return db.runTransaction(
+        async (transaction) => {
+          const [
+            currentUserSnapshot,
+            providerSnapshot,
+            taxProfileSnapshot,
+          ] =
+            await transaction.getAll(
+              userReference,
+              providerReference,
+              taxProfileReference,
+            );
+
+          const currentUser =
+            currentUserSnapshot
+              .data() ?? {};
+
+          const provider =
+            providerSnapshot
+              .data() ?? {};
+
+          if (
+            !currentUserSnapshot.exists ||
+            currentUser.role !==
+              USER_ROLES.provider ||
+            currentUser.providerId !==
+              providerId ||
+            !providerSnapshot.exists ||
+            provider.ownerId !==
+              actor.uid ||
+            provider.isDeleted === true
+          ) {
+            throw new HttpsError(
+              "permission-denied",
+              "Provider tax-profile ownership could not be verified.",
+            );
+          }
+
+          const existing =
+            taxProfileSnapshot
+              .data() ?? null;
+
+          const currentStatus =
+            existing
+              ? parseProviderTaxVerificationStatus(
+                  existing
+                    .verificationStatus,
+                )
+              : null;
+
+          if (
+            existing === null ||
+            currentStatus !== "verified"
+          ) {
+            throw new HttpsError(
+              "failed-precondition",
+              "Only verified tax profiles can request an update.",
+            );
+          }
+
+          if (
+            sameSubmittedProfile(
+              existing,
+              input,
+            )
+          ) {
+            throw new HttpsError(
+              "invalid-argument",
+              "Change at least one tax field before requesting an update.",
+            );
+          }
+
+          const existingPendingUpdate =
+            parsePendingTaxProfileUpdate(
+              existing.pendingUpdate,
+            );
+
+          if (existingPendingUpdate !== null) {
+            if (
+              existingPendingUpdate.birRegisteredName ===
+                input.birRegisteredName &&
+              existingPendingUpdate.tin === input.tin &&
+              existingPendingUpdate.taxType === input.taxType &&
+              existingPendingUpdate.reason === input.reason
+            ) {
+              return {
+                providerId,
+                verificationStatus: "verified" as const,
+                pendingUpdate: true,
+                changed: false,
+              };
+            }
+
+            throw new HttpsError(
+              "failed-precondition",
+              "A tax profile update request is already pending review.",
+            );
+          }
+
+          const nextNotificationRevision =
+            Number.isSafeInteger(existing.notificationRevision) &&
+            (existing.notificationRevision as number) >= 0 &&
+            (existing.notificationRevision as number) <
+              Number.MAX_SAFE_INTEGER
+              ? (existing.notificationRevision as number) + 1
+              : 1;
+
+          const pendingUpdate = {
+            birRegisteredName: input.birRegisteredName,
+            tin: input.tin,
+            taxType: input.taxType,
+            reason: input.reason,
+            submittedAt: serverTimestamp(),
+            submittedBy: actor.uid,
+          };
+
+          // Keep top-level verified fields intact until approved by Admin.
+          transaction.update(
+            taxProfileReference,
+            {
+              pendingUpdate,
+              lastUpdateRejection: null,
+              notificationRevision: nextNotificationRevision,
+              updatedAt: serverTimestamp(),
+              updatedBy: actor.uid,
+            },
+          );
+
+          writeAuditLogInTransaction(
+            transaction,
+            {
+              actorId: actor.uid,
+              actorRole: USER_ROLES.provider,
+              action: "provider.tax_profile_update_requested",
+              targetCollection: PROVIDER_TAX_PROFILES_COLLECTION,
+              targetId: providerId,
+              reason: input.reason,
+              before: taxAuditSnapshot(existing),
+              after: {
+                ...taxAuditSnapshot(existing),
+                pendingUpdate: taxUpdateAuditSnapshot(pendingUpdate),
+              },
+            },
+          );
+
+          for (const adminId of adminIds) {
+            createNotificationWithIdInTransaction(
+              transaction,
+              taxNotificationId(
+                "submit",
+                providerId,
+                nextNotificationRevision,
+                adminId,
+              ),
+              {
+                userId: adminId,
+                title: "Provider tax profile update requested",
+                message:
+                  "A verified provider submitted updated tax information " +
+                  "for administrator review.",
+                type: "provider_tax_profile_submitted",
+                relatedCollection: verificationId
+                  ? "providerVerifications"
+                  : "providerTaxProfiles",
+                relatedId: verificationId ?? providerId,
+              },
+            );
+          }
+
+          return {
+            providerId,
+            verificationStatus: "verified" as const,
+            pendingUpdate: true,
             changed: true,
           };
         },
@@ -443,6 +726,131 @@ export const reviewProviderTaxProfile =
               current
                 .verificationStatus,
             );
+
+          const pendingUpdate =
+            currentStatus === "verified"
+              ? parsePendingTaxProfileUpdate(
+                  current.pendingUpdate,
+                )
+              : null;
+
+          if (
+            currentStatus === "verified" &&
+            pendingUpdate !== null
+          ) {
+            const approved = input.action === "verify";
+
+            const changes = approved
+              ? {
+                  birRegisteredName:
+                    pendingUpdate.birRegisteredName,
+                  tin: pendingUpdate.tin,
+                  taxType: pendingUpdate.taxType,
+                  verificationStatus: "verified" as const,
+                  verifiedAt: serverTimestamp(),
+                  verifiedBy: actor.uid,
+                  rejectedAt: null,
+                  rejectedBy: null,
+                  rejectionReason: null,
+                  pendingUpdate: null,
+                  lastUpdateRejection: null,
+                  updatedAt: serverTimestamp(),
+                  updatedBy: actor.uid,
+                }
+              : {
+                  pendingUpdate: null,
+                  lastUpdateRejection: {
+                    birRegisteredName:
+                      pendingUpdate.birRegisteredName,
+                    tin: pendingUpdate.tin,
+                    taxType: pendingUpdate.taxType,
+                    reason: input.reason,
+                    rejectedAt: serverTimestamp(),
+                    rejectedBy: actor.uid,
+                  },
+                  updatedAt: serverTimestamp(),
+                  updatedBy: actor.uid,
+                };
+
+            transaction.update(
+              taxProfileReference,
+              changes,
+            );
+
+            writeAuditLogInTransaction(
+              transaction,
+              {
+                actorId: actor.uid,
+                actorRole: USER_ROLES.admin,
+                action: approved
+                  ? "provider.tax_profile_update_approved"
+                  : "provider.tax_profile_update_rejected",
+                targetCollection: PROVIDER_TAX_PROFILES_COLLECTION,
+                targetId: input.providerId,
+                reason: input.reason || undefined,
+                before: {
+                  ...taxAuditSnapshot(current),
+                  pendingUpdate: taxUpdateAuditSnapshot(pendingUpdate),
+                },
+                after: approved
+                  ? taxAuditSnapshot({
+                      ...current,
+                      ...changes,
+                    })
+                  : taxAuditSnapshot(current),
+              },
+            );
+
+            const recipientId = providerSnapshot.data()?.ownerId;
+            if (
+              typeof recipientId !== "string" ||
+              recipientId !== current.ownerId
+            ) {
+              throw new HttpsError(
+                "failed-precondition",
+                "Provider tax-profile ownership is inconsistent.",
+              );
+            }
+
+            const revision =
+              Number.isSafeInteger(current.notificationRevision)
+                ? (current.notificationRevision as number)
+                : 0;
+
+            createNotificationWithIdInTransaction(
+              transaction,
+              taxNotificationId(
+                "review",
+                input.providerId,
+                revision,
+                recipientId,
+              ),
+              {
+                userId: recipientId,
+                title: approved
+                  ? "Tax profile update approved"
+                  : "Tax profile update needs correction",
+                message: approved
+                  ? "FEASTA administration approved your requested tax " +
+                    "profile update. Your updated tax details are now active."
+                  : "FEASTA administration rejected your requested tax " +
+                    "profile update. Your previously verified tax profile " +
+                    "remains active.",
+                type: approved
+                  ? "provider_tax_profile_verified"
+                  : "provider_tax_profile_rejected",
+                relatedCollection: "providerTaxProfiles",
+                relatedId: input.providerId,
+              },
+            );
+
+            return {
+              providerId: input.providerId,
+              verificationStatus: "verified" as const,
+              reviewKind: "update" as const,
+              decision: approved ? ("approved" as const) : ("rejected" as const),
+            };
+          }
 
           if (
             currentStatus !==
@@ -667,6 +1075,20 @@ function taxAuditSnapshot(
         value
           .verificationStatus,
       ),
+  };
+}
+
+function taxUpdateAuditSnapshot(
+  value: {
+    birRegisteredName: string;
+    tin: string;
+    taxType: "non_vat" | "vat_registered";
+  },
+): Record<string, unknown> {
+  return {
+    birRegisteredName: value.birRegisteredName,
+    tinLast4: value.tin.length >= 4 ? value.tin.slice(-4) : null,
+    taxType: value.taxType,
   };
 }
 

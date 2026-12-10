@@ -310,12 +310,16 @@ describe("ProviderPaymentsReport", () => {
 
     render(<ProviderPaymentsReport initialPayload={initialPayload} />);
 
-    // Report strip shows filtered-period earned -> reversed -> net + count, NOT live wallet balances.
+    // Report strip hides money by default (eye-closed), reveals on toggle, and shows count immediately.
     expect(screen.getByText("Payments Report")).toBeVisible();
     const summaryStrip = screen.getByRole("region", {
       name: "Payments report summary",
     });
     expect(within(summaryStrip).getByText("2")).toBeVisible();
+    expect(within(summaryStrip).queryByText("₱100,000.00")).not.toBeInTheDocument();
+    expect(within(summaryStrip).getAllByText("₱••••••")).toHaveLength(3);
+    expect(within(summaryStrip).queryByRole("button")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: "Show amounts"}));
     expect(within(summaryStrip).getByText("₱100,000.00")).toBeVisible();
     expect(within(summaryStrip).getByText("₱15,000.00")).toBeVisible();
     expect(within(summaryStrip).getByText("₱85,000.00")).toBeVisible();
@@ -393,6 +397,10 @@ describe("ProviderCompletedBookingsReport", () => {
       name: "Completed bookings summary",
     });
     expect(within(summaryStrip).getByText("2")).toBeVisible();
+    expect(within(summaryStrip).queryByText("₱130,000.00")).not.toBeInTheDocument();
+    expect(within(summaryStrip).getByText("₱••••••")).toBeVisible();
+    expect(within(summaryStrip).queryByRole("button")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: "Show amounts"}));
     expect(within(summaryStrip).getByText("₱130,000.00")).toBeVisible();
     expect(within(summaryStrip).queryByText("Guests Served")).not.toBeInTheDocument();
     expect(screen.queryByText(/\(page\)/i)).not.toBeInTheDocument();
@@ -442,8 +450,9 @@ describe("ProviderCompletedBookingsReport", () => {
     const summaryStrip = screen.getByRole("region", {
       name: "Completed bookings summary",
     });
-    // Full 25-row totals shown even though page 1 displays 20 rows.
+    // Full 25-row totals shown even though page 1 displays 20 rows (after revealing hidden amount).
     expect(within(summaryStrip).getByText("25")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name: "Show amounts"}));
     expect(within(summaryStrip).getByText("₱25,000.00")).toBeVisible();
     const table = screen.getByRole("table", {name: "Completed bookings report"});
     expect(within(table).getByText("Customer 1")).toBeVisible();
@@ -677,6 +686,10 @@ describe("ProviderPremiumAnalyticsPanel", () => {
     expect(within(kpis).getByText("45")).toBeVisible();
     expect(within(kpis).getByText("32")).toBeVisible();
     expect(within(kpis).getByText("20")).toBeVisible();
+    expect(within(kpis).queryByText("₱12,500")).not.toBeInTheDocument();
+    expect(within(kpis).getByText("₱••••••")).toBeVisible();
+    expect(within(kpis).queryByRole("button")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: "Show amounts"}));
     expect(within(kpis).getByText("₱12,500")).toBeVisible();
     expect(within(kpis).getByText("44.4% conversion · 11 completed")).toBeVisible();
 

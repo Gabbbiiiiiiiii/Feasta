@@ -213,16 +213,17 @@ describe("/admin/payments redesign contracts", () => {
     const feesPanel = screen.getByRole("tabpanel", {
       name: /FEASTA service fees/i,
     });
-    expect(within(feesPanel).getByText("₱432.20")).toBeVisible();
-    expect(within(feesPanel).getByText("₱1,200.00")).toBeVisible();
-
-    const hideAvailable = within(feesPanel).getByRole("button", {
-      name: "Hide wallet available balance",
-    });
-    await user.click(hideAvailable);
-    expect(within(feesPanel).queryByText("₱432.20")).not.toBeInTheDocument();
+    // Cumulative service fees earned = available (432.20) + withdrawn (1,200.00) = ₱1,632.20, masked by default
+    expect(within(feesPanel).queryByText("₱1,632.20")).not.toBeInTheDocument();
     expect(within(feesPanel).getByText("₱••••••")).toBeVisible();
-    expect(within(feesPanel).getByText("₱1,200.00")).toBeVisible();
+    expect(
+      within(feesPanel).queryByRole("button", {name: /Withdraw service fee/i}),
+    ).not.toBeInTheDocument();
+
+    const showAmounts = screen.getByRole("button", {name: "Show amounts"});
+    await user.click(showAmounts);
+    expect(within(feesPanel).getByText("₱1,632.20")).toBeVisible();
+    expect(screen.getByRole("button", {name: "Hide amounts"})).toBeVisible();
   });
 
   it("omits static explainer and legacy payout issues while supporting keyboard-accessible workspace tabs", async () => {
@@ -371,7 +372,7 @@ describe("/admin/payments redesign contracts", () => {
     );
 
     expect(
-      screen.getByRole("heading", {name: "FEASTA service fee wallet"}),
+      screen.getByRole("heading", {name: "FEASTA service fee revenue"}),
     ).toBeVisible();
     expect(
       screen.queryByText(/Legacy escrow payouts & company float/i),
@@ -385,9 +386,22 @@ describe("/admin/payments redesign contracts", () => {
   });
 
   it("surfaces FEASTA fee and refunded amounts on mobile payment cards without redundant gateway rows", () => {
-    render(
+    const {rerender} = render(
       <PaymentMobileCard
         payment={samplePayment}
+        onViewDetails={vi.fn()}
+      />,
+    );
+
+    // Hidden by default
+    expect(screen.getByText("FEASTA fee ₱••••••")).toBeVisible();
+    expect(screen.getByText("Refunded ₱••••••")).toBeVisible();
+    expect(screen.queryByText("FEASTA fee ₱2,000.00")).not.toBeInTheDocument();
+
+    rerender(
+      <PaymentMobileCard
+        payment={samplePayment}
+        amountsVisible
         onViewDetails={vi.fn()}
       />,
     );

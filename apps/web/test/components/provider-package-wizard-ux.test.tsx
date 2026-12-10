@@ -198,4 +198,33 @@ describe("wizard UX", () => {
     render(<ProviderPackageForm {...props} packageCategoryOptions={[...props.packageCategoryOptions, {code: "other", name: "Other"}]} />);
     expect(screen.getByLabelText(/Service category/)).toHaveValue("");
   });
+
+  it("requires a package description of at least 10 characters on Step 1", () => {
+    render(<ProviderPackageForm {...props} />);
+    const description = screen.getByLabelText(/^Description/);
+    expect(description).toBeRequired();
+    expect(screen.queryByLabelText(/Description \(optional\)/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Package name/), {target: {value: "Busog Na Bilao Set"}});
+    fireEvent.change(screen.getByLabelText(/Suitable occasions/), {target: {value: "birthday"}});
+    fireEvent.click(screen.getByRole("button", {name: "Add selected occasion"}));
+
+    // Empty description blocks moving to Step 2.
+    next();
+    expect(screen.getByRole("heading", {name: "Step 1: Package details"})).toBeVisible();
+    expect(description).toHaveAttribute("aria-invalid", "true");
+    expect(description).toHaveAccessibleDescription("Description must be between 10 and 2000 characters.");
+
+    // Short / newline-padded descriptions still block moving to Step 2.
+    fireEvent.change(description, {target: {value: "Short\n\n\n\n\n\n"}});
+    next();
+    expect(screen.getByRole("heading", {name: "Step 1: Package details"})).toBeVisible();
+    expect(description).toHaveAttribute("aria-invalid", "true");
+
+    // Multiline food measurements clear validation and advance to Step 2.
+    fireEvent.change(description, {target: {value: "16-inch bilao good for 10 pax\n2kg roasted pork belly"}});
+    expect(description).not.toHaveAttribute("aria-invalid", "true");
+    next();
+    expect(screen.getByRole("heading", {name: "Step 2: Pricing & capacity"})).toBeVisible();
+  });
 });

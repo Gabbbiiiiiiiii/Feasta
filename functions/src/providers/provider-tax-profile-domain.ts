@@ -47,6 +47,20 @@ export type ValidatedProviderTaxProfileSubmission = {
   taxType: ProviderTaxType;
 };
 
+export type ValidatedProviderTaxProfileUpdateRequest = {
+  birRegisteredName: string;
+  tin: string;
+  taxType: ProviderTaxType;
+  reason: string;
+};
+
+export type ParsedPendingTaxProfileUpdate = {
+  birRegisteredName: string;
+  tin: string;
+  taxType: ProviderTaxType;
+  reason: string;
+};
+
 export type ValidatedProviderTaxProfileReview = {
   providerId: string;
   action: ProviderTaxReviewAction;
@@ -90,6 +104,116 @@ export function validateProviderTaxProfileSubmission(
         "taxType",
         PROVIDER_TAX_TYPES,
       ),
+  };
+}
+
+export function validateProviderTaxProfileUpdateRequest(
+  value: unknown,
+): ValidatedProviderTaxProfileUpdateRequest {
+  const input =
+    requireObject(value);
+
+  rejectUnknownFields(
+    input,
+    [
+      "birRegisteredName",
+      "tin",
+      "taxType",
+      "reason",
+    ],
+  );
+
+  const birRegisteredName =
+    requireString(
+      input.birRegisteredName,
+      "birRegisteredName",
+      {
+        minLength: 2,
+        maxLength: 160,
+      },
+    );
+
+  const tin =
+    normalizeProviderTin(
+      input.tin,
+    );
+
+  const taxType =
+    requireEnum(
+      input.taxType,
+      "taxType",
+      PROVIDER_TAX_TYPES,
+    );
+
+  const reason =
+    typeof input.reason === "string"
+      ? input.reason.trim()
+      : "";
+
+  if (reason.length < 10) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Provide a reason for this tax update with at least 10 characters.",
+    );
+  }
+
+  if (reason.length > 500) {
+    throw new HttpsError(
+      "invalid-argument",
+      "The update reason must not exceed 500 characters.",
+    );
+  }
+
+  return {
+    birRegisteredName,
+    tin,
+    taxType,
+    reason,
+  };
+}
+
+export function parsePendingTaxProfileUpdate(
+  value: unknown,
+): ParsedPendingTaxProfileUpdate | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+  const birRegisteredName =
+    typeof record.birRegisteredName === "string"
+      ? record.birRegisteredName.trim()
+      : "";
+  const tin =
+    typeof record.tin === "string"
+      ? record.tin.trim()
+      : "";
+  const taxType =
+    record.taxType === "non_vat" ||
+    record.taxType === "vat_registered"
+      ? record.taxType
+      : null;
+  const reason =
+    typeof record.reason === "string"
+      ? record.reason.trim()
+      : "";
+
+  if (
+    birRegisteredName.length < 2 ||
+    birRegisteredName.length > 160 ||
+    !/^\d{9,15}$/u.test(tin) ||
+    !taxType ||
+    reason.length < 10 ||
+    reason.length > 500
+  ) {
+    return null;
+  }
+
+  return {
+    birRegisteredName,
+    tin,
+    taxType,
+    reason,
   };
 }
 

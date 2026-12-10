@@ -13,7 +13,6 @@ import {bookingPolicyV3Evidence, bookingSubmissionDeadlinePassedV3} from "./book
 import {
   buildBookingPaymentAgreement,
   bookingPaymentAgreementDisclosure,
-  assertBookingPaymentAgreementAcknowledgements,
 } from "./booking-payment-agreement.js";
 import {
   buildCancellationPolicySnapshot,
@@ -1435,10 +1434,6 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                 ),
             };
           }
-          const rejection = rejectAcknowledgementInTransaction(transaction, outcomeReference,
-            {customerId: actor.uid, clientRequestId, submissionFingerprint},
-            () => assertBookingPaymentAgreementAcknowledgements(agreements, input.agreementAcknowledgements));
-          if (rejection) return {rejection};
           const frozenAgreement = (providerId: string) => ({bookingPaymentAgreement: {
             ...agreements.find(agreement => agreement.providerId === providerId)!,
             agreedAt: Timestamp.fromDate(submissionTime),

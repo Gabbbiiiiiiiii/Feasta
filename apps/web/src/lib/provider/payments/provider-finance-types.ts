@@ -76,6 +76,12 @@ export type ProviderEarningSummary = {
   reversedAmountInCentavos: number;
 };
 
+export type ProviderFinancePeriodSummary = {
+  periodLabel: string;
+  earningSummary: ProviderEarningSummary;
+  settlementPaidOutInCentavos: number;
+};
+
 export type ProviderSettlementStatus =
   | "awaiting_availability"
   | "ready"
@@ -145,6 +151,7 @@ export type ProviderFinanceOverview = {
 
   earnings: ProviderEarning[];
   earningSummary: ProviderEarningSummary;
+  last30DaysSummary?: ProviderFinancePeriodSummary;
 
   settlements: ProviderSettlementView[];
   settlementSummary: ProviderSettlementSummary;

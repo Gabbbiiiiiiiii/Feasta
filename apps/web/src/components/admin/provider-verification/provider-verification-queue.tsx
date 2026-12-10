@@ -606,6 +606,33 @@ function ProviderVerificationQueue({
                         label: "Tax verification status",
                         value: selected.taxProfile.verificationStatus,
                       },
+                      ...(selected.taxProfile.pendingUpdate
+                        ? [
+                            {
+                              label: "Pending update — BIR name",
+                              value:
+                                selected.taxProfile.pendingUpdate
+                                  .birRegisteredName,
+                            },
+                            {
+                              label: "Pending update — TIN",
+                              value: selected.taxProfile.pendingUpdate.tin,
+                              code: true,
+                            },
+                            {
+                              label: "Pending update — Tax classification",
+                              value:
+                                selected.taxProfile.pendingUpdate.taxType ===
+                                "vat_registered"
+                                  ? "VAT registered"
+                                  : "Non-VAT",
+                            },
+                            {
+                              label: "Pending update — Provider reason",
+                              value: selected.taxProfile.pendingUpdate.reason,
+                            },
+                          ]
+                        : []),
                       ...(selected.taxProfile.rejectionReason
                         ? [
                             {
@@ -769,6 +796,7 @@ function TaxStatusIndicator({
     not_submitted: "Not submitted",
     pending: "Pending",
     verified: "Verified",
+    update_pending: "Update pending",
     rejected: "Rejected",
   } as const;
 
@@ -776,6 +804,7 @@ function TaxStatusIndicator({
     not_submitted: "border-border bg-muted/40 text-muted-foreground",
     pending: "border-warning/30 bg-warning-subtle text-warning",
     verified: "border-success/30 bg-success-subtle text-success",
+    update_pending: "border-warning/30 bg-warning-subtle text-warning",
     rejected: "border-destructive/30 bg-destructive-subtle text-destructive",
   } as const;
 

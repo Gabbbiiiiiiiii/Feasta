@@ -1,6 +1,10 @@
 import {HttpsError} from "firebase-functions/v2/https";
 import {db} from "../shared/firestore.js";
 import {createIdempotencyKey} from "../shared/idempotency.js";
+import {
+  listActiveAdminUserIdsInTransaction,
+  notifyActiveAdminsInTransaction,
+} from "../shared/admin-recipients.js";
 import {writeAuditLogInTransaction} from "../shared/audit.js";
 import {serverTimestamp} from "../shared/timestamps.js";
 import {requireString} from "../shared/validation.js";
@@ -45,10 +49,11 @@ export async function createBookingComplaint(
     if (typeof bookingId !== "string" || !SAFE_ID.test(bookingId)) {
       throw new HttpsError("failed-precondition", "The booked service relationship is invalid.");
     }
-    const [parent, requests, existing] = await Promise.all([
+    const [parent, requests, existing, adminIds] = await Promise.all([
       transaction.get(db.collection("mainEvents").doc(bookingId)),
       transaction.get(db.collection("providerRequests").where("mainEventId", "==", bookingId)),
       transaction.get(db.collection("complaints").doc(complaintId)),
+      listActiveAdminUserIdsInTransaction(transaction),
     ]);
     const mainEvent = parent.data();
     if (!mainEvent) throw new HttpsError("not-found", "The booking was not found.");
@@ -83,6 +88,20 @@ export async function createBookingComplaint(
       targetCollection: "complaints", targetId: complaintId, source: "cloud_function", before: null,
       after: {status: "submitted"}, metadata: {...parties, providerRequestId, category},
     });
+    if (adminIds.length > 0) {
+      const categoryLabel = category.replace(/_/gu, " ");
+      notifyActiveAdminsInTransaction(transaction, adminIds, {
+        scope: "complaint_submitted",
+        entityId: complaintId,
+        title: "New booking complaint submitted",
+        message:
+          `A customer reported a ${categoryLabel} issue on a booking.`,
+        type: "complaint_submitted",
+        relatedCollection: "complaints",
+        relatedId: complaintId,
+        metadata: {...parties, providerRequestId, category},
+      });
+    }
     return {complaintId, created: true};
   });
   return {success: true, ...result, idempotentReplay: !result.created};

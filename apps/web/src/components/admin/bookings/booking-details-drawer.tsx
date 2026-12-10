@@ -30,6 +30,10 @@ import {
 } from "@/components/feedback/loading";
 import {BookingPolicySummary} from "@/components/shared/booking-policy-summary";
 import {Button} from "@/components/ui/button";
+import {
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import {Textarea} from "@/components/ui/textarea";
 import {
   HISTORICAL_COMPLETION_REASON_MAX_LENGTH,
@@ -64,6 +68,8 @@ type BookingDetailsDrawerProps = {
   onRetry?: () => void;
   fallbackTitle?: string;
   openBookingHref?: string;
+  amountsVisible?: boolean;
+  onToggleAmountsVisible?: () => void;
 };
 
 const dateFormatter =
@@ -124,6 +130,8 @@ function BookingDetailsDrawer({
   onRetry,
   fallbackTitle,
   openBookingHref,
+  amountsVisible = false,
+  onToggleAmountsVisible,
 }: BookingDetailsDrawerProps) {
   if (!booking && !loading && !error) {
     return null;
@@ -404,6 +412,14 @@ function BookingDetailsDrawer({
         ) : undefined
       }
       description="Review the event, providers, and payment activity."
+      footerMeta={
+        onToggleAmountsVisible ? (
+          <SensitiveAmountsToggleButton
+            visible={amountsVisible}
+            onToggle={onToggleAmountsVisible}
+          />
+        ) : undefined
+      }
       footer={
         openBookingHref ? (
           <>
@@ -562,6 +578,7 @@ function BookingDetailsDrawer({
                     <ProviderRequestCard
                       key={request.id}
                       request={request}
+                      amountsVisible={amountsVisible}
                       onUpdated={onUpdated}
                     />
                   ))}
@@ -593,7 +610,11 @@ function BookingDetailsDrawer({
               {booking.payments.length > 0 ? (
                 <div className="grid gap-3">
                   {booking.payments.map((payment) => (
-                    <PaymentCard key={payment.id} payment={payment} />
+                    <PaymentCard
+                      key={payment.id}
+                      payment={payment}
+                      amountsVisible={amountsVisible}
+                    />
                   ))}
                 </div>
               ) : (
@@ -646,24 +667,28 @@ function BookingDetailsDrawer({
                 <FinancialItem
                   label="Estimated total"
                   value={booking.totalAmount}
+                  amountsVisible={amountsVisible}
                 />
 
                 <FinancialItem
                   label="Net amount paid"
                   value={booking.totalPaidAmount}
                   tone="success"
+                  amountsVisible={amountsVisible}
                 />
 
                 <FinancialItem
                   label="Refunded"
                   value={booking.totalRefundedAmount}
                   tone="warning"
+                  amountsVisible={amountsVisible}
                 />
 
                 <FinancialItem
                   label="Outstanding"
                   value={booking.outstandingAmount}
                   tone="primary"
+                  amountsVisible={amountsVisible}
                 />
               </dl>
             </section>
@@ -778,9 +803,11 @@ function showAdminBookingPolicy(request: AdminBookingProviderRequest): boolean {
 
 function ProviderRequestCard({
   request,
+  amountsVisible,
   onUpdated,
 }: {
   request: AdminBookingProviderRequest;
+  amountsVisible: boolean;
   onUpdated?: () => void;
 }) {
   return (
@@ -837,14 +864,24 @@ function ProviderRequestCard({
         <DetailFieldItem
           variant="row"
           label="Amount"
-          value={currencyFormatter.format(request.subtotal)}
+          value={
+            amountsVisible
+              ? currencyFormatter.format(request.subtotal)
+              : maskSensitiveAmount(currencyFormatter.format(request.subtotal))
+          }
           numeric
         />
 
         <DetailFieldItem
           variant="row"
           label="Down payment"
-          value={currencyFormatter.format(request.downPaymentAmount)}
+          value={
+            amountsVisible
+              ? currencyFormatter.format(request.downPaymentAmount)
+              : maskSensitiveAmount(
+                  currencyFormatter.format(request.downPaymentAmount),
+                )
+          }
           numeric
         />
 
@@ -1122,9 +1159,12 @@ function CompletionHoldPanel({
 
 function PaymentCard({
   payment,
+  amountsVisible,
 }: {
   payment: AdminBookingPayment;
+  amountsVisible: boolean;
 }) {
+  const formattedAmount = currencyFormatter.format(payment.amount);
   return (
     <article
       data-print-card=""
@@ -1138,7 +1178,9 @@ function PaymentCard({
 
           <div className="min-w-0">
             <h3 className="truncate font-bold tabular-nums text-foreground">
-              {currencyFormatter.format(payment.amount)}
+              {amountsVisible
+                ? formattedAmount
+                : maskSensitiveAmount(formattedAmount)}
             </h3>
 
             <p className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -1171,10 +1213,12 @@ function FinancialItem({
   label,
   value,
   tone = "default",
+  amountsVisible,
 }: {
   label: string;
   value: number | null;
   tone?: "default" | "success" | "warning" | "primary";
+  amountsVisible: boolean;
 }) {
   const toneClass = {
     default: "border-border/80 bg-muted/25 text-foreground",
@@ -1182,6 +1226,7 @@ function FinancialItem({
     warning: "border-warning/20 bg-warning-subtle/35 text-warning",
     primary: "border-primary/20 bg-primary-tint/35 text-primary-strong",
   }[tone];
+  const formatted = value === null ? null : currencyFormatter.format(value);
 
   return (
     <div className={`min-w-0 rounded-xl border p-3.5 ${toneClass}`}>
@@ -1190,7 +1235,11 @@ function FinancialItem({
       </dt>
 
       <dd className="mt-1.5 truncate text-lg font-black tabular-nums">
-        {value === null ? "Unavailable" : currencyFormatter.format(value)}
+        {formatted === null
+          ? "Unavailable"
+          : amountsVisible
+            ? formatted
+            : maskSensitiveAmount(formatted)}
       </dd>
     </div>
   );

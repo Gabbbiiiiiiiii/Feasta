@@ -1,9 +1,9 @@
 "use client";
 
 import {
-  ArrowDownToLine,
   Award,
   CalendarDays,
+  CircleDollarSign,
   Crown,
   FileDown,
   Printer,
@@ -43,6 +43,10 @@ import {Button} from "@/components/ui/button";
 import {filledRatingStarClassName} from "@/components/ui/rating-styles";
 import {Select} from "@/components/ui/select";
 import {
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
+import {
   adminBookingNumber,
   adminBookingStatusLabel,
 } from "@/lib/admin/bookings/admin-booking-labels";
@@ -53,10 +57,10 @@ import {
   ADMIN_REPORT_RECORD_LIMIT_HINT,
   buildPrintableReportSpec,
   DEFAULT_BOOKINGS_REPORT_FILTERS,
-  DEFAULT_FEE_WITHDRAWALS_FILTERS,
   DEFAULT_PROVIDER_PERFORMANCE_FILTERS,
   DEFAULT_PROVIDER_SUBSCRIPTIONS_FILTERS,
   DEFAULT_SERVICE_FEES_FILTERS,
+  DEFAULT_TOTAL_REVENUE_FILTERS,
   DEFAULT_USERS_DIRECTORY_FILTERS,
   shortenAdminReportReference,
   type AdminReportModuleDatePreset,
@@ -67,10 +71,6 @@ import {
   type BookingsReportFilters,
   type BookingsReportPayload,
   type DateFilterFields,
-  type FeeWithdrawalReportRow,
-  type FeeWithdrawalsReportFilters,
-  type FeeWithdrawalsReportPayload,
-  type FeeWithdrawalsSourceFilter,
   type ProviderPerformanceReportFilters,
   type ProviderPerformanceReportPayload,
   type ProviderPerformanceReportRow,
@@ -81,6 +81,10 @@ import {
   type ServiceFeeReportRow,
   type ServiceFeesReportFilters,
   type ServiceFeesReportPayload,
+  type TotalRevenueReportFilters,
+  type TotalRevenueReportPayload,
+  type TotalRevenueReportRow,
+  type TotalRevenueSourceFilter,
   type UserDirectoryStatus,
   type UsersDirectoryReportFilters,
   type UsersDirectoryReportPayload,
@@ -103,6 +107,13 @@ type ReportTabMeta = {
 
 const REPORT_TABS: readonly ReportTabMeta[] = [
   {
+    id: "total_revenue",
+    label: "Total Revenue",
+    description:
+      "Combined FEASTA revenue earned from booking service fees and provider subscriptions.",
+    Icon: CircleDollarSign,
+  },
+  {
     id: "service_fees",
     label: "FEASTA Service Fees",
     description:
@@ -110,17 +121,10 @@ const REPORT_TABS: readonly ReportTabMeta[] = [
     Icon: ReceiptText,
   },
   {
-    id: "fee_withdrawals",
-    label: "Fee Withdrawals",
-    description:
-      "History of admin withdrawals recorded from FEASTA service fee and provider subscription wallets.",
-    Icon: ArrowDownToLine,
-  },
-  {
     id: "subscriptions",
     label: "Provider Subscriptions",
     description:
-      "History of provider Premium subscription payments, billing periods, and subscription treasury balance.",
+      "History of provider subscription payments, billing periods, and subscription revenue.",
     Icon: Crown,
   },
   {
@@ -159,6 +163,14 @@ const DATE_PRESET_OPTIONS: readonly (readonly [
   ["custom", "Custom dates"],
 ];
 
+const TOTAL_REVENUE_SOURCE_OPTION_LABELS: Record<
+  Exclude<TotalRevenueSourceFilter, "all">,
+  string
+> = {
+  service_fees: "Booking service fees",
+  subscriptions: "Provider subscriptions",
+};
+
 const FEE_STATUS_OPTION_LABELS: Record<
   Exclude<ServiceFeesReportFilters["status"], "all">,
   string
@@ -166,22 +178,6 @@ const FEE_STATUS_OPTION_LABELS: Record<
   paid: "Paid",
   partially_refunded: "Partially refunded",
   refunded: "Refunded",
-};
-
-const WITHDRAWAL_METHOD_OPTION_LABELS: Record<
-  Exclude<FeeWithdrawalsReportFilters["method"], "all">,
-  string
-> = {
-  gcash: "GCash",
-  bank: "Bank transfer",
-};
-
-const WITHDRAWAL_SOURCE_OPTION_LABELS: Record<
-  Exclude<FeeWithdrawalsSourceFilter, "all">,
-  string
-> = {
-  service_fees: "Service fees",
-  subscriptions: "Provider subscriptions",
 };
 
 const SUBSCRIPTION_STATUS_OPTION_LABELS: Record<
@@ -202,9 +198,18 @@ const USER_ROLE_OPTION_LABELS: Record<
   provider: "Providers",
 };
 
+function displayReportAmount(value: string, visible: boolean): string {
+  if (visible) return value;
+  const trimmed = value.trim();
+  if (trimmed.startsWith("₱") || trimmed.startsWith("-₱")) {
+    return maskSensitiveAmount("₱");
+  }
+  return value;
+}
+
 type ModulePayloadMap = {
+  total_revenue?: TotalRevenueReportPayload;
   service_fees?: ServiceFeesReportPayload;
-  fee_withdrawals?: FeeWithdrawalsReportPayload;
   subscriptions?: ProviderSubscriptionsReportPayload;
   bookings?: BookingsReportPayload;
   providers?: ProviderPerformanceReportPayload;
@@ -224,25 +229,26 @@ export function AdminReportsWorkspaceClient({
 }: AdminReportsWorkspaceClientProps) {
   const seedPayload = initialPayload ?? initialServiceFees;
   const resolvedInitialTab: AdminReportModuleId =
-    initialTab ?? seedPayload?.module ?? "service_fees";
+    initialTab ?? seedPayload?.module ?? "total_revenue";
 
   const [activeTab, setActiveTab] =
     useState<AdminReportModuleId>(resolvedInitialTab);
+  const [amountsVisible, setAmountsVisible] = useState(false);
   const [payloads, setPayloads] = useState<ModulePayloadMap>(() =>
     seedPayload ? {[seedPayload.module]: seedPayload} : {},
   );
 
+  const [totalRevenueFilters, setTotalRevenueFilters] =
+    useState<TotalRevenueReportFilters>(
+      seedPayload?.module === "total_revenue"
+        ? seedPayload.filters
+        : DEFAULT_TOTAL_REVENUE_FILTERS,
+    );
   const [serviceFeesFilters, setServiceFeesFilters] =
     useState<ServiceFeesReportFilters>(
       seedPayload?.module === "service_fees"
         ? seedPayload.filters
         : DEFAULT_SERVICE_FEES_FILTERS,
-    );
-  const [feeWithdrawalsFilters, setFeeWithdrawalsFilters] =
-    useState<FeeWithdrawalsReportFilters>(
-      seedPayload?.module === "fee_withdrawals"
-        ? seedPayload.filters
-        : DEFAULT_FEE_WITHDRAWALS_FILTERS,
     );
   const [subscriptionsFilters, setSubscriptionsFilters] =
     useState<ProviderSubscriptionsReportFilters>(
@@ -272,8 +278,8 @@ export function AdminReportsWorkspaceClient({
   const [pageIndexByTab, setPageIndexByTab] = useState<
     Record<AdminReportModuleId, number>
   >({
+    total_revenue: 0,
     service_fees: 0,
-    fee_withdrawals: 0,
     subscriptions: 0,
     bookings: 0,
     providers: 0,
@@ -319,8 +325,8 @@ export function AdminReportsWorkspaceClient({
   const bookingDetailRequestId = useRef(0);
 
   const requestCounter = useRef<Record<AdminReportModuleId, number>>({
+    total_revenue: 0,
     service_fees: 0,
-    fee_withdrawals: 0,
     subscriptions: 0,
     bookings: 0,
     providers: 0,
@@ -329,8 +335,8 @@ export function AdminReportsWorkspaceClient({
   const tabRefs = useRef<
     Record<AdminReportModuleId, HTMLButtonElement | null>
   >({
+    total_revenue: null,
     service_fees: null,
-    fee_withdrawals: null,
     subscriptions: null,
     bookings: null,
     providers: null,
@@ -374,10 +380,10 @@ export function AdminReportsWorkspaceClient({
   const currentRequestForTab = useCallback(
     (tab: AdminReportModuleId): AdminReportModuleRequest => {
       switch (tab) {
+        case "total_revenue":
+          return {module: "total_revenue", filters: totalRevenueFilters};
         case "service_fees":
           return {module: "service_fees", filters: serviceFeesFilters};
-        case "fee_withdrawals":
-          return {module: "fee_withdrawals", filters: feeWithdrawalsFilters};
         case "subscriptions":
           return {module: "subscriptions", filters: subscriptionsFilters};
         case "bookings":
@@ -390,10 +396,10 @@ export function AdminReportsWorkspaceClient({
     },
     [
       bookingsFilters,
-      feeWithdrawalsFilters,
       providersFilters,
       serviceFeesFilters,
       subscriptionsFilters,
+      totalRevenueFilters,
       usersFilters,
     ],
   );
@@ -541,18 +547,18 @@ export function AdminReportsWorkspaceClient({
 
   const resetActiveFilters = () => {
     switch (activeTab) {
+      case "total_revenue":
+        setTotalRevenueFilters(DEFAULT_TOTAL_REVENUE_FILTERS);
+        fetchModule({
+          module: "total_revenue",
+          filters: DEFAULT_TOTAL_REVENUE_FILTERS,
+        });
+        break;
       case "service_fees":
         setServiceFeesFilters(DEFAULT_SERVICE_FEES_FILTERS);
         fetchModule({
           module: "service_fees",
           filters: DEFAULT_SERVICE_FEES_FILTERS,
-        });
-        break;
-      case "fee_withdrawals":
-        setFeeWithdrawalsFilters(DEFAULT_FEE_WITHDRAWALS_FILTERS);
-        fetchModule({
-          module: "fee_withdrawals",
-          filters: DEFAULT_FEE_WITHDRAWALS_FILTERS,
         });
         break;
       case "subscriptions":
@@ -703,6 +709,12 @@ export function AdminReportsWorkspaceClient({
             </div>
 
             <div className="flex shrink-0 flex-wrap gap-2">
+              {activeTab !== "users" ? (
+                <SensitiveAmountsToggleButton
+                  visible={amountsVisible}
+                  onToggle={() => setAmountsVisible((current) => !current)}
+                />
+              ) : null}
               <Button
                 type="button"
                 size="compact"
@@ -792,13 +804,13 @@ export function AdminReportsWorkspaceClient({
               </p>
             ) : null}
 
-            {activeTab === "fee_withdrawals" ? (
+            {activeTab === "total_revenue" ? (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <DatePresetSelect
-                  value={feeWithdrawalsFilters.datePreset}
+                  value={totalRevenueFilters.datePreset}
                   disabled={isPending}
                   onChange={(datePreset) =>
-                    setFeeWithdrawalsFilters((current) => ({
+                    setTotalRevenueFilters((current) => ({
                       ...current,
                       datePreset,
                       ...(datePreset !== "custom"
@@ -807,62 +819,27 @@ export function AdminReportsWorkspaceClient({
                     }))
                   }
                 />
-                <FilterField label="Method">
+                <FilterField label="Revenue source">
                   <Select
-                    aria-label="Withdrawal method"
-                    value={feeWithdrawalsFilters.method}
+                    aria-label="Revenue source"
+                    value={totalRevenueFilters.source}
                     disabled={isPending}
                     onChange={(event) =>
-                      setFeeWithdrawalsFilters((current) => ({
+                      setTotalRevenueFilters((current) => ({
                         ...current,
-                        method: event.target
-                          .value as FeeWithdrawalsReportFilters["method"],
+                        source: event.target.value as TotalRevenueSourceFilter,
                       }))
                     }
                   >
-                    <option value="all">All methods</option>
-                    {feeWithdrawalsFilters.method !== "all" &&
-                    !(payloads.fee_withdrawals?.availableMethods ?? []).includes(
-                      feeWithdrawalsFilters.method,
-                    ) ? (
-                      <option value={feeWithdrawalsFilters.method} disabled>
-                        {WITHDRAWAL_METHOD_OPTION_LABELS[feeWithdrawalsFilters.method]} (no records)
-                      </option>
-                    ) : null}
-                    {(payloads.fee_withdrawals?.availableMethods ?? []).map(
-                      (method) => (
-                        <option key={method} value={method}>
-                          {WITHDRAWAL_METHOD_OPTION_LABELS[method]}
-                        </option>
-                      ),
-                    )}
+                    <option value="all">All revenue sources</option>
+                    <option value="service_fees">
+                      {TOTAL_REVENUE_SOURCE_OPTION_LABELS.service_fees}
+                    </option>
+                    <option value="subscriptions">
+                      {TOTAL_REVENUE_SOURCE_OPTION_LABELS.subscriptions}
+                    </option>
                   </Select>
                 </FilterField>
-                {(payloads.fee_withdrawals?.availableSources?.length ?? 0) > 0 ? (
-                  <FilterField label="Wallet source">
-                    <Select
-                      aria-label="Wallet source"
-                      value={feeWithdrawalsFilters.source ?? "all"}
-                      disabled={isPending}
-                      onChange={(event) =>
-                        setFeeWithdrawalsFilters((current) => ({
-                          ...current,
-                          source: event.target
-                            .value as FeeWithdrawalsSourceFilter,
-                        }))
-                      }
-                    >
-                      <option value="all">All wallets</option>
-                      {(payloads.fee_withdrawals?.availableSources ?? []).map(
-                        (source) => (
-                          <option key={source} value={source}>
-                            {WITHDRAWAL_SOURCE_OPTION_LABELS[source]}
-                          </option>
-                        ),
-                      )}
-                    </Select>
-                  </FilterField>
-                ) : null}
                 <FilterActions
                   loading={isPending}
                   onApply={applyActiveFilters}
@@ -871,8 +848,8 @@ export function AdminReportsWorkspaceClient({
               </div>
             ) : null}
 
-            {activeTab === "fee_withdrawals" &&
-            feeWithdrawalsFilters.datePreset === "all_time" ? (
+            {activeTab === "total_revenue" &&
+            totalRevenueFilters.datePreset === "all_time" ? (
               <p className="text-xs font-medium text-muted-foreground">
                 {ADMIN_REPORT_RECORD_LIMIT_HINT}
               </p>
@@ -1181,8 +1158,8 @@ export function AdminReportsWorkspaceClient({
             {activeTab !== "users" &&
             getDateFilters(
               activeTab,
+              totalRevenueFilters,
               serviceFeesFilters,
-              feeWithdrawalsFilters,
               subscriptionsFilters,
               bookingsFilters,
               providersFilters,
@@ -1190,21 +1167,21 @@ export function AdminReportsWorkspaceClient({
               <CustomDateRangeRow
                 filters={getDateFilters(
                   activeTab,
+                  totalRevenueFilters,
                   serviceFeesFilters,
-                  feeWithdrawalsFilters,
                   subscriptionsFilters,
                   bookingsFilters,
                   providersFilters,
                 )}
                 disabled={isPending}
                 onChange={(patch) => {
-                  if (activeTab === "service_fees") {
-                    setServiceFeesFilters((current) => ({...current, ...patch}));
-                  } else if (activeTab === "fee_withdrawals") {
-                    setFeeWithdrawalsFilters((current) => ({
+                  if (activeTab === "total_revenue") {
+                    setTotalRevenueFilters((current) => ({
                       ...current,
                       ...patch,
                     }));
+                  } else if (activeTab === "service_fees") {
+                    setServiceFeesFilters((current) => ({...current, ...patch}));
                   } else if (activeTab === "subscriptions") {
                     setSubscriptionsFilters((current) => ({
                       ...current,
@@ -1273,7 +1250,7 @@ export function AdminReportsWorkspaceClient({
                         {item.label}
                       </dt>
                       <dd className="mt-1 truncate text-lg font-black tabular-nums text-primary-strong">
-                        {item.value}
+                        {displayReportAmount(item.value, amountsVisible)}
                       </dd>
                     </div>
                   ))}
@@ -1285,6 +1262,7 @@ export function AdminReportsWorkspaceClient({
                 pageIndex={activePageIndex}
                 onPageChange={setActivePageIndex}
                 updating={isPending}
+                amountsVisible={amountsVisible}
                 onViewServiceFeeDetails={openPaymentDetails}
                 onViewBookingDetails={openBookingDetails}
                 onViewRecordDetails={openReportRecordDetails}
@@ -1301,6 +1279,10 @@ export function AdminReportsWorkspaceClient({
         loading={paymentDetailsLoading}
         error={paymentDetailsError}
         backLabel="Back to Reports"
+        amountsVisible={amountsVisible}
+        onToggleAmountsVisible={() =>
+          setAmountsVisible((current) => !current)
+        }
         onOpenChange={handlePaymentDrawerOpenChange}
         onRetry={() => {
           if (selectedFeeRow) {
@@ -1314,6 +1296,10 @@ export function AdminReportsWorkspaceClient({
         open={bookingDrawerOpen}
         loading={bookingDetailsLoading}
         error={bookingDetailsError}
+        amountsVisible={amountsVisible}
+        onToggleAmountsVisible={() =>
+          setAmountsVisible((current) => !current)
+        }
         fallbackTitle={
           selectedBookingRow &&
           selectedBookingRow.bookingCode &&
@@ -1336,6 +1322,10 @@ export function AdminReportsWorkspaceClient({
       <ReportRecordDetailsDrawer
         record={selectedReportRecord}
         open={reportRecordDrawerOpen}
+        amountsVisible={amountsVisible}
+        onToggleAmountsVisible={() =>
+          setAmountsVisible((current) => !current)
+        }
         onOpenChange={setReportRecordDrawerOpen}
       />
     </div>
@@ -1347,6 +1337,7 @@ function SubModuleTableView({
   pageIndex,
   onPageChange,
   updating,
+  amountsVisible,
   onViewServiceFeeDetails,
   onViewBookingDetails,
   onViewRecordDetails,
@@ -1355,11 +1346,74 @@ function SubModuleTableView({
   pageIndex: number;
   onPageChange: (nextIndex: number) => void;
   updating: boolean;
+  amountsVisible: boolean;
   onViewServiceFeeDetails: (row: ServiceFeeReportRow) => void;
   onViewBookingDetails: (row: BookingReportRow) => void;
   onViewRecordDetails: (record: SelectedReportRecordDetail) => void;
 }) {
+  const mask = (value: string) => displayReportAmount(value, amountsVisible);
+
   switch (payload.module) {
+    case "total_revenue":
+      return (
+        <PaginatedReportTable
+          rows={payload.rows}
+          pageIndex={pageIndex}
+          onPageChange={onPageChange}
+          updating={updating}
+          caption="FEASTA total revenue report records"
+          emptyTitle="No revenue records found"
+          emptyDescription="No booking service fees or paid provider subscriptions match the selected period and source."
+          columns={buildTotalRevenueColumns(amountsVisible)}
+          onViewDetails={(row) => {
+            if (row.source === "service_fees" && row.serviceFeeRow) {
+              onViewServiceFeeDetails(row.serviceFeeRow);
+            } else if (row.source === "subscriptions" && row.subscriptionRow) {
+              onViewRecordDetails({
+                module: "subscriptions",
+                row: row.subscriptionRow,
+                periodLabel: payload.periodLabel,
+                totalCollectedFormatted:
+                  payload.summary.subscriptionRevenueFormatted,
+              });
+            }
+          }}
+          getRowLabel={(row) => shortenAdminReportReference(row.reference)}
+          renderMobileRow={(row) => (
+            <MobileReportCard
+              title={shortenAdminReportReference(row.reference)}
+              subtitle={`${row.dateLabel} · ${row.detailLabel}`}
+              badge={row.sourceLabel}
+              highlight={mask(row.netRevenueFormatted)}
+              highlightLabel="Net FEASTA revenue"
+              fields={[
+                ["Provider / Party", row.partyLabel],
+                ["Gross", mask(row.grossFormatted)],
+                ["Refunded", mask(row.refundedFormatted)],
+                ["Status", row.statusLabel],
+              ]}
+              onViewDetails={() => {
+                if (row.source === "service_fees" && row.serviceFeeRow) {
+                  onViewServiceFeeDetails(row.serviceFeeRow);
+                } else if (
+                  row.source === "subscriptions" &&
+                  row.subscriptionRow
+                ) {
+                  onViewRecordDetails({
+                    module: "subscriptions",
+                    row: row.subscriptionRow,
+                    periodLabel: payload.periodLabel,
+                    totalCollectedFormatted:
+                      payload.summary.subscriptionRevenueFormatted,
+                  });
+                }
+              }}
+              viewDetailsLabel={shortenAdminReportReference(row.reference)}
+            />
+          )}
+        />
+      );
+
     case "service_fees":
       return (
         <PaginatedReportTable
@@ -1370,7 +1424,7 @@ function SubModuleTableView({
           caption="FEASTA service fees report records"
           emptyTitle="No service fee records found"
           emptyDescription="No paid or refunded fee records match the selected period and status."
-          columns={SERVICE_FEE_COLUMNS}
+          columns={buildServiceFeeColumns(amountsVisible)}
           onViewDetails={onViewServiceFeeDetails}
           getRowLabel={(row) =>
             paymentReferenceLabel({paymentId: row.id})
@@ -1380,75 +1434,18 @@ function SubModuleTableView({
               title={paymentReferenceLabel({paymentId: row.id})}
               subtitle={`${row.bookingCode} · ${row.paymentTypeLabel}`}
               badge={row.statusLabel}
-              highlight={row.netFeeFormatted}
+              highlight={mask(row.netFeeFormatted)}
               highlightLabel="Net FEASTA fee"
               fields={[
                 ["Date", row.dateLabel],
                 ["Customer", row.customerName],
                 ["Provider", row.providerName],
-                ["Customer paid", row.customerPaidFormatted],
-                ["FEASTA fee", row.feeEarnedFormatted],
-                ["Fee refunded", row.feeRefundedFormatted],
+                ["Customer paid", mask(row.customerPaidFormatted)],
+                ["FEASTA fee", mask(row.feeEarnedFormatted)],
+                ["Fee refunded", mask(row.feeRefundedFormatted)],
               ]}
               onViewDetails={() => onViewServiceFeeDetails(row)}
               viewDetailsLabel={paymentReferenceLabel({paymentId: row.id})}
-            />
-          )}
-        />
-      );
-
-    case "fee_withdrawals":
-      return (
-        <PaginatedReportTable
-          rows={payload.rows}
-          pageIndex={pageIndex}
-          onPageChange={onPageChange}
-          updating={updating}
-          caption="FEASTA fee withdrawals report records"
-          emptyTitle="No fee withdrawals found"
-          emptyDescription="No FEASTA service fee or subscription wallet withdrawals match the selected period, method, and wallet."
-          columns={FEE_WITHDRAWAL_COLUMNS}
-          onViewDetails={(row) =>
-            onViewRecordDetails({
-              module: "fee_withdrawals",
-              row,
-              periodLabel: payload.periodLabel,
-              currentAvailableFormatted:
-                payload.summary.currentAvailableFormatted,
-              serviceFeesAvailableFormatted:
-                payload.summary.serviceFeesAvailableFormatted,
-              subscriptionsAvailableFormatted:
-                payload.summary.subscriptionsAvailableFormatted,
-              walletSource: payload.filters.source ?? "all",
-            })
-          }
-          getRowLabel={(row) => shortenAdminReportReference(row.reference)}
-          renderMobileRow={(row) => (
-            <MobileReportCard
-              title={row.accountName}
-              subtitle={`${row.dateLabel}${row.sourceLabel ? ` · ${row.sourceLabel}` : ""}`}
-              badge={row.methodLabel}
-              highlight={row.amountFormatted}
-              highlightLabel="Withdrawn"
-              fields={[
-                ["Destination", row.destination],
-                ["Reference", shortenAdminReportReference(row.reference)],
-              ]}
-              onViewDetails={() =>
-                onViewRecordDetails({
-                  module: "fee_withdrawals",
-                  row,
-                  periodLabel: payload.periodLabel,
-                  currentAvailableFormatted:
-                    payload.summary.currentAvailableFormatted,
-                  serviceFeesAvailableFormatted:
-                    payload.summary.serviceFeesAvailableFormatted,
-                  subscriptionsAvailableFormatted:
-                    payload.summary.subscriptionsAvailableFormatted,
-                  walletSource: payload.filters.source ?? "all",
-                })
-              }
-              viewDetailsLabel={shortenAdminReportReference(row.reference)}
             />
           )}
         />
@@ -1464,14 +1461,13 @@ function SubModuleTableView({
           caption="Provider subscriptions report records"
           emptyTitle="No subscription payments found"
           emptyDescription="No provider subscription checkout records match the selected period and status."
-          columns={SUBSCRIPTION_COLUMNS}
+          columns={buildSubscriptionColumns(amountsVisible)}
           onViewDetails={(row) =>
             onViewRecordDetails({
               module: "subscriptions",
               row,
               periodLabel: payload.periodLabel,
-              availableToWithdrawFormatted:
-                payload.summary.availableToWithdrawFormatted,
+              totalCollectedFormatted: payload.summary.totalCollectedFormatted,
             })
           }
           getRowLabel={(row) => shortenAdminReportReference(row.reference)}
@@ -1480,7 +1476,7 @@ function SubModuleTableView({
               title={row.providerName}
               subtitle={`${row.dateLabel} · ${row.rateLabel}`}
               badge={row.statusLabel}
-              highlight={row.amountFormatted}
+              highlight={mask(row.amountFormatted)}
               highlightLabel="Subscription amount"
               fields={[
                 ["Reference", shortenAdminReportReference(row.reference)],
@@ -1493,8 +1489,8 @@ function SubModuleTableView({
                   module: "subscriptions",
                   row,
                   periodLabel: payload.periodLabel,
-                  availableToWithdrawFormatted:
-                    payload.summary.availableToWithdrawFormatted,
+                  totalCollectedFormatted:
+                    payload.summary.totalCollectedFormatted,
                 })
               }
               viewDetailsLabel={shortenAdminReportReference(row.reference)}
@@ -1513,7 +1509,7 @@ function SubModuleTableView({
           caption="Bookings and cancellations report records"
           emptyTitle="No bookings found"
           emptyDescription="No submitted bookings match the selected period and status."
-          columns={BOOKING_COLUMNS}
+          columns={buildBookingColumns(amountsVisible)}
           onViewDetails={onViewBookingDetails}
           getRowLabel={(row) =>
             row.bookingCode && row.bookingCode !== row.id
@@ -1525,13 +1521,13 @@ function SubModuleTableView({
               title={row.bookingCode}
               subtitle={`${row.eventDateLabel} · ${row.eventTypeLabel}`}
               badge={row.bookingStatusLabel}
-              highlight={row.paidFormatted}
+              highlight={mask(row.paidFormatted)}
               highlightLabel="Paid"
               fields={[
                 ["Customer", row.customerName],
                 ["Provider(s)", row.providerNames],
                 ["Payment", row.paymentStatusLabel],
-                ["Refunded", row.refundedFormatted],
+                ["Refunded", mask(row.refundedFormatted)],
               ]}
               onViewDetails={() => onViewBookingDetails(row)}
               viewDetailsLabel={
@@ -1554,7 +1550,7 @@ function SubModuleTableView({
           caption="Provider performance and ratings report records"
           emptyTitle="No providers found"
           emptyDescription="No providers with booking or payment activity match the selected period and service category."
-          columns={PROVIDER_COLUMNS}
+          columns={buildProviderColumns(amountsVisible)}
           onViewDetails={(row) =>
             onViewRecordDetails({
               module: "providers",
@@ -1568,7 +1564,7 @@ function SubModuleTableView({
               title={`#${row.rank} ${row.providerName}`}
               subtitle={row.serviceCategoryLabel}
               badge={row.ratingLabel}
-              highlight={row.grossValueFormatted}
+              highlight={mask(row.grossValueFormatted)}
               highlightLabel="Gross value"
               fields={[
                 ["Bookings", String(row.totalBookings)],
@@ -1719,109 +1715,31 @@ function PaginatedReportTable<T extends {id: string}>({
   );
 }
 
-const SERVICE_FEE_COLUMNS: readonly DataTableColumn<ServiceFeeReportRow>[] = [
-  {
-    id: "date",
-    header: "Date",
-    cell: (row) => (
-      <span className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
-        {row.dateLabel}
-      </span>
-    ),
-  },
-  {
-    id: "payment",
-    header: "Payment",
-    cell: (row) => (
-      <div className="min-w-0">
-        <p className="whitespace-nowrap text-sm font-semibold text-foreground">
-          {paymentReferenceLabel({paymentId: row.id})}
-        </p>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {row.paymentTypeLabel}
-        </p>
-      </div>
-    ),
-  },
-  {
-    id: "booking",
-    header: "Booking",
-    cell: (row) => (
-      <p className="whitespace-nowrap font-semibold text-foreground">
-        {row.bookingCode}
-      </p>
-    ),
-  },
-  {
-    id: "customer",
-    header: "Customer",
-    cell: (row) => <span className="font-medium">{row.customerName}</span>,
-  },
-  {
-    id: "provider",
-    header: "Provider",
-    cell: (row) => <span className="font-medium">{row.providerName}</span>,
-  },
-  {
-    id: "customerPaid",
-    header: "Customer paid",
-    cell: (row) => (
-      <span className="whitespace-nowrap tabular-nums">
-        {row.customerPaidFormatted}
-      </span>
-    ),
-  },
-  {
-    id: "feeEarned",
-    header: "FEASTA fee",
-    cell: (row) => (
-      <span className="whitespace-nowrap tabular-nums">
-        {row.feeEarnedFormatted}
-      </span>
-    ),
-  },
-  {
-    id: "feeRefunded",
-    header: "Fee refunded",
-    cell: (row) => (
-      <span className="whitespace-nowrap tabular-nums text-muted-foreground">
-        {row.feeRefundedFormatted}
-      </span>
-    ),
-  },
-  {
-    id: "netFee",
-    header: "Net fee",
-    cell: (row) => (
-      <span className="whitespace-nowrap font-bold tabular-nums text-primary">
-        {row.netFeeFormatted}
-      </span>
-    ),
-  },
-  {
-    id: "status",
-    header: "Status",
-    cell: (row) => (
-      <Badge
-        tone={row.statusLabel === "Paid" ? "success" : "warning"}
-        shape="rounded"
-        size="compact"
-      >
-        {row.statusLabel}
-      </Badge>
-    ),
-  },
-];
-
-const FEE_WITHDRAWAL_COLUMNS: readonly DataTableColumn<FeeWithdrawalReportRow>[] =
-  [
+function buildTotalRevenueColumns(
+  amountsVisible: boolean,
+): readonly DataTableColumn<TotalRevenueReportRow>[] {
+  const mask = (value: string) => displayReportAmount(value, amountsVisible);
+  return [
     {
       id: "date",
-      header: "Date withdrawn",
+      header: "Date",
       cell: (row) => (
         <span className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
           {row.dateLabel}
         </span>
+      ),
+    },
+    {
+      id: "source",
+      header: "Source",
+      cell: (row) => (
+        <Badge
+          tone={row.source === "subscriptions" ? "success" : "neutral"}
+          shape="rounded"
+          size="compact"
+        >
+          {row.sourceLabel}
+        </Badge>
       ),
     },
     {
@@ -1832,48 +1750,164 @@ const FEE_WITHDRAWAL_COLUMNS: readonly DataTableColumn<FeeWithdrawalReportRow>[]
           <p className="whitespace-nowrap font-mono text-xs font-semibold text-foreground">
             {shortenAdminReportReference(row.reference)}
           </p>
-          {row.sourceLabel ? (
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {row.sourceLabel}
-            </p>
-          ) : null}
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {row.detailLabel}
+          </p>
         </div>
       ),
     },
     {
-      id: "method",
-      header: "Method",
+      id: "party",
+      header: "Provider / Party",
+      cell: (row) => <span className="font-medium">{row.partyLabel}</span>,
+    },
+    {
+      id: "gross",
+      header: "Gross",
       cell: (row) => (
-        <span className="whitespace-nowrap font-semibold">
-          {row.methodLabel}
+        <span className="whitespace-nowrap tabular-nums">
+          {mask(row.grossFormatted)}
         </span>
       ),
     },
     {
-      id: "accountName",
-      header: "Account name",
-      cell: (row) => <span className="font-medium">{row.accountName}</span>,
-    },
-    {
-      id: "destination",
-      header: "Destination",
+      id: "refunded",
+      header: "Refunded",
       cell: (row) => (
-        <span className="text-muted-foreground">{row.destination}</span>
+        <span className="whitespace-nowrap tabular-nums text-muted-foreground">
+          {mask(row.refundedFormatted)}
+        </span>
       ),
     },
     {
-      id: "amount",
-      header: "Amount",
+      id: "netRevenue",
+      header: "Net revenue",
       cell: (row) => (
         <span className="whitespace-nowrap font-bold tabular-nums text-primary">
-          {row.amountFormatted}
+          {mask(row.netRevenueFormatted)}
         </span>
+      ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: (row) => (
+        <Badge
+          tone={row.statusLabel === "Paid" ? "success" : "warning"}
+          shape="rounded"
+          size="compact"
+        >
+          {row.statusLabel}
+        </Badge>
       ),
     },
   ];
+}
 
-const SUBSCRIPTION_COLUMNS: readonly DataTableColumn<ProviderSubscriptionReportRow>[] =
-  [
+function buildServiceFeeColumns(
+  amountsVisible: boolean,
+): readonly DataTableColumn<ServiceFeeReportRow>[] {
+  const mask = (value: string) => displayReportAmount(value, amountsVisible);
+  return [
+    {
+      id: "date",
+      header: "Date",
+      cell: (row) => (
+        <span className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
+          {row.dateLabel}
+        </span>
+      ),
+    },
+    {
+      id: "payment",
+      header: "Payment",
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="whitespace-nowrap text-sm font-semibold text-foreground">
+            {paymentReferenceLabel({paymentId: row.id})}
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {row.paymentTypeLabel}
+          </p>
+        </div>
+      ),
+    },
+    {
+      id: "booking",
+      header: "Booking",
+      cell: (row) => (
+        <p className="whitespace-nowrap font-semibold text-foreground">
+          {row.bookingCode}
+        </p>
+      ),
+    },
+    {
+      id: "customer",
+      header: "Customer",
+      cell: (row) => <span className="font-medium">{row.customerName}</span>,
+    },
+    {
+      id: "provider",
+      header: "Provider",
+      cell: (row) => <span className="font-medium">{row.providerName}</span>,
+    },
+    {
+      id: "customerPaid",
+      header: "Customer paid",
+      cell: (row) => (
+        <span className="whitespace-nowrap tabular-nums">
+          {mask(row.customerPaidFormatted)}
+        </span>
+      ),
+    },
+    {
+      id: "feeEarned",
+      header: "FEASTA fee",
+      cell: (row) => (
+        <span className="whitespace-nowrap tabular-nums">
+          {mask(row.feeEarnedFormatted)}
+        </span>
+      ),
+    },
+    {
+      id: "feeRefunded",
+      header: "Fee refunded",
+      cell: (row) => (
+        <span className="whitespace-nowrap tabular-nums text-muted-foreground">
+          {mask(row.feeRefundedFormatted)}
+        </span>
+      ),
+    },
+    {
+      id: "netFee",
+      header: "Net fee",
+      cell: (row) => (
+        <span className="whitespace-nowrap font-bold tabular-nums text-primary">
+          {mask(row.netFeeFormatted)}
+        </span>
+      ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: (row) => (
+        <Badge
+          tone={row.statusLabel === "Paid" ? "success" : "warning"}
+          shape="rounded"
+          size="compact"
+        >
+          {row.statusLabel}
+        </Badge>
+      ),
+    },
+  ];
+}
+
+function buildSubscriptionColumns(
+  amountsVisible: boolean,
+): readonly DataTableColumn<ProviderSubscriptionReportRow>[] {
+  const mask = (value: string) => displayReportAmount(value, amountsVisible);
+  return [
     {
       id: "date",
       header: "Date",
@@ -1925,7 +1959,7 @@ const SUBSCRIPTION_COLUMNS: readonly DataTableColumn<ProviderSubscriptionReportR
       header: "Amount",
       cell: (row) => (
         <span className="whitespace-nowrap font-bold tabular-nums text-primary">
-          {row.amountFormatted}
+          {mask(row.amountFormatted)}
         </span>
       ),
     },
@@ -1951,91 +1985,100 @@ const SUBSCRIPTION_COLUMNS: readonly DataTableColumn<ProviderSubscriptionReportR
       ),
     },
   ];
+}
 
-const BOOKING_COLUMNS: readonly DataTableColumn<BookingReportRow>[] = [
-  {
-    id: "booking",
-    header: "Booking",
-    cell: (row) => (
-      <span className="whitespace-nowrap font-semibold text-foreground">
-        {row.bookingCode}
-      </span>
-    ),
-  },
-  {
-    id: "eventDate",
-    header: "Event date",
-    cell: (row) => (
-      <div className="min-w-0">
-        <p className="whitespace-nowrap text-sm tabular-nums">
-          {row.eventDateLabel}
-        </p>
-        <p className="text-xs text-muted-foreground">{row.eventTypeLabel}</p>
-      </div>
-    ),
-  },
-  {
-    id: "customer",
-    header: "Customer",
-    cell: (row) => <span className="font-medium">{row.customerName}</span>,
-  },
-  {
-    id: "providers",
-    header: "Provider(s)",
-    cell: (row) => <span className="font-medium">{row.providerNames}</span>,
-  },
-  {
-    id: "bookingStatus",
-    header: "Booking status",
-    cell: (row) => (
-      <Badge
-        tone={
-          row.bookingStatusLabel === "Completed" ||
-          row.bookingStatusLabel === "Confirmed"
-            ? "success"
-            : row.bookingStatusLabel === "Cancelled" ||
-                row.bookingStatusLabel === "Rejected"
-              ? "destructive"
-              : "neutral"
-        }
-        shape="rounded"
-        size="compact"
-      >
-        {row.bookingStatusLabel}
-      </Badge>
-    ),
-  },
-  {
-    id: "paymentStatus",
-    header: "Payment",
-    cell: (row) => (
-      <span className="whitespace-nowrap text-sm text-muted-foreground">
-        {row.paymentStatusLabel}
-      </span>
-    ),
-  },
-  {
-    id: "paid",
-    header: "Paid",
-    cell: (row) => (
-      <span className="whitespace-nowrap font-bold tabular-nums text-primary">
-        {row.paidFormatted}
-      </span>
-    ),
-  },
-  {
-    id: "refunded",
-    header: "Refunded",
-    cell: (row) => (
-      <span className="whitespace-nowrap tabular-nums text-muted-foreground">
-        {row.refundedFormatted}
-      </span>
-    ),
-  },
-];
+function buildBookingColumns(
+  amountsVisible: boolean,
+): readonly DataTableColumn<BookingReportRow>[] {
+  const mask = (value: string) => displayReportAmount(value, amountsVisible);
+  return [
+    {
+      id: "booking",
+      header: "Booking",
+      cell: (row) => (
+        <span className="whitespace-nowrap font-semibold text-foreground">
+          {row.bookingCode}
+        </span>
+      ),
+    },
+    {
+      id: "eventDate",
+      header: "Event date",
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="whitespace-nowrap text-sm tabular-nums">
+            {row.eventDateLabel}
+          </p>
+          <p className="text-xs text-muted-foreground">{row.eventTypeLabel}</p>
+        </div>
+      ),
+    },
+    {
+      id: "customer",
+      header: "Customer",
+      cell: (row) => <span className="font-medium">{row.customerName}</span>,
+    },
+    {
+      id: "providers",
+      header: "Provider(s)",
+      cell: (row) => <span className="font-medium">{row.providerNames}</span>,
+    },
+    {
+      id: "bookingStatus",
+      header: "Booking status",
+      cell: (row) => (
+        <Badge
+          tone={
+            row.bookingStatusLabel === "Completed" ||
+            row.bookingStatusLabel === "Confirmed"
+              ? "success"
+              : row.bookingStatusLabel === "Cancelled" ||
+                  row.bookingStatusLabel === "Rejected"
+                ? "destructive"
+                : "neutral"
+          }
+          shape="rounded"
+          size="compact"
+        >
+          {row.bookingStatusLabel}
+        </Badge>
+      ),
+    },
+    {
+      id: "paymentStatus",
+      header: "Payment",
+      cell: (row) => (
+        <span className="whitespace-nowrap text-sm text-muted-foreground">
+          {row.paymentStatusLabel}
+        </span>
+      ),
+    },
+    {
+      id: "paid",
+      header: "Paid",
+      cell: (row) => (
+        <span className="whitespace-nowrap font-bold tabular-nums text-primary">
+          {mask(row.paidFormatted)}
+        </span>
+      ),
+    },
+    {
+      id: "refunded",
+      header: "Refunded",
+      cell: (row) => (
+        <span className="whitespace-nowrap tabular-nums text-muted-foreground">
+          {mask(row.refundedFormatted)}
+        </span>
+      ),
+    },
+  ];
+}
 
-const PROVIDER_COLUMNS: readonly DataTableColumn<ProviderPerformanceReportRow>[] =
-  [
+function buildProviderColumns(
+  amountsVisible: boolean,
+): readonly DataTableColumn<ProviderPerformanceReportRow>[] {
+  const mask = (value: string) => displayReportAmount(value, amountsVisible);
+  return [
     {
       id: "rank",
       header: "#",
@@ -2113,11 +2156,12 @@ const PROVIDER_COLUMNS: readonly DataTableColumn<ProviderPerformanceReportRow>[]
       header: "Gross value",
       cell: (row) => (
         <span className="whitespace-nowrap font-bold tabular-nums text-primary">
-          {row.grossValueFormatted}
+          {mask(row.grossValueFormatted)}
         </span>
       ),
     },
   ];
+}
 
 const USER_COLUMNS: readonly DataTableColumn<UsersDirectoryReportRow>[] = [
   {
@@ -2379,17 +2423,17 @@ function resolveOpenBookingHref(
 
 function getDateFilters(
   tab: Exclude<AdminReportModuleId, "users">,
+  totalRevenue: TotalRevenueReportFilters,
   serviceFees: ServiceFeesReportFilters,
-  feeWithdrawals: FeeWithdrawalsReportFilters,
   subscriptions: ProviderSubscriptionsReportFilters,
   bookings: BookingsReportFilters,
   providers: ProviderPerformanceReportFilters,
 ): DateFilterFields {
   switch (tab) {
+    case "total_revenue":
+      return totalRevenue;
     case "service_fees":
       return serviceFees;
-    case "fee_withdrawals":
-      return feeWithdrawals;
     case "subscriptions":
       return subscriptions;
     case "bookings":

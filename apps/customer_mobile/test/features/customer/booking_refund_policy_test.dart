@@ -1,10 +1,9 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:feasta/shared/models/booking_agreement.dart';
 import 'package:feasta/shared/models/booking_refund_policy.dart';
 import 'package:feasta/features/customer/booking_refund_policy_controller.dart';
-import 'booking_agreement_fixtures.dart';
+import 'booking_disclosure_fixtures.dart';
 
 Map<String, dynamic> refundFixture({
   String provider = 'provider_123',
@@ -157,7 +156,7 @@ void main() {
           ),
         ),
       );
-      c.select(agreementSelection(addons: [marketplaceFixture()]));
+      c.select(disclosureSelection(addons: [marketplaceFixture()]));
       await c.load();
       expect(c.status, RefundReviewStatus.failed);
       expect(c.disclosures, null);
@@ -169,22 +168,22 @@ void main() {
       resolveProviders: fixtureProviders,
       loader: (_) async => RefundDisclosures.fromJson(refundResponse()),
     );
-    c.select(agreementSelection(), ownerId: 'a');
+    c.select(disclosureSelection(), ownerId: 'a');
     await c.load();
     c.acknowledge('provider_123', 'provider_default:provider_123:v1', true);
     expect(c.allAcknowledged, true);
-    c.select(agreementSelection(), ownerId: 'b');
+    c.select(disclosureSelection(), ownerId: 'b');
     expect(c.allAcknowledged, false);
     await c.load();
     c.acknowledge('provider_123', 'provider_default:provider_123:v1', true);
-    c.select(agreementSelection(guests: 0), ownerId: 'b');
+    c.select(disclosureSelection(guests: 0), ownerId: 'b');
     expect(c.disclosures, null);
     expect(c.allAcknowledged, false);
     c.dispose();
   });
   test('transport is narrow and snapshot immutable', () {
-    final selection = agreementSelection(addons: [marketplaceFixture()]);
-    final request = BookingAgreementRequest(selection, 'snapshot_request');
+    final selection = disclosureSelection(addons: [marketplaceFixture()]);
+    final request = BookingDisclosureRequest(selection, 'snapshot_request');
     selection.customization.selectedAddOns.clear();
     expect(refundDisclosureRequest(request), {
       'providerId': 'provider_123',
@@ -212,7 +211,7 @@ void main() {
           },
         );
         addTearDown(c.dispose);
-        c.select(agreementSelection(), ownerId: 'customer1');
+        c.select(disclosureSelection(), ownerId: 'customer1');
         await c.load();
         expect(c.allAcknowledged, false);
         expect(() => c.acknowledgements, throwsA(isA<RefundReviewFailure>()));
@@ -255,7 +254,7 @@ void main() {
       );
       addTearDown(c.dispose);
       c.select(
-        agreementSelection(
+        disclosureSelection(
           addons: [
             marketplaceFixture(),
             marketplaceFixture(id: 'addon_789'),
@@ -273,7 +272,7 @@ void main() {
       expect(c.allAcknowledged, false);
       c.acknowledge('provider_456', 'provider_default:provider_456:v1', true);
       expect(c.acknowledgements.length, 2);
-      c.select(agreementSelection(), ownerId: 'customer2');
+      c.select(disclosureSelection(), ownerId: 'customer2');
       expect(c.allAcknowledged, false);
       expect(c.disclosures, null);
     },
@@ -291,7 +290,7 @@ void main() {
           ),
         ),
       );
-      c.select(agreementSelection(addons: [marketplaceFixture()]));
+      c.select(disclosureSelection(addons: [marketplaceFixture()]));
       await c.load();
       expect(c.status, RefundReviewStatus.failed);
       c.dispose();
@@ -301,7 +300,7 @@ void main() {
           r.expectedProviderIds(lookupOwner: (_) async => null),
       loader: (_) async => throw StateError('must not load'),
     );
-    c.select(agreementSelection(addons: [marketplaceFixture()]));
+    c.select(disclosureSelection(addons: [marketplaceFixture()]));
     await c.load();
     expect(c.status, RefundReviewStatus.failed);
     c.dispose();
@@ -318,11 +317,11 @@ void main() {
           return r.future;
         },
       );
-      c.select(agreementSelection(), ownerId: 'a');
+      c.select(disclosureSelection(), ownerId: 'a');
       final first = c.load();
       expect(identical(first, c.load()), true);
       await Future<void>.delayed(Duration.zero);
-      c.select(agreementSelection(), ownerId: 'b');
+      c.select(disclosureSelection(), ownerId: 'b');
       final second = c.load();
       await Future<void>.delayed(Duration.zero);
       responses[1].complete(RefundDisclosures.fromJson(refundResponse()));
@@ -331,7 +330,7 @@ void main() {
       responses[0].completeError(Exception('old failure'));
       await first;
       expect(c.allAcknowledged, true);
-      c.select(agreementSelection(guests: 75), ownerId: 'b');
+      c.select(disclosureSelection(guests: 75), ownerId: 'b');
       expect(c.allAcknowledged, false);
       final last = c.load();
       await Future<void>.delayed(Duration.zero);

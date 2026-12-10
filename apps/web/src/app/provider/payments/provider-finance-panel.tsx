@@ -15,6 +15,11 @@ import {useState} from "react";
 import {SummaryCard} from "@/components/data";
 import {Button} from "@/components/ui/button";
 import {
+  SensitiveAmount,
+  SensitiveAmountsToggleButton,
+} from "@/components/ui/sensitive-amount";
+import {cn} from "@/lib/utils";
+import {
   refreshProviderPayoutSetup,
   startProviderPayoutSetup,
 } from "@/lib/provider/payments/provider-payout-client";
@@ -48,6 +53,12 @@ export function ProviderFinancePanel({
 
   const [error, setError] =
     useState<string | null>(null);
+
+  const [period, setPeriod] =
+    useState<"last_30_days" | "all_time">("last_30_days");
+
+  const [amountsVisible, setAmountsVisible] =
+    useState(false);
 
   const reload =
     async () => {
@@ -112,22 +123,39 @@ export function ProviderFinancePanel({
   const setupGuidance =
     payoutSetupGuidance(payout);
 
-  const paidOutInCentavos =
-    finance.earningSummary.paidAmountInCentavos > 0
-      ? finance.earningSummary.paidAmountInCentavos
+  const activeEarningSummary =
+    period === "last_30_days" && finance.last30DaysSummary
+      ? finance.last30DaysSummary.earningSummary
+      : finance.earningSummary;
+
+  const activeSettlementPaidOutInCentavos =
+    period === "last_30_days" && finance.last30DaysSummary
+      ? finance.last30DaysSummary.settlementPaidOutInCentavos
       : finance.settlementSummary.paidOutAmountInCentavos;
 
+  const paidOutInCentavos =
+    activeEarningSummary.paidAmountInCentavos > 0
+      ? activeEarningSummary.paidAmountInCentavos
+      : activeSettlementPaidOutInCentavos;
+
   const pendingInCentavos =
-    finance.earningSummary.pendingAmountInCentavos;
+    activeEarningSummary.pendingAmountInCentavos;
 
   const availableInCentavos =
-    finance.earningSummary.availableAmountInCentavos;
+    activeEarningSummary.availableAmountInCentavos;
 
   const reversedInCentavos =
-    finance.earningSummary.reversedAmountInCentavos;
+    activeEarningSummary.reversedAmountInCentavos;
 
   const totalNetEarningsInCentavos =
     pendingInCentavos + availableInCentavos + paidOutInCentavos;
+
+  const periodRangeLabel =
+    period === "last_30_days"
+      ? finance.last30DaysSummary?.periodLabel
+        ? `Last 30 days (${finance.last30DaysSummary.periodLabel})`
+        : "Last 30 days"
+      : "All time";
 
   return (
     <div className="grid min-w-0 gap-6">
@@ -144,38 +172,81 @@ export function ProviderFinancePanel({
               >
                 Your earnings
               </h2>
-              <span className="inline-flex items-center rounded-full border border-link/25 bg-primary-tint px-2.5 py-0.5 text-xs font-semibold text-primary">
-                All-time summary
-              </span>
+              <div
+                role="group"
+                aria-label="Earnings summary period"
+                className="inline-flex items-center rounded-full border border-border bg-secondary/50 p-0.5 text-xs font-semibold"
+              >
+                <button
+                  type="button"
+                  aria-pressed={period === "last_30_days"}
+                  onClick={() => setPeriod("last_30_days")}
+                  className={cn(
+                    "rounded-full px-2.5 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    period === "last_30_days"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Last 30 days
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={period === "all_time"}
+                  onClick={() => setPeriod("all_time")}
+                  className={cn(
+                    "rounded-full px-2.5 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    period === "all_time"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  All time
+                </button>
+              </div>
             </div>
 
             <p className="mt-1 text-sm text-muted-foreground">
-              All-time summary of your net provider earnings, direct payouts
-              settled to your linked PayMongo account, and refund reversals.
-              Open Earnings Statement for monthly or all-time records.
+              {periodRangeLabel} summary of your net provider earnings, direct
+              payouts settled to your linked PayMongo account, and refund
+              reversals. Open Earnings Statement for monthly or all-time
+              records.
             </p>
           </div>
 
-          <Button
-            asChild
-            variant="secondary"
-            size="compact"
-            className="w-fit shrink-0"
-          >
-            <Link href="/provider/payments/statements">
-              <FileText
-                aria-hidden="true"
-                className="size-4"
-              />
-              View earnings statement
-            </Link>
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <SensitiveAmountsToggleButton
+              visible={amountsVisible}
+              onToggle={() => setAmountsVisible((current) => !current)}
+            />
+            <Button
+              asChild
+              variant="secondary"
+              size="compact"
+              className="w-fit shrink-0"
+            >
+              <Link href="/provider/payments/statements">
+                <FileText
+                  aria-hidden="true"
+                  className="size-4"
+                />
+                View earnings statement
+              </Link>
+            </Button>
+          </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-3">
           <SummaryCard
             label="Total Net Earnings"
-            value={formatCentavos(totalNetEarningsInCentavos)}
+            value={
+              <SensitiveAmount
+                label="Total Net Earnings"
+                value={formatCentavos(totalNetEarningsInCentavos)}
+                visible={amountsVisible}
+                showToggle={false}
+              />
+            }
             trend={{
               label: "Verified net provider share after refund reversals",
               direction: "neutral",
@@ -187,12 +258,16 @@ export function ProviderFinancePanel({
 
           <SummaryCard
             label="Direct Payouts Settled"
-            value={formatCentavos(paidOutInCentavos)}
+            value={
+              <SensitiveAmount
+                label="Direct Payouts Settled"
+                value={formatCentavos(paidOutInCentavos)}
+                visible={amountsVisible}
+                showToggle={false}
+              />
+            }
             trend={{
-              label:
-                pendingInCentavos + availableInCentavos > 0
-                  ? `Routed directly to PayMongo · ${formatCentavos(pendingInCentavos + availableInCentavos)} in legacy pre-split records`
-                  : "Routed directly to your linked PayMongo payout account",
+              label: "Routed directly to your linked PayMongo payout account",
               direction: "neutral",
             }}
             icon={
@@ -202,7 +277,14 @@ export function ProviderFinancePanel({
 
           <SummaryCard
             label="Refund Reversals"
-            value={formatCentavos(reversedInCentavos)}
+            value={
+              <SensitiveAmount
+                label="Refund Reversals"
+                value={formatCentavos(reversedInCentavos)}
+                visible={amountsVisible}
+                showToggle={false}
+              />
+            }
             trend={{
               label:
                 "Provider share reversed on eligible cancellations",

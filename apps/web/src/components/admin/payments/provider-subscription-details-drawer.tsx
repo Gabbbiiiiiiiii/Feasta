@@ -25,6 +25,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {Input} from "@/components/ui/input";
+import {Select} from "@/components/ui/select";
+import {
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import {Textarea} from "@/components/ui/textarea";
 import {
   printAdminSheet,
@@ -44,6 +49,8 @@ type ProviderSubscriptionDetailsDrawerProps = {
   onOpenChange: (open: boolean) => void;
   onRetry: () => void;
   onMutated: () => Promise<void> | void;
+  amountsVisible?: boolean;
+  onToggleAmountsVisible?: () => void;
 };
 
 function formatSubscriptionStatusLabel(status: AdminSubscriberRow["effectiveStatus"]): string {
@@ -129,11 +136,16 @@ export function ProviderSubscriptionDetailsDrawer({
   onOpenChange,
   onRetry,
   onMutated,
+  amountsVisible = false,
+  onToggleAmountsVisible,
 }: ProviderSubscriptionDetailsDrawerProps) {
   const activeSubscriber = details?.subscriber ?? subscriber;
   const catalog = details?.catalog ?? null;
+  const maskAmount = (value: string) =>
+    amountsVisible ? value : maskSensitiveAmount(value);
 
   const [grantOpen, setGrantOpen] = useState(false);
+  const [grantPlanId, setGrantPlanId] = useState("");
   const [grantDays, setGrantDays] = useState("");
   const [grantReason, setGrantReason] = useState("");
   const [grantError, setGrantError] = useState<string | null>(null);
@@ -145,7 +157,16 @@ export function ProviderSubscriptionDetailsDrawer({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isMutating, startTransition] = useTransition();
 
+  const activePaidPlanOptions = (catalog?.availablePlans ?? []).filter(
+    (plan) => plan.kind === "paid" && plan.status === "active",
+  );
+  const defaultGrantPlan =
+    activePaidPlanOptions.find((plan) => plan.isFeatured) ??
+    activePaidPlanOptions[0] ??
+    null;
+
   const openGrantDialog = () => {
+    setGrantPlanId(defaultGrantPlan?.planId ?? "");
     setGrantDays(catalog ? String(catalog.billingPeriodDays) : "");
     setGrantReason("");
     setGrantError(null);
@@ -178,23 +199,28 @@ export function ProviderSubscriptionDetailsDrawer({
       return;
     }
 
+    const selectedPlanName =
+      activePaidPlanOptions.find((plan) => plan.planId === grantPlanId)?.name ??
+      "Premium";
+
     startTransition(async () => {
       try {
         await grantAdminComplimentaryPremiumAction({
           providerId: activeSubscriber.providerId,
+          ...(grantPlanId ? {planId: grantPlanId} : {}),
           days: parsedDays,
           reason: trimmedReason,
         });
         setGrantOpen(false);
         setFeedback(
-          `Granted ${parsedDays} complimentary Premium day${parsedDays === 1 ? "" : "s"} with ₱0.00 treasury impact.`,
+          `Granted ${parsedDays} complimentary ${selectedPlanName} day${parsedDays === 1 ? "" : "s"} with ₱0.00 treasury impact.`,
         );
         await onMutated();
       } catch (mutationError) {
         setGrantError(
           mutationError instanceof Error
             ? mutationError.message
-            : "Could not grant complimentary Premium days.",
+            : `Could not grant complimentary ${selectedPlanName} days.`,
         );
       }
     });
@@ -235,7 +261,8 @@ export function ProviderSubscriptionDetailsDrawer({
     if (!activeSubscriber) return;
 
     const tierLabel =
-      activeSubscriber.effectiveTier === "premium" ? "Premium" : "Basic";
+      activeSubscriber.planName ??
+      (activeSubscriber.effectiveTier === "premium" ? "Premium" : "Basic");
     const statusLabel = formatSubscriptionStatusLabel(
       activeSubscriber.effectiveStatus,
     );
@@ -479,9 +506,10 @@ export function ProviderSubscriptionDetailsDrawer({
                     <Crown aria-hidden="true" className="size-3.5 shrink-0" />
                   ) : null}
                   <span>
-                    {activeSubscriber.effectiveTier === "premium"
-                      ? "Premium"
-                      : "Basic"}
+                    {activeSubscriber.planName ??
+                      (activeSubscriber.effectiveTier === "premium"
+                        ? "Premium"
+                        : "Basic")}
                   </span>
                 </span>
               </Badge>
@@ -500,6 +528,14 @@ export function ProviderSubscriptionDetailsDrawer({
                 </Badge>
               ) : null}
             </div>
+          ) : undefined
+        }
+        footerMeta={
+          onToggleAmountsVisible ? (
+            <SensitiveAmountsToggleButton
+              visible={amountsVisible}
+              onToggle={onToggleAmountsVisible}
+            />
           ) : undefined
         }
         footer={
@@ -567,7 +603,7 @@ export function ProviderSubscriptionDetailsDrawer({
                           Subscription status &amp; limits
                         </h3>
                         <p className="mt-1.5 text-2xl font-black tracking-tight tabular-nums text-primary-strong">
-                          {activeSubscriber.formattedTotalPaid}
+                          {maskAmount(activeSubscriber.formattedTotalPaid)}
                         </p>
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           {activeSubscriber.paymentCount} completed payment
@@ -586,9 +622,10 @@ export function ProviderSubscriptionDetailsDrawer({
                         Effective tier
                       </dt>
                       <dd className="text-sm font-bold text-foreground">
-                        {activeSubscriber.effectiveTier === "premium"
-                          ? "Premium"
-                          : "Basic"}
+                        {activeSubscriber.planName ??
+                          (activeSubscriber.effectiveTier === "premium"
+                            ? "Premium"
+                            : "Basic")}
                       </dd>
                     </div>
                     <div className="grid content-start gap-1">
@@ -658,7 +695,7 @@ export function ProviderSubscriptionDetailsDrawer({
                       <DetailFieldItem
                         variant="row"
                         label="Total paid"
-                        value={`${activeSubscriber.formattedTotalPaid} (${activeSubscriber.paymentCount} payment${activeSubscriber.paymentCount === 1 ? "" : "s"})`}
+                        value={`${maskAmount(activeSubscriber.formattedTotalPaid)} (${activeSubscriber.paymentCount} payment${activeSubscriber.paymentCount === 1 ? "" : "s"})`}
                         numeric
                       />
                       <DetailFieldItem
@@ -838,7 +875,7 @@ export function ProviderSubscriptionDetailsDrawer({
                                   : "—"}
                               </td>
                               <td className="whitespace-nowrap px-3.5 py-2.5 font-bold tabular-nums text-primary-strong">
-                                {payment.formattedAmount}
+                                {maskAmount(payment.formattedAmount)}
                                 <span className="ml-1.5 font-normal text-muted-foreground">
                                   ({payment.usingIntro ? "Intro" : "Regular"})
                                 </span>
@@ -905,6 +942,29 @@ export function ProviderSubscriptionDetailsDrawer({
           ) : null}
 
           <div className="grid gap-4">
+            {activePaidPlanOptions.length > 0 ? (
+              <div className="grid gap-1.5">
+                <label
+                  htmlFor="admin-sub-grant-plan"
+                  className="text-sm font-semibold"
+                >
+                  Subscription plan
+                </label>
+                <Select
+                  id="admin-sub-grant-plan"
+                  value={grantPlanId}
+                  disabled={isMutating}
+                  onChange={(event) => setGrantPlanId(event.currentTarget.value)}
+                >
+                  {activePaidPlanOptions.map((plan) => (
+                    <option key={plan.planId} value={plan.planId}>
+                      {plan.name} ({plan.formattedPrice})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ) : null}
+
             <div className="grid gap-1.5">
               <label
                 htmlFor="admin-sub-grant-days"

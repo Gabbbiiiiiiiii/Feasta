@@ -639,31 +639,6 @@ function CustomerEventListReviewSession({
     isCompleteEventSchedule(
       schedule,
     );
-  const [bookingAgreements, setBookingAgreements] = useState<BookingAgreementDisclosure[]>([]);
-  const [agreementKeys, setAgreementKeys] = useState<Record<string, string>>({});
-  const [agreementError, setAgreementError] = useState<string | null>(null);
-  const [agreementNonce, setAgreementNonce] = useState(0);
-  const [loadedAgreementSelection, setLoadedAgreementSelection] = useState<string | null>(null);
-  const agreementSelection = schedule && customMenuEligible ? JSON.stringify({clientRequestId: "agreement-preview",
-    cateringSelectionType: "custom_menu", providerId: customMenuProviderId, eventType: schedule.eventType,
-    eventDate: schedule.eventDate, eventTime: schedule.eventTime, eventLocation: schedule.eventLocation,
-    eventAddress: schedule.eventAddress, menuSelections: customMenuItems.map(item => ({menuItemId: item.menuItemId, servingOptionId: item.servingOptionId}))
-      .sort((a, b) => `${a.menuItemId}:${a.servingOptionId}`.localeCompare(`${b.menuItemId}:${b.servingOptionId}`)),
-    addonIds: [], willArrangeOwnAddOns: false, policyAcknowledgements: []}) : null;
-  useEffect(() => {
-    let active = true;
-    void Promise.resolve().then(async () => {
-      if (!active) return;
-      setBookingAgreements([]); setAgreementKeys({}); setAgreementError(null); setLoadedAgreementSelection(null);
-      if (!agreementSelection) return;
-      try {
-        const result = await getCustomerBookingPaymentAgreements(JSON.parse(agreementSelection));
-        if (active) { setBookingAgreements(result); setLoadedAgreementSelection(agreementSelection); }
-      } catch (error) { if (active) setAgreementError(error instanceof Error ? error.message : "Agreement could not be loaded."); }
-    });
-    return () => { active = false; };
-  }, [agreementSelection, agreementNonce]);
-  const agreementsReady = loadedAgreementSelection === agreementSelection && bookingAgreements.length > 0 && bookingAgreements.every(item => agreementKeys[item.providerId] === item.agreementKey);
 
   useEffect(() => {
     if (
@@ -1075,9 +1050,6 @@ function CustomerEventListReviewSession({
 
   async function applyRejectedRecovery(notice: string) {
     setAcknowledgedPolicyKeys({});
-    setAgreementKeys({});
-    setBookingAgreements([]);
-    setAgreementNonce(value => value + 1);
     setRefundRetryNonce(value => value + 1);
     setUnresolvedRequest(false);
     setFreshAttempt(true);
@@ -1095,7 +1067,7 @@ function CustomerEventListReviewSession({
         router.replace(`/customer/bookings?submitted=${encodeURIComponent(result.booking.bookingId)}`);
       } else if (result.outcome === "confirmed_rejected") {
         await applyRejectedRecovery(
-          "Previous request was confirmed rejected. Review and acknowledge the current policies and agreement. Submit Booking will start a fresh attempt.",
+          "Previous request was confirmed rejected. Review and acknowledge the current refund policies. Submit Booking will start a fresh attempt.",
         );
       } else {
         setRecoveryNotice("Previous request is unresolved. Another submission is blocked. Keep this request and check again, or start a new attempt if you never received confirmation.");
@@ -1118,7 +1090,7 @@ function CustomerEventListReviewSession({
         return;
       }
       await applyRejectedRecovery(
-        "Previous unresolved request was closed. Review and acknowledge the current policies and agreement. Submit Booking will start a fresh attempt.",
+        "Previous unresolved request was closed. Review and acknowledge the current refund policies. Submit Booking will start a fresh attempt.",
       );
     } catch (error) {
       setRecoveryNotice(error instanceof Error ? error.message : "Unable to start a new attempt. Check again.");
@@ -1129,10 +1101,6 @@ function CustomerEventListReviewSession({
   }
 
   async function submitCustomMenuBooking() {
-    if (!agreementsReady) {
-      setSubmissionError("Review and acknowledge the current Booking & Payment Agreement before submitting.");
-      return;
-    }
     setSubmissionError(
       null,
     );
@@ -1306,7 +1274,7 @@ function CustomerEventListReviewSession({
 
       const result =
         await submitCustomerBookingRequest(
-          {...input, agreementAcknowledgements: bookingAgreements.map(({providerId, agreementKey}) => ({providerId, agreementKey}))},
+          input,
           {customerId: submissionOwner.current, freshAttempt},
         );
 
@@ -1323,9 +1291,6 @@ function CustomerEventListReviewSession({
       );
     }
     catch (error) {
-      if ((error as {reason?: string})?.reason?.startsWith("BOOKING_PAYMENT_AGREEMENT_")) {
-        setAgreementKeys({}); setBookingAgreements([]); setAgreementNonce(value => value + 1);
-      }
       if (
         bookingSubmissionRequiresRefundPolicyRefresh(
           error,
@@ -2217,9 +2182,6 @@ function CustomerEventListReviewSession({
           })}
         </div>
 
-        {customMenuEligible && <BookingPaymentAgreementReview agreements={loadedAgreementSelection === agreementSelection ? bookingAgreements : []} acknowledged={agreementKeys}
-          error={agreementError} onReload={() => setAgreementNonce(value => value + 1)}
-          onChange={(id, key) => setAgreementKeys(current => { const next = {...current}; if (key) next[id] = key; else delete next[id]; return next; })} />}
         {customMenuEligible ? (
           <RefundPolicySection
             status={
@@ -2390,7 +2352,6 @@ function CustomerEventListReviewSession({
                       refundPolicyStatus !==
                         "ready" ||
                       !everyPolicyAcknowledged
-                      || !agreementsReady
                     }
                     onClick={() =>
                       void submitCustomMenuBooking()
@@ -3480,12 +3441,10 @@ function formatRefundPercentage(
   )}%`;
 }
 
-import {getCustomerBookingPaymentAgreements, type BookingAgreementDisclosure} from "@/lib/customer/bookings/customer-booking-agreement";
 import {
   customerFeastaCommissionEstimatePesos,
   formatPlatformCommissionRatePercent,
 } from "@/lib/customer/bookings/customer-feasta-commission-estimate";
-import {BookingPaymentAgreementReview} from "@/components/customer/bookings/booking-payment-agreement-review";
 
 // Reset editable and pending UI state when the authenticated session changes.
 export function CustomerEventListReview({

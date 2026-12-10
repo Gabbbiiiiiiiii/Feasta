@@ -13,6 +13,8 @@ import {
 } from "@/lib/firebase/client";
 
 import type {
+  RequestProviderTaxProfileUpdateInput,
+  RequestProviderTaxProfileUpdateResult,
   SubmitProviderTaxProfileInput,
   SubmitProviderTaxProfileResult,
 } from "./provider-tax-profile-types";
@@ -43,6 +45,31 @@ export async function submitProviderTaxProfile(
     throw normalizeTaxProfileError(
       error,
     );
+  }
+}
+
+export async function requestProviderTaxProfileUpdate(
+  input: RequestProviderTaxProfileUpdateInput,
+): Promise<RequestProviderTaxProfileUpdateResult> {
+  if (!auth.currentUser) {
+    throw new WebAuthenticationError(
+      "Please sign in again to continue.",
+      "session_expired",
+    );
+  }
+
+  try {
+    const response = await httpsCallable<
+      RequestProviderTaxProfileUpdateInput,
+      RequestProviderTaxProfileUpdateResult
+    >(
+      functions,
+      "requestProviderTaxProfileUpdate",
+    )(input);
+
+    return response.data;
+  } catch (error) {
+    throw normalizeTaxProfileError(error);
   }
 }
 

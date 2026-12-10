@@ -1,7 +1,6 @@
 import "server-only";
 
 import {
-  AggregateField,
   Timestamp,
   type DocumentData,
   type QueryDocumentSnapshot,
@@ -14,6 +13,10 @@ import {
 import {
   adminDb,
 } from "@/lib/firebase/admin";
+import {
+  isTimestampInProviderDateWindow,
+  resolveProviderReportDateWindow,
+} from "@/lib/provider/reports/provider-report-dates";
 
 import type {
   ProviderFinanceOverview,
@@ -111,34 +114,20 @@ Promise<ProviderFinanceOverview> {
 
   const [
     payoutSnapshot,
-    aggregateSnapshot,
+    earningsSnapshot,
     settlementsSnapshot,
     mockWithdrawalsSnapshot,
   ] = await Promise.all([
     payoutReference.get(),
 
     earningsQuery
-      .aggregate({
-        pendingAmountInCentavos:
-          AggregateField.sum(
-            "pendingAmountInCentavos",
-          ),
-
-        availableAmountInCentavos:
-          AggregateField.sum(
-            "availableAmountInCentavos",
-          ),
-
-        paidAmountInCentavos:
-          AggregateField.sum(
-            "paidAmountInCentavos",
-          ),
-
-        reversedAmountInCentavos:
-          AggregateField.sum(
-            "reversedAmountInCentavos",
-          ),
-      })
+      .select(
+        "createdAt",
+        "pendingAmountInCentavos",
+        "availableAmountInCentavos",
+        "paidAmountInCentavos",
+        "reversedAmountInCentavos",
+      )
       .get(),
 
     settlementsQuery.get(),
@@ -149,8 +138,41 @@ Promise<ProviderFinanceOverview> {
       .get(),
   ]);
 
-  const aggregate =
-    aggregateSnapshot.data();
+  const last30DaysWindow = resolveProviderReportDateWindow({
+    datePreset: "last_30_days",
+  });
+
+  let allTimePending = 0;
+  let allTimeAvailable = 0;
+  let allTimePaid = 0;
+  let allTimeReversed = 0;
+
+  let last30DaysPending = 0;
+  let last30DaysAvailable = 0;
+  let last30DaysPaid = 0;
+  let last30DaysReversed = 0;
+
+  for (const document of earningsSnapshot.docs) {
+    const data = document.data();
+    const pending = safeMoney(data.pendingAmountInCentavos);
+    const available = safeMoney(data.availableAmountInCentavos);
+    const paid = safeMoney(data.paidAmountInCentavos);
+    const reversed = safeMoney(data.reversedAmountInCentavos);
+
+    allTimePending = checkedMoneyAdd(allTimePending, pending);
+    allTimeAvailable = checkedMoneyAdd(allTimeAvailable, available);
+    allTimePaid = checkedMoneyAdd(allTimePaid, paid);
+    allTimeReversed = checkedMoneyAdd(allTimeReversed, reversed);
+
+    const createdAtIso = dateString(data.createdAt);
+    const createdAtDate = createdAtIso ? new Date(createdAtIso) : null;
+    if (isTimestampInProviderDateWindow(createdAtDate, last30DaysWindow)) {
+      last30DaysPending = checkedMoneyAdd(last30DaysPending, pending);
+      last30DaysAvailable = checkedMoneyAdd(last30DaysAvailable, available);
+      last30DaysPaid = checkedMoneyAdd(last30DaysPaid, paid);
+      last30DaysReversed = checkedMoneyAdd(last30DaysReversed, reversed);
+    }
+  }
 
   const settlements =
     settlementsSnapshot.docs
@@ -176,6 +198,18 @@ Promise<ProviderFinanceOverview> {
             left.createdAt,
           ).getTime(),
       );
+
+  let last30DaysSettlementPaidOutInCentavos = 0;
+  for (const settlement of settlements) {
+    const settlementIso = settlement.paidOutAt ?? settlement.createdAt;
+    const settlementDate = settlementIso ? new Date(settlementIso) : null;
+    if (isTimestampInProviderDateWindow(settlementDate, last30DaysWindow)) {
+      last30DaysSettlementPaidOutInCentavos = checkedMoneyAdd(
+        last30DaysSettlementPaidOutInCentavos,
+        settlement.paidOutAmountInCentavos,
+      );
+    }
+  }
 
   return {
     disbursements: [],
@@ -203,29 +237,21 @@ Promise<ProviderFinanceOverview> {
       ),
 
     earningSummary: {
-      pendingAmountInCentavos:
-        safeMoney(
-          aggregate
-            .pendingAmountInCentavos,
-        ),
+      pendingAmountInCentavos: allTimePending,
+      availableAmountInCentavos: allTimeAvailable,
+      paidAmountInCentavos: allTimePaid,
+      reversedAmountInCentavos: allTimeReversed,
+    },
 
-      availableAmountInCentavos:
-        safeMoney(
-          aggregate
-            .availableAmountInCentavos,
-        ),
-
-      paidAmountInCentavos:
-        safeMoney(
-          aggregate
-            .paidAmountInCentavos,
-        ),
-
-      reversedAmountInCentavos:
-        safeMoney(
-          aggregate
-            .reversedAmountInCentavos,
-        ),
+    last30DaysSummary: {
+      periodLabel: last30DaysWindow.label,
+      earningSummary: {
+        pendingAmountInCentavos: last30DaysPending,
+        availableAmountInCentavos: last30DaysAvailable,
+        paidAmountInCentavos: last30DaysPaid,
+        reversedAmountInCentavos: last30DaysReversed,
+      },
+      settlementPaidOutInCentavos: last30DaysSettlementPaidOutInCentavos,
     },
 
     earnings: [],

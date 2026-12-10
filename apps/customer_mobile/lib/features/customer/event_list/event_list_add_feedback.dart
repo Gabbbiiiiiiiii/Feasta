@@ -8,7 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
-import '../../../shared/models/booking_agreement.dart' show agreementMoney;
+import '../../../core/widgets/widgets.dart' show FeastaPriceFormatter;
 import '../../../shared/models/customer_event_list.dart';
 import 'event_list_count_badge.dart';
 import 'event_list_navigation.dart';
@@ -75,7 +75,10 @@ Offset? _globalCenterForKey(GlobalKey key) {
 
 String? _formatPhpPrice(double? price) {
   if (price == null || !price.isFinite || price < 0) return null;
-  final formatted = agreementMoney((price * 100).round());
+  final formatted = FeastaPriceFormatter.format(
+    (price * 100).round() / 100,
+    symbol: 'PHP ',
+  );
   return formatted.endsWith('.00')
       ? formatted.substring(0, formatted.length - 3)
       : formatted;

@@ -18,6 +18,7 @@ import {
   BookingStatusBadge,
 } from "@/components/admin/bookings/booking-status-badge";
 import { Button } from "@/components/ui/button";
+import { maskSensitiveAmount } from "@/components/ui/sensitive-amount";
 import type {
   AdminBooking,
 } from "@/lib/admin/bookings/admin-booking-types";
@@ -26,6 +27,7 @@ type BookingMobileCardProps = {
   booking: AdminBooking;
   onView: (booking: AdminBooking) => void;
   loading?: boolean;
+  amountsVisible?: boolean;
 };
 
 const dateFormatter =
@@ -44,7 +46,9 @@ function BookingMobileCard({
   booking,
   onView,
   loading = false,
+  amountsVisible = false,
 }: BookingMobileCardProps) {
+  const formattedTotal = currencyFormatter.format(booking.totalAmount);
   return (
     <article className="grid gap-4 rounded-card border border-border bg-card p-4 shadow-card">
       <div className="flex min-w-0 items-start justify-between gap-3">
@@ -134,10 +138,10 @@ function BookingMobileCard({
             Estimated total
           </p>
 
-          <p className="mt-1 truncate text-base font-black">
-            {currencyFormatter.format(
-              booking.totalAmount,
-            )}
+          <p className="mt-1 truncate text-base font-black tabular-nums">
+            {amountsVisible
+              ? formattedTotal
+              : maskSensitiveAmount(formattedTotal)}
           </p>
         </div>
 

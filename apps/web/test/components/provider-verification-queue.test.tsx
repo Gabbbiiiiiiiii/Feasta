@@ -677,6 +677,89 @@ describe("provider verification queue", () => {
     ).not.toHaveBeenCalled();
   });
 
+  it("reviews a pending tax profile update request on a verified provider", async () => {
+    vi.mocked(reviewProviderTaxProfile).mockResolvedValueOnce({
+      providerId: selected.providerId,
+      verificationStatus: "verified",
+      reviewKind: "update",
+      decision: "approved",
+    });
+
+    render(
+      <ProviderVerificationQueue
+        page={{
+          ...page,
+          items: [
+            {
+              ...page.items[0],
+              status: "approved",
+              taxVerificationStatus: "update_pending",
+            },
+          ],
+        }}
+        filters={filters}
+        summary={{
+          submitted: 0,
+          underReview: 0,
+          approvedToday: 1,
+          needsResubmission: 0,
+          availableStatuses: defaultAvailableStatuses,
+        }}
+        selected={{
+          ...selected,
+          status: "approved",
+          taxProfile: {
+            birRegisteredName: "Angelo Taberara",
+            tin: "123456789",
+            taxType: "vat_registered",
+            verificationStatus: "verified",
+            submittedAt: "Sep 25, 2026, 7:00 PM",
+            verifiedAt: "Sep 26, 2026, 9:00 AM",
+            rejectedAt: "Not available",
+            rejectionReason: null,
+            pendingUpdate: {
+              birRegisteredName: "Angelo Taberara",
+              tin: "123456789",
+              taxType: "non_vat",
+              reason: "Changed from VAT Registered to Non-VAT in BIR records.",
+              submittedAt: "Dec 10, 2026, 1:15 PM",
+            },
+          },
+        }}
+        serviceCategoryOptions={TEST_SERVICE_CATEGORY_OPTIONS}
+      />,
+    );
+
+    // Queue indicates pending tax update and drawer opens the tax update section automatically
+    expect(screen.getAllByText("Update pending").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Additional business information").closest("details"),
+    ).toHaveAttribute("open");
+    expect(screen.getByText("Tax update requested")).toBeVisible();
+    expect(screen.getByText("Requested tax profile update")).toBeVisible();
+    expect(
+      screen.getByText("Changed from VAT Registered to Non-VAT in BIR records."),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", {name: "Approve Tax Update"}));
+    const confirmation = screen.getByRole("dialog", {
+      name: "Approve this tax profile update?",
+    });
+    fireEvent.click(
+      within(confirmation).getByRole("button", {name: "Approve Tax Update"}),
+    );
+
+    await vi.waitFor(() => {
+      expect(reviewProviderTaxProfile).toHaveBeenCalledWith({
+        providerId: selected.providerId,
+        action: "verify",
+        reason: undefined,
+      });
+      expect(refresh).toHaveBeenCalled();
+    });
+    expect(reviewProviderVerification).not.toHaveBeenCalled();
+  });
+
   it("requires a meaningful reason before rejecting a tax profile", () => {
     render(
       <ProviderVerificationQueue

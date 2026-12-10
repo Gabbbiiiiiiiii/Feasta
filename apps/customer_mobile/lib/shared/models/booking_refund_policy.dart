@@ -1,5 +1,92 @@
+import 'dart:convert';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'booking_agreement.dart';
+import 'booking_contract.dart';
+
+typedef RefundProviderResolver =
+    Future<Set<String>> Function(BookingDisclosureRequest request);
+
+/// Immutable, transient disclosure context. Never a durable submission attempt.
+class BookingDisclosureRequest {
+  BookingDisclosureRequest(BookingSelection selection, this.clientRequestId)
+    : _json = jsonEncode(selection.toJson(clientRequestId: clientRequestId)),
+      _addonOwnership = List.unmodifiable(
+        selection.customization.selectedAddOns.map(
+          (addon) => Map<String, Object?>.unmodifiable({
+            'addonId': addon['addonId'],
+            'providerId': addon['providerId'],
+            'source': addon['source'],
+          }),
+        ),
+      );
+  final String clientRequestId;
+  final String _json;
+  final List<Map<String, Object?>> _addonOwnership;
+  Map<String, dynamic> toJson() => jsonDecode(_json) as Map<String, dynamic>;
+
+  /// Local ownership is only a comparison snapshot, never ownership authority.
+  /// The production lookup reads current eligible add-ons from the server.
+  Future<Set<String>> expectedProviderIds({
+    Future<String?> Function(String addonId)? lookupOwner,
+  }) async {
+    const failure = RefundReviewFailure(
+      'Selected service ownership or availability changed. Return to your selections, then reload refund policies.',
+    );
+    final payload = toJson();
+    final catering = payload['providerId'] as String;
+    final providers = <String>{catering};
+    final owners = <String, String>{};
+    for (final addon in _addonOwnership) {
+      final rawId = addon['addonId'];
+      final owner = addon['providerId'];
+      if (rawId is! String ||
+          owner is! String ||
+          !RegExp(r'^[A-Za-z0-9_-]{8,160}$').hasMatch(owner) ||
+          addon['source'] !=
+              (owner == catering
+                  ? 'catering_provider'
+                  : 'feasta_addon_provider')) {
+        throw failure;
+      }
+      final id = rawId.trim();
+      if (owners.containsKey(id) && owners[id] != owner) throw failure;
+      owners[id] = owner;
+    }
+    final ids = (payload['addonIds'] as List).cast<String>();
+    if (owners.length != ids.length) throw failure;
+    for (final id in ids) {
+      if (lookupOwner == null) throw failure;
+      final currentOwner = await lookupOwner(id);
+      if (currentOwner == null || currentOwner != owners[id]) throw failure;
+      providers.add(currentOwner);
+    }
+    return Set.unmodifiable(providers);
+  }
+}
+
+String bookingSelectionSignature(BookingSelection selection, String? owner) {
+  Object? canonical(Object? value) {
+    if (value is Map) {
+      final keys = value.keys.map((key) => key.toString()).toList()..sort();
+      return {for (final key in keys) key: canonical(value[key])};
+    }
+    if (value is List) return value.map(canonical).toList();
+    if (value is num) return value.isFinite ? value : value.toString();
+    if (value == null || value is String || value is bool) {
+      return value;
+    }
+    return value.toString();
+  }
+
+  // Include local add-on provider/quantity/context edits even when transport
+  // currently supports only IDs. These fields are never sent to the callable.
+  return jsonEncode(
+    canonical({
+      'owner': owner,
+      'selection': selection.toJson(clientRequestId: 'selection_signature'),
+      'addonContext': selection.customization.selectedAddOns,
+    }),
+  );
+}
 
 class RefundReviewFailure implements Exception {
   const RefundReviewFailure(this.message);
@@ -8,11 +95,6 @@ class RefundReviewFailure implements Exception {
 
 RefundReviewFailure refundReviewFailure(Object error) {
   if (error is RefundReviewFailure) return error;
-  if (error is AgreementReviewFailure) {
-    return const RefundReviewFailure(
-      'Selected service ownership or availability changed. Return to your selections, then reload refund policies.',
-    );
-  }
   if (error is FirebaseFunctionsException) {
     final reason = error.details is Map ? error.details['reason'] : null;
     final message = switch (reason) {
@@ -272,8 +354,8 @@ class RefundDisclosures {
   }
 }
 
-/// Narrow transport projection of the immutable, validated M4.2 snapshot.
-Map<String, dynamic> refundDisclosureRequest(BookingAgreementRequest request) {
+/// Narrow transport projection of the immutable, validated disclosure snapshot.
+Map<String, dynamic> refundDisclosureRequest(BookingDisclosureRequest request) {
   final json = request.toJson();
   return {
     for (final key in [

@@ -10,6 +10,10 @@ import {HttpsError, onCall} from "firebase-functions/v2/https";
 import {getAuth} from "firebase-admin/auth";
 import {getStorage} from "firebase-admin/storage";
 
+import {
+  listActiveAdminUserIds,
+  notifyActiveAdminsInTransaction,
+} from "../shared/admin-recipients.js";
 import {writeAuditLogInTransaction} from "../shared/audit.js";
 import {requireAuth} from "../shared/auth.js";
 import {requireRole} from "../shared/authorization.js";
@@ -127,7 +131,10 @@ export const submitProviderVerification = onCall(
     }
 
     try {
-      const documentCatalog = await loadBusinessDocumentCatalog();
+      const [documentCatalog, adminIds] = await Promise.all([
+        loadBusinessDocumentCatalog(),
+        listActiveAdminUserIds(),
+      ]);
       const result = await db.runTransaction(
         async (transaction) => {
           const [providerSnapshot, userSnapshot] =
@@ -479,6 +486,36 @@ export const submitProviderVerification = onCall(
               },
             },
           );
+
+          if (adminIds.length > 0) {
+            const businessName =
+              typeof providerData?.businessName === "string" &&
+              providerData.businessName.trim().length > 0
+                ? providerData.businessName.trim()
+                : "A provider";
+            const isResubmission = currentStatus === "resubmission_required";
+            notifyActiveAdminsInTransaction(transaction, adminIds, {
+              scope: "provider_verification_submitted",
+              entityId: `${verificationDocument.id}:${idempotencyKey}`,
+              title: isResubmission
+                ? "Provider verification resubmitted"
+                : "New provider verification submitted",
+              message: isResubmission
+                ? `${businessName} resubmitted verification documents for ` +
+                  "administrator review."
+                : `${businessName} submitted business verification documents ` +
+                  "for administrator review.",
+              type: "provider_verification_submitted",
+              relatedCollection: "providerVerifications",
+              relatedId: verificationDocument.id,
+              metadata: {
+                providerId,
+                verificationId: verificationDocument.id,
+                fromStatus: currentStatus,
+                status: "submitted",
+              },
+            });
+          }
 
           return {
             providerId,

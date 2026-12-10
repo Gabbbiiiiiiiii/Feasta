@@ -229,6 +229,10 @@ it("handles missing linked provider details and net refunded payments", () => {
 
   expect(screen.getByText("1 provider request")).toBeInTheDocument();
   expect(screen.getByText("Status unavailable")).toBeInTheDocument();
+  expect(screen.queryByText("₱0.00")).not.toBeInTheDocument();
+  expect(screen.getAllByText("₱••••••").length).toBeGreaterThan(0);
+
+  fireEvent.click(screen.getByRole("button", {name: "Show amounts"}));
   expect(screen.getAllByText("₱0.00").length).toBeGreaterThan(0);
 });
 it("does not present a rejected provider as confirmed or upcoming", () => {
@@ -299,6 +303,10 @@ it("keeps Net amount paid in booking details without repeating the label in the 
   );
 
   const table = screen.getByRole("table");
+  expect(within(table).queryByText("₱26,000.00")).not.toBeInTheDocument();
+  expect(within(table).getByText("₱••••••")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", {name: "Show amounts"}));
   expect(within(table).getByText("₱26,000.00")).toBeInTheDocument();
   expect(
     within(table).queryByText("Net amount paid", {exact: true}),

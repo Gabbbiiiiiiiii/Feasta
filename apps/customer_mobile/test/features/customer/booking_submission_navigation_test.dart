@@ -225,7 +225,6 @@ void main() {
         final revisited = tester.widget<BookingSummaryScreen>(
           find.byType(BookingSummaryScreen),
         );
-        expect(revisited.agreements, same(summary.agreements));
         expect(revisited.refunds, same(summary.refunds));
         expect(
           revisited.customization.eventTime,

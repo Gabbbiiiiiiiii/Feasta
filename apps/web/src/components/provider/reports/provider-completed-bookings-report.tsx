@@ -13,6 +13,11 @@ import {CursorPagination} from "@/components/data/cursor-pagination";
 import {DataTable, type DataTableColumn} from "@/components/data/data-table";
 import {ProviderReportDateFilterBar} from "@/components/provider/reports/provider-report-date-filter-bar";
 import {Button} from "@/components/ui/button";
+import {
+  SensitiveAmount,
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
 import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
 import {computeTotalPages, formatPageLabel} from "@/lib/pagination";
@@ -70,6 +75,7 @@ export function ProviderCompletedBookingsReport({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [amountsVisible, setAmountsVisible] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(
     null,
@@ -293,14 +299,17 @@ export function ProviderCompletedBookingsReport({
         header: "Booking Value",
         headerClassName: "text-right",
         cellClassName: "text-right",
-        cell: (booking) => (
-          <span className="whitespace-nowrap font-semibold tabular-nums text-primary-strong">
-            {formatPeso(booking.providerNetAmount)}
-          </span>
-        ),
+        cell: (booking) => {
+          const formatted = formatPeso(booking.providerNetAmount);
+          return (
+            <span className="whitespace-nowrap font-semibold tabular-nums text-primary-strong">
+              {amountsVisible ? formatted : maskSensitiveAmount(formatted)}
+            </span>
+          );
+        },
       },
     ],
-    [],
+    [amountsVisible],
   );
 
   const hasFilters = payload.filters.datePreset !== "all_time";
@@ -326,6 +335,10 @@ export function ProviderCompletedBookingsReport({
         </div>
 
         <div className="flex shrink-0 flex-wrap gap-2" data-print-hidden>
+          <SensitiveAmountsToggleButton
+            visible={amountsVisible}
+            onToggle={() => setAmountsVisible((current) => !current)}
+          />
           <Button
             type="button"
             size="compact"
@@ -414,7 +427,16 @@ export function ProviderCompletedBookingsReport({
                   {item.label}
                 </dt>
                 <dd className="mt-1 truncate text-xl font-black tabular-nums text-primary-strong">
-                  {item.value}
+                  {item.label === "Completed Bookings" ? (
+                    item.value
+                  ) : (
+                    <SensitiveAmount
+                      label={item.label}
+                      value={item.value}
+                      visible={amountsVisible}
+                      showToggle={false}
+                    />
+                  )}
                 </dd>
                 <p className="mt-1 text-xs text-muted-foreground">{helper}</p>
               </div>
@@ -475,7 +497,11 @@ export function ProviderCompletedBookingsReport({
                   </p>
                 </div>
                 <span className="font-bold tabular-nums text-primary-strong">
-                  {formatPeso(booking.providerNetAmount)}
+                  {amountsVisible
+                    ? formatPeso(booking.providerNetAmount)
+                    : maskSensitiveAmount(
+                        formatPeso(booking.providerNetAmount),
+                      )}
                 </span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">

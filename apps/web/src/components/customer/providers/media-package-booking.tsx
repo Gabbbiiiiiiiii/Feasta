@@ -10,7 +10,6 @@ import {ArrowRight} from "lucide-react";
 import Link from "next/link";
 import {useEffect, useId, useMemo, useRef, useState, type FormEvent} from "react";
 
-import {BookingPaymentAgreementReview} from "@/components/customer/bookings/booking-payment-agreement-review";
 import {PreBookingCancellationCutoffNotice} from "@/components/customer/bookings/cancellation-cutoff-notice";
 import {CustomerEventAddressMap, type EventMapCoordinates} from "@/components/customer/bookings/customer-event-address-map";
 import {EventServiceAreaInput} from "@/components/customer/bookings/event-service-area-input";
@@ -21,7 +20,6 @@ import {Button} from "@/components/ui/button";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger} from "@/components/ui/dialog";
 import {Textarea} from "@/components/ui/textarea";
 import {Input} from "@/components/ui/input";
-import {parseBookingPaymentAgreements, type BookingAgreementDisclosure} from "@/lib/customer/bookings/customer-booking-agreement";
 import {getCustomerProviderCalendarAvailability} from "@/lib/customer/bookings/customer-provider-availability-client";
 import type {CustomerRefundPolicyDisclosureResult} from "@/lib/customer/bookings/customer-refund-policy-client";
 import {
@@ -65,7 +63,6 @@ function parseGuestCapacityRange(guestCapacity: string | null): {
 }
 
 type Review = {
-  agreements: BookingAgreementDisclosure[];
   refundPolicies: CustomerRefundPolicyDisclosureResult;
 };
 
@@ -103,7 +100,6 @@ export function MediaPackageBooking({
   const [coordinates, setCoordinates] = useState<EventMapCoordinates | null>(null);
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
-  const [agreementKey, setAgreementKey] = useState<string | null>(null);
   const [refundAccepted, setRefundAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -142,12 +138,11 @@ export function MediaPackageBooking({
     [guestCapacity],
   );
 
-  const accepted = review !== null && agreementKey === review.agreements[0].agreementKey &&
+  const accepted = review !== null &&
     (!review.refundPolicies.acknowledgementsRequired || refundAccepted);
 
   function clearReview() {
     setReview(null);
-    setAgreementKey(null);
     setRefundAccepted(false);
   }
 
@@ -216,22 +211,19 @@ export function MediaPackageBooking({
       if (!auth.currentUser) throw new Error("Sign in to your customer account to book this package.");
       initializeBrowserAppCheck();
       if (!review) {
-        const {data} = await httpsCallable<unknown, Omit<Review, "agreements"> & {agreements: unknown}>(functions, "getMultiProviderBookingDisclosures")({submission});
-        const agreements = parseBookingPaymentAgreements(data.agreements);
+        const {data} = await httpsCallable<unknown, Review>(functions, "getMultiProviderBookingDisclosures")({submission});
         const {refundPolicies} = data;
-        if (agreements.length !== 1 || agreements[0].providerId !== providerId ||
-            typeof refundPolicies?.acknowledgementsRequired !== "boolean" ||
+        if (typeof refundPolicies?.acknowledgementsRequired !== "boolean" ||
             !Array.isArray(refundPolicies.policies) ||
             refundPolicies.policies.length !== (refundPolicies.acknowledgementsRequired ? 1 : 0) ||
             refundPolicies.policies.some((policy) => policy.providerId !== providerId)) {
           throw new Error("The package terms could not be loaded.");
         }
         setMapOpen(false);
-        setReview({agreements, refundPolicies});
+        setReview({refundPolicies});
       } else {
         const {data} = await httpsCallable<unknown, {bookingId: string}>(functions, "submitMultiProviderBookingRequest")({
           submission,
-          agreementAcknowledgements: review.agreements.map(({providerId, agreementKey}) => ({providerId, agreementKey})),
           policyAcknowledgements: review.refundPolicies.acknowledgementsRequired
             ? review.refundPolicies.policies.map(({providerId, effectivePolicyKey}) => ({providerId, effectivePolicyKey}))
             : [],
@@ -242,7 +234,6 @@ export function MediaPackageBooking({
       if (failure instanceof FirebaseError && failure.code === "functions/failed-precondition") {
         const {details} = failure as FirebaseError & {details?: {reason?: string}};
         if (details?.reason?.startsWith("REFUND_POLICY_") ||
-            details?.reason?.startsWith("BOOKING_PAYMENT_AGREEMENT_") ||
             details?.reason === "SUBMISSION_TERMINALLY_REJECTED") {
           attempt.current = null;
           clearReview();
@@ -490,40 +481,40 @@ export function MediaPackageBooking({
               </div>
               {review && (
                 <>
-                  {review.refundPolicies.policies.map((policy) => {
-                    const beforeBps =
-                      policy.rules.find((rule) => rule.stage === "preparation_not_started")
-                        ?.refundBasisPoints ?? 0;
-                    return (
-                      <section key={policy.providerId} className="grid gap-2 rounded-xl border border-border p-4 text-sm"
-                        aria-label="Cancellation and refunds">
-                        <h3 className="font-extrabold">Cancellation and refunds</h3>
-                        {policy.cancellationCutoff ? (
-                          <PreBookingCancellationCutoffNotice
-                            cutoff={policy.cancellationCutoff}
-                            eventDate={eventDate}
-                          />
-                        ) : null}
-                        <p>Before cancellation cutoff · {beforeBps / 100}% refundable</p>
-                        <p>After cancellation cutoff · 0% refundable (Cancellation closed)</p>
-                        {policy.terms && <p className="whitespace-pre-wrap break-words">{policy.terms}</p>}
-                        <label className="flex items-start gap-2">
-                          <input type="checkbox" className="mt-1" checked={refundAccepted} disabled={busy}
-                            onChange={(change) => setRefundAccepted(change.target.checked)} />
-                          I agree to the cancellation and refund policy.
-                        </label>
-                      </section>
-                    );
-                  })}
-                  <BookingPaymentAgreementReview
-                    agreements={review.agreements}
-                    acknowledged={agreementKey === null ? {} : {[providerId]: agreementKey}}
-                    onChange={(id, key) => {
-                      if (id === providerId && !inFlight.current) setAgreementKey(key);
-                    }}
-                    error={null}
-                    onReload={clearReview}
-                  />
+                  {review.refundPolicies.policies.length > 0 ? (
+                    review.refundPolicies.policies.map((policy) => {
+                      const beforeBps =
+                        policy.rules.find((rule) => rule.stage === "preparation_not_started")
+                          ?.refundBasisPoints ?? 0;
+                      return (
+                        <section key={policy.providerId} className="grid gap-2 rounded-xl border border-border p-4 text-sm"
+                          aria-label="Cancellation and refunds">
+                          <h3 className="font-extrabold">Cancellation and refunds</h3>
+                          {policy.cancellationCutoff ? (
+                            <PreBookingCancellationCutoffNotice
+                              cutoff={policy.cancellationCutoff}
+                              eventDate={eventDate}
+                            />
+                          ) : null}
+                          <p>Before cancellation cutoff · {beforeBps / 100}% refundable</p>
+                          <p>After cancellation cutoff · 0% refundable (Cancellation closed)</p>
+                          {policy.terms && <p className="whitespace-pre-wrap break-words">{policy.terms}</p>}
+                          <label className="flex items-start gap-2">
+                            <input type="checkbox" className="mt-1" checked={refundAccepted} disabled={busy}
+                              onChange={(change) => setRefundAccepted(change.target.checked)} />
+                            I agree to the cancellation and refund policy.
+                          </label>
+                        </section>
+                      );
+                    })
+                  ) : (
+                    <section className="grid gap-2 rounded-xl border border-border p-4 text-sm" aria-label="Booking summary">
+                      <h3 className="font-extrabold">Ready to send</h3>
+                      <p className="text-feasta-text-secondary">
+                        Your event details have been verified for {providerName}. Send your booking request when ready.
+                      </p>
+                    </section>
+                  )}
                 </>
               )}
               {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

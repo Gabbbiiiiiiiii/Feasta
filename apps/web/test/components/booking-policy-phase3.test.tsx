@@ -1,15 +1,12 @@
-import {fireEvent, render, screen} from "@testing-library/react";
+import {render, screen} from "@testing-library/react";
 import {describe, expect, it, vi} from "vitest";
 vi.mock("@/lib/firebase/client", () => ({auth: {}, functions: {}, initializeBrowserAppCheck: vi.fn()}));
 import {bookingPolicyV3Presentation} from "@/lib/payments/booking-policy-v3-presentation";
 import {balanceEnforcementBlocksActions} from "@/lib/payments/remaining-balance-enforcement";
 import {ENDED_REVIEW_MESSAGE} from "@/lib/presentation/booking-lifecycle";
 import {BookingPolicySummary} from "@/components/shared/booking-policy-summary";
-import {BookingPaymentAgreementReview} from "@/components/customer/bookings/booking-payment-agreement-review";
-import {parseBookingPaymentAgreements} from "@/lib/customer/bookings/customer-booking-agreement";
 import {summarizeAdminFinancialLedger} from "@/lib/admin/reports/admin-financial-report-domain";
 import type {AdminFinancialLedgerRow} from "@/lib/admin/reports/admin-financial-report-types";
-import {bookingAgreementFixture} from "./booking-agreement-fixture";
 const event = new Date("2026-10-16T18:00:00+08:00");
 const time = (hours: number) => ({toDate: () => new Date(event.getTime() - hours * 3_600_000)});
 const raw = () => ({remainingBalanceTimingSchemaVersion: 3, balanceDueHoursBeforeEvent: 48,
@@ -90,150 +87,6 @@ describe("v3 booking presentation", () => {
       expect(screen.getByText(/FEASTA cancellation.*500/u)).toBeVisible();
       expect(document.body.textContent).not.toMatch(/checkout_|pay_|reconciliation_required/u);
     });
-});
-describe("Booking & Payment Agreement review", () => {
-  it("displays server amounts and keeps payment default separate from normal cancellation", () => {
-    const agreement = bookingAgreementFixture("provider_private");
-    const onChange = vi.fn();
-    const view = render(<BookingPaymentAgreementReview agreements={[agreement]} acknowledged={{}} onChange={onChange} error={null} onReload={vi.fn()} />);
-    const checkbox = screen.getByRole("checkbox");
-    expect(
-  screen.getByText(
-    "Birthday Buffet Package",
-  ),
-).toBeVisible();
-
-expect(
-  screen.getByText(
-    "Buffet Setup",
-  ),
-).toBeVisible();
-
-expect(
-  screen.getByText(
-    "Deposit eligibility cutoff",
-  ),
-).toBeVisible();
-
-expect(
-  screen.getAllByText(
-    /October 13, 2026 at 6:00 PM/u,
-  ).length,
-).toBeGreaterThanOrEqual(1);
-
-expect(
-  screen.getByText(
-    /eligibility is finalized when the booking request is submitted/u,
-  ),
-).toBeVisible();
-    expect(checkbox).not.toBeChecked();
-    expect(screen.getByText("Failure to Pay Remaining Balance")).toBeVisible();
-    expect(screen.getByText(/separate from the Cancellation Refund Policy/u)).toBeVisible();
-    expect(
-      screen.getByText(
-        /The deposit option is currently available/u,
-      ),
-    ).toBeVisible();
-
-    expect(
-      screen.getByText(
-        /Submit this booking on or before/u,
-      ),
-    ).toBeVisible();
-    fireEvent.click(checkbox);
-    expect(onChange).toHaveBeenCalledWith(agreement.providerId, agreement.agreementKey);
-    view.rerender(<BookingPaymentAgreementReview agreements={[agreement]} acknowledged={{[agreement.providerId]: agreement.agreementKey}} onChange={onChange} error={null} onReload={vi.fn()} />);
-    expect(checkbox).toBeChecked();
-    view.rerender(<BookingPaymentAgreementReview agreements={[{...agreement, agreementKey: "b".repeat(64)}]} acknowledged={{[agreement.providerId]: agreement.agreementKey}} onChange={onChange} error={null} onReload={vi.fn()} />);
-    expect(checkbox).not.toBeChecked();
-    expect(document.body.textContent).not.toContain("provider_private");
-  });
-  it("accepts exact server allocation despite floating-point rounding", () => {
-    const basis = bookingAgreementFixture("provider_test");
-    const agreement = {
-      ...basis,
-      grossAmountInCentavos: 180,
-      requiredUpfrontAmountInCentavos: 90,
-      remainingBalanceInCentavos: 90,
-      depositEligible: true,
-      paymentDefaultAllocation: {
-        customerDefaultRefundAmountInCentavos: 63,
-        providerReservationCompAmountInCentavos: 18,
-        feastaCancellationFeeAmountInCentavos: 9,
-      },
-    };
-
-    expect(parseBookingPaymentAgreements([agreement])).toHaveLength(1);
-
-    expect(() => parseBookingPaymentAgreements([{
-      ...agreement,
-      paymentDefaultAllocation: {
-        ...agreement.paymentDefaultAllocation,
-        customerDefaultRefundAmountInCentavos: 62,
-      },
-    }])).toThrow("Booking agreement allocation is invalid.");
-  });
-
-  it("accepts simplified agreements without 72h cutoff or auto-cancel default allocation", () => {
-    const basis = bookingAgreementFixture("provider_simplified");
-    const simplified = {
-      ...basis,
-      depositEligibilityCutoffAt: null,
-      paymentDefaultAllocation: null,
-    };
-    expect(parseBookingPaymentAgreements([simplified])).toHaveLength(1);
-    render(<BookingPaymentAgreementReview agreements={[simplified]} acknowledged={{}} onChange={vi.fn()} error={null} onReload={vi.fn()} />);
-    expect(screen.queryByText("Deposit eligibility cutoff")).not.toBeInTheDocument();
-    expect(screen.queryByText("Failure to Pay Remaining Balance")).not.toBeInTheDocument();
-    expect(screen.getByText(/Remaining balance is due 24 hours before the scheduled event start/u)).toBeVisible();
-    expect(screen.getByText(/Late balances remain payable online and are not automatically cancelled/u)).toBeVisible();
-  });
-  it("preserves valid full-payment agreement behavior", () => {
-    const basis = bookingAgreementFixture("provider_test");
-    const agreement = {
-      ...basis,
-      grossAmountInCentavos: 180,
-      requiredUpfrontAmountInCentavos: 180,
-      remainingBalanceInCentavos: 0,
-      depositEligible: false,
-      paymentDefaultAllocation: null,
-    };
-
-    expect(parseBookingPaymentAgreements([agreement])).toHaveLength(1);
-
-    expect(() => parseBookingPaymentAgreements([{
-      ...agreement,
-      remainingBalanceInCentavos: 1,
-    }])).toThrow();
-  });
-  it("strictly rejects conflicting disclosure amounts and schedules", () => {
-    const agreement = {...bookingAgreementFixture("provider_test"), timingSchemaVersion: 3};
-    expect(() =>
-  parseBookingPaymentAgreements([
-    {
-      ...agreement,
-      depositEligibilityCutoffAt:
-        agreement.eventStartAt,
-    },
-  ]),
-).toThrow();
-
-expect(() =>
-  parseBookingPaymentAgreements([
-    {
-      ...agreement,
-      selection: {
-        shouldNotReachBrowser:
-          true,
-      },
-    },
-  ]),
-).toThrow();
-    expect(parseBookingPaymentAgreements([agreement])).toHaveLength(1);
-    expect(() => parseBookingPaymentAgreements([{...agreement, remainingBalanceInCentavos: 1}])).toThrow();
-    expect(() => parseBookingPaymentAgreements([{...agreement, hardPaymentDeadlineAt: agreement.eventStartAt}])).toThrow();
-    expect(() => parseBookingPaymentAgreements([{...agreement, paymentDefaultAllocation: {...agreement.paymentDefaultAllocation, feastaCancellationFeeAmountInCentavos: 1}}])).toThrow();
-  });
 });
 it("reports ledger fee exactly once, reverses ordinary commission, and does not count the adjustment as another refund", () => {
   const empty = {ledgerEntryId: "entry", paymentId: "payment", providerRequestId: "request", mainEventId: "event", providerId: "provider", currency: "PHP",

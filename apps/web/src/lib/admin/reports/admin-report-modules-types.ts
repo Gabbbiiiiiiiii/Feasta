@@ -10,8 +10,8 @@ import type {
 } from "@/lib/reports/structured-report-types";
 
 export const ADMIN_REPORT_MODULE_IDS = [
+  "total_revenue",
   "service_fees",
-  "fee_withdrawals",
   "subscriptions",
   "bookings",
   "providers",
@@ -39,18 +39,17 @@ export type DateFilterFields = {
   endDate: string | null;
 };
 
-export type ServiceFeesReportFilters = DateFilterFields & {
-  status: "all" | "paid" | "partially_refunded" | "refunded";
-};
-
-export type FeeWithdrawalsSourceFilter =
+export type TotalRevenueSourceFilter =
   | "all"
   | "service_fees"
   | "subscriptions";
 
-export type FeeWithdrawalsReportFilters = DateFilterFields & {
-  method: "all" | "gcash" | "bank";
-  source?: FeeWithdrawalsSourceFilter;
+export type TotalRevenueReportFilters = DateFilterFields & {
+  source: TotalRevenueSourceFilter;
+};
+
+export type ServiceFeesReportFilters = DateFilterFields & {
+  status: "all" | "paid" | "partially_refunded" | "refunded";
 };
 
 export type ProviderSubscriptionsReportFilters = DateFilterFields & {
@@ -91,12 +90,48 @@ export type UsersDirectoryReportFilters = {
 };
 
 export type AdminReportModuleRequest =
+  | {module: "total_revenue"; filters: TotalRevenueReportFilters}
   | {module: "service_fees"; filters: ServiceFeesReportFilters}
-  | {module: "fee_withdrawals"; filters: FeeWithdrawalsReportFilters}
   | {module: "subscriptions"; filters: ProviderSubscriptionsReportFilters}
   | {module: "bookings"; filters: BookingsReportFilters}
   | {module: "providers"; filters: ProviderPerformanceReportFilters}
   | {module: "users"; filters: UsersDirectoryReportFilters};
+
+export type TotalRevenueReportRow = {
+  id: string;
+  recordId: string;
+  source: "service_fees" | "subscriptions";
+  sourceLabel: "Service fee" | "Subscription";
+  dateLabel: string;
+  reference: string;
+  partyLabel: string;
+  detailLabel: string;
+  grossFormatted: string;
+  refundedFormatted: string;
+  netRevenueFormatted: string;
+  statusLabel: string;
+  subscriptionRow?: ProviderSubscriptionReportRow;
+  serviceFeeRow?: ServiceFeeReportRow;
+};
+
+export type TotalRevenueReportPayload = {
+  module: "total_revenue";
+  generatedAt: string;
+  periodLabel: string;
+  filters: TotalRevenueReportFilters;
+  summary: {
+    recordCount: number;
+    serviceFeeRecordCount: number;
+    subscriptionRecordCount: number;
+    netServiceFeesInCentavos: number;
+    netServiceFeesFormatted: string;
+    subscriptionRevenueInCentavos: number;
+    subscriptionRevenueFormatted: string;
+    totalRevenueInCentavos: number;
+    totalRevenueFormatted: string;
+  };
+  rows: TotalRevenueReportRow[];
+};
 
 export type ServiceFeeReportRow = {
   id: string;
@@ -130,39 +165,6 @@ export type ServiceFeesReportPayload = {
   rows: ServiceFeeReportRow[];
 };
 
-export type FeeWithdrawalReportRow = {
-  id: string;
-  dateLabel: string;
-  reference: string;
-  sourceLabel?: string;
-  methodLabel: string;
-  accountName: string;
-  destination: string;
-  amountFormatted: string;
-  statusLabel: string;
-};
-
-export type FeeWithdrawalsReportPayload = {
-  module: "fee_withdrawals";
-  generatedAt: string;
-  periodLabel: string;
-  filters: FeeWithdrawalsReportFilters;
-  availableMethods: Array<"gcash" | "bank">;
-  availableSources?: Array<"service_fees" | "subscriptions">;
-  summary: {
-    withdrawalCount: number;
-    totalWithdrawnInCentavos: number;
-    totalWithdrawnFormatted: string;
-    currentAvailableInCentavos: number;
-    currentAvailableFormatted: string;
-    serviceFeesAvailableInCentavos: number;
-    serviceFeesAvailableFormatted: string;
-    subscriptionsAvailableInCentavos: number;
-    subscriptionsAvailableFormatted: string;
-  };
-  rows: FeeWithdrawalReportRow[];
-};
-
 export type ProviderSubscriptionReportRow = {
   id: string;
   dateLabel: string;
@@ -188,8 +190,8 @@ export type ProviderSubscriptionsReportPayload = {
     activePremiumCount: number;
     subscriptionRevenueInCentavos: number;
     subscriptionRevenueFormatted: string;
-    availableToWithdrawInCentavos: number;
-    availableToWithdrawFormatted: string;
+    totalCollectedInCentavos: number;
+    totalCollectedFormatted: string;
   };
   rows: ProviderSubscriptionReportRow[];
 };
@@ -287,8 +289,8 @@ export type UsersDirectoryReportPayload = {
 };
 
 export type AdminReportModulePayload =
+  | TotalRevenueReportPayload
   | ServiceFeesReportPayload
-  | FeeWithdrawalsReportPayload
   | ProviderSubscriptionsReportPayload
   | BookingsReportPayload
   | ProviderPerformanceReportPayload
@@ -311,19 +313,18 @@ export const ADMIN_REPORT_RECORD_LIMIT_HINT =
 export const ADMIN_REPORT_DIRECTORY_LIMIT_HINT =
   "This directory reads at most 5,000 source records. Narrow by role, account status, or municipality if the export fails.";
 
+export const DEFAULT_TOTAL_REVENUE_FILTERS: TotalRevenueReportFilters = {
+  datePreset: "last_30_days",
+  startDate: null,
+  endDate: null,
+  source: "all",
+};
+
 export const DEFAULT_SERVICE_FEES_FILTERS: ServiceFeesReportFilters = {
   datePreset: "last_30_days",
   startDate: null,
   endDate: null,
   status: "all",
-};
-
-export const DEFAULT_FEE_WITHDRAWALS_FILTERS: FeeWithdrawalsReportFilters = {
-  datePreset: "last_30_days",
-  startDate: null,
-  endDate: null,
-  method: "all",
-  source: "all",
 };
 
 export const DEFAULT_PROVIDER_SUBSCRIPTIONS_FILTERS: ProviderSubscriptionsReportFilters =
@@ -366,20 +367,17 @@ export function parseAdminReportModuleTab(
   ) {
     return value as AdminReportModuleId;
   }
-  return "service_fees";
+  return "total_revenue";
 }
 
 export function defaultAdminReportModuleRequest(
   moduleId: AdminReportModuleId,
 ): AdminReportModuleRequest {
   switch (moduleId) {
+    case "total_revenue":
+      return {module: "total_revenue", filters: DEFAULT_TOTAL_REVENUE_FILTERS};
     case "service_fees":
       return {module: "service_fees", filters: DEFAULT_SERVICE_FEES_FILTERS};
-    case "fee_withdrawals":
-      return {
-        module: "fee_withdrawals",
-        filters: DEFAULT_FEE_WITHDRAWALS_FILTERS,
-      };
     case "subscriptions":
       return {
         module: "subscriptions",
@@ -404,26 +402,17 @@ const SORT_LABELS: Record<ProviderPerformanceSort, string> = {
   highest_value: "Highest gross value",
 };
 
+const TOTAL_REVENUE_SOURCE_LABELS: Record<TotalRevenueSourceFilter, string> = {
+  all: "All revenue sources",
+  service_fees: "Booking service fees",
+  subscriptions: "Provider subscriptions",
+};
+
 const FEE_STATUS_LABELS: Record<ServiceFeesReportFilters["status"], string> = {
   all: "All statuses",
   paid: "Paid",
   partially_refunded: "Partially refunded",
   refunded: "Refunded",
-};
-
-const WITHDRAWAL_METHOD_LABELS: Record<
-  FeeWithdrawalsReportFilters["method"],
-  string
-> = {
-  all: "All methods",
-  gcash: "GCash",
-  bank: "Bank transfer",
-};
-
-const WITHDRAWAL_SOURCE_LABELS: Record<FeeWithdrawalsSourceFilter, string> = {
-  all: "All wallets",
-  service_fees: "Service fees",
-  subscriptions: "Provider subscriptions",
 };
 
 const SUBSCRIPTION_PAYMENT_STATUS_LABELS: Record<
@@ -460,6 +449,56 @@ export function buildPrintableReportSpec(
   payload: AdminReportModulePayload,
 ): PrintableReportSpec {
   switch (payload.module) {
+    case "total_revenue":
+      return {
+        module: "total_revenue",
+        fileSlug: "feasta-total-revenue-report",
+        title: "FEASTA Total Revenue Report",
+        subtitle:
+          "Combined FEASTA revenue earned from booking service fees and provider subscriptions.",
+        periodLabel: payload.periodLabel,
+        filterSummary: `Source: ${TOTAL_REVENUE_SOURCE_LABELS[payload.filters.source]}`,
+        generatedAt: payload.generatedAt,
+        summary: [
+          {
+            label: "Total FEASTA revenue",
+            value: payload.summary.totalRevenueFormatted,
+          },
+          {
+            label: "Net service fees",
+            value: payload.summary.netServiceFeesFormatted,
+          },
+          {
+            label: "Subscription revenue",
+            value: payload.summary.subscriptionRevenueFormatted,
+          },
+          {
+            label: "Revenue records",
+            value: formatInteger(payload.summary.recordCount),
+          },
+        ],
+        columns: [
+          {key: "dateLabel", header: "Date", weight: 1.1},
+          {key: "sourceLabel", header: "Source", weight: 0.9},
+          {key: "reference", header: "Reference", weight: 1.25},
+          {key: "partyLabel", header: "Provider / Party", weight: 1.4},
+          {key: "grossFormatted", header: "Gross", weight: 0.95, align: "right"},
+          {key: "refundedFormatted", header: "Refunded", weight: 0.95, align: "right"},
+          {key: "netRevenueFormatted", header: "Net revenue", weight: 1.0, align: "right"},
+          {key: "statusLabel", header: "Status", weight: 0.85},
+        ],
+        rows: payload.rows.map((row) => ({
+          dateLabel: row.dateLabel,
+          sourceLabel: row.sourceLabel,
+          reference: shortenAdminReportReference(row.reference),
+          partyLabel: row.partyLabel,
+          grossFormatted: row.grossFormatted,
+          refundedFormatted: row.refundedFormatted,
+          netRevenueFormatted: row.netRevenueFormatted,
+          statusLabel: row.statusLabel,
+        })),
+      };
+
     case "service_fees":
       return {
         module: "service_fees",
@@ -503,73 +542,13 @@ export function buildPrintableReportSpec(
         })),
       };
 
-    case "fee_withdrawals": {
-      const sourceFilter = payload.filters.source ?? "all";
-      const hasSourceColumn = payload.rows.some((row) => Boolean(row.sourceLabel));
-      return {
-        module: "fee_withdrawals",
-        fileSlug: "feasta-fee-withdrawals-report",
-        title: "FEASTA Fee Withdrawals Report",
-        subtitle:
-          "Recorded withdrawals from FEASTA service fee and provider subscription wallets.",
-        periodLabel: payload.periodLabel,
-        filterSummary: hasSourceColumn || sourceFilter !== "all"
-          ? `Wallet: ${WITHDRAWAL_SOURCE_LABELS[sourceFilter]} | Method: ${WITHDRAWAL_METHOD_LABELS[payload.filters.method]}`
-          : `Method: ${WITHDRAWAL_METHOD_LABELS[payload.filters.method]}`,
-        generatedAt: payload.generatedAt,
-        summary: [
-          {label: "Withdrawals", value: formatInteger(payload.summary.withdrawalCount)},
-          {label: "Total withdrawn", value: payload.summary.totalWithdrawnFormatted},
-          ...(sourceFilter === "all"
-            ? [
-                {
-                  label: "Available now · Service fees",
-                  value: payload.summary.serviceFeesAvailableFormatted,
-                },
-                {
-                  label: "Available now · Subscriptions",
-                  value: payload.summary.subscriptionsAvailableFormatted,
-                },
-              ]
-            : [
-                {
-                  label: "Available now",
-                  value: payload.summary.currentAvailableFormatted,
-                },
-              ]),
-        ],
-        columns: [
-          {key: "dateLabel", header: "Date withdrawn", weight: 1.2},
-          {key: "reference", header: "Reference", weight: 1.35},
-          ...(hasSourceColumn
-            ? [{key: "sourceLabel", header: "Wallet", weight: 1.05}]
-            : []),
-          {key: "methodLabel", header: "Method", weight: 0.95},
-          {key: "accountName", header: "Account name", weight: 1.25},
-          {key: "destination", header: "Destination", weight: 1.35},
-          {key: "amountFormatted", header: "Amount", weight: 1.0, align: "right" as const},
-        ],
-        rows: payload.rows.map((row) => ({
-          dateLabel: row.dateLabel,
-          reference: shortenAdminReportReference(row.reference),
-          ...(hasSourceColumn
-            ? {sourceLabel: row.sourceLabel ?? "Service fees"}
-            : {}),
-          methodLabel: row.methodLabel,
-          accountName: row.accountName,
-          destination: row.destination,
-          amountFormatted: row.amountFormatted,
-        })),
-      };
-    }
-
     case "subscriptions":
       return {
         module: "subscriptions",
         fileSlug: "feasta-provider-subscriptions-report",
         title: "Provider Subscriptions Report",
         subtitle:
-          "Provider Premium subscription checkouts, billing periods, and FEASTA subscription revenue.",
+          "Provider subscription checkouts, billing periods, and FEASTA subscription revenue.",
         periodLabel: payload.periodLabel,
         filterSummary: `Status: ${SUBSCRIPTION_PAYMENT_STATUS_LABELS[payload.filters.status]}`,
         generatedAt: payload.generatedAt,
@@ -579,7 +558,7 @@ export function buildPrintableReportSpec(
             value: formatInteger(payload.summary.paymentCount),
           },
           {
-            label: "Active Premium now",
+            label: "Active paid plans now",
             value: formatInteger(payload.summary.activePremiumCount),
           },
           {
@@ -587,8 +566,8 @@ export function buildPrintableReportSpec(
             value: payload.summary.subscriptionRevenueFormatted,
           },
           {
-            label: "Available now",
-            value: payload.summary.availableToWithdrawFormatted,
+            label: "Total collected (all-time)",
+            value: payload.summary.totalCollectedFormatted,
           },
         ],
         columns: [

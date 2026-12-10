@@ -142,22 +142,23 @@ void main() {
             findsOneWidget,
           );
         } else {
-          expect(find.text('Agreements required'), findsOneWidget);
+          expect(find.text('Refund policy required'), findsOneWidget);
 
-          // The agreement explanation is collapsed by default.
+          // The refund policy explanation is collapsed by default.
           expect(
-            find.text('Review and acknowledge Booking & Payment Agreement.'),
+            find.text('Review and acknowledge Refund Policy.'),
             findsNothing,
           );
 
-          await tester.tap(find.text('Agreements required'));
+          await tester.tap(find.text('Refund policy required'));
           await tester.pumpAndSettle();
 
-          // Expanding only reveals the message. It does not accept an agreement.
+          // Expanding only reveals the message. It does not accept a policy.
           expect(
-            find.text('Review and acknowledge Booking & Payment Agreement.'),
+            find.text('Review and acknowledge Refund Policy.'),
             findsOneWidget,
           );
+          expect(find.text('Booking & Payment Agreement'), findsNothing);
         }
         expect(
           tester
@@ -167,10 +168,7 @@ void main() {
               .onPressed,
           isNull,
         );
-        for (final title in [
-          'Agreements & refund policies',
-          'Booking estimate',
-        ]) {
+        for (final title in ['Refund policy', 'Booking estimate']) {
           await tester.scrollUntilVisible(
             find.text(title),
             150,
@@ -180,7 +178,7 @@ void main() {
           expect(tester.takeException(), isNull);
         }
         await tester.scrollUntilVisible(
-          find.text('Agreements & refund policies'),
+          find.text('Refund policy'),
           -150,
           scrollable: find.byType(Scrollable).first,
         );
@@ -192,10 +190,13 @@ void main() {
                   button.child is Text &&
                   (button.child as Text).data == 'Review',
             );
-        expect(reviews.length, 2);
+        expect(reviews.length, 1);
         for (final button in reviews) {
           expect(button.style!.minimumSize!.resolve({}), const Size(48, 48));
-          expect((button.child as Text).semanticsLabel, startsWith('Review '));
+          expect(
+            (button.child as Text).semanticsLabel,
+            'Review Refund Policy',
+          );
         }
         await tester.pumpWidget(const SizedBox());
         session.dispose();

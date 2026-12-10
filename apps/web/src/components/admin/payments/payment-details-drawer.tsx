@@ -31,6 +31,10 @@ import {
 } from "@/components/feedback/loading";
 import {Button} from "@/components/ui/button";
 import {
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
+import {
   adminBookingPaymentLabel,
   adminBookingStatusLabel,
   adminProviderRequestLabel,
@@ -55,6 +59,8 @@ type PaymentDetailsDrawerProps = {
   onOpenChange: (open: boolean) => void;
   onRetry: () => void;
   backLabel?: string;
+  amountsVisible?: boolean;
+  onToggleAmountsVisible?: () => void;
 };
 
 function PaymentDetailsDrawer({
@@ -66,6 +72,8 @@ function PaymentDetailsDrawer({
   onOpenChange,
   onRetry,
   backLabel = "Back to Payments",
+  amountsVisible = false,
+  onToggleAmountsVisible,
 }: PaymentDetailsDrawerProps) {
   const visiblePayment = details?.payment ?? payment;
 
@@ -358,6 +366,14 @@ function PaymentDetailsDrawer({
           ? `View payment information for ${visiblePayment.bookingCode}.`
           : "View payment information."
       }
+      footerMeta={
+        onToggleAmountsVisible ? (
+          <SensitiveAmountsToggleButton
+            visible={amountsVisible}
+            onToggle={onToggleAmountsVisible}
+          />
+        ) : undefined
+      }
       footer={
         <>
           {visiblePayment?.bookingCode ? (
@@ -406,7 +422,7 @@ function PaymentDetailsDrawer({
           </Button>
         </div>
       ) : details ? (
-        <PaymentDetailsContent details={details} />
+        <PaymentDetailsContent details={details} amountsVisible={amountsVisible} />
       ) : (
         <p className="text-sm text-muted-foreground">
           Select a payment to review its details.
@@ -416,10 +432,23 @@ function PaymentDetailsDrawer({
   );
 }
 
+function displayDrawerAmount(
+  value: string | null | undefined,
+  amountsVisible: boolean,
+  fallback = "Not recorded",
+): string {
+  if (!value) {
+    return fallback;
+  }
+  return amountsVisible ? value : maskSensitiveAmount(value);
+}
+
 function PaymentDetailsContent({
   details,
+  amountsVisible,
 }: {
   details: AdminPaymentDetails;
+  amountsVisible: boolean;
 }) {
   const {payment} = details;
   const paymentMethodLabel = formatPaymentMethod(payment.paymentMethodType);
@@ -461,12 +490,17 @@ function PaymentDetailsContent({
           </div>
 
           <p className="mt-3 break-words text-3xl font-black tracking-tight tabular-nums text-primary-strong">
-            {payment.formattedAmount}
+            {amountsVisible
+              ? payment.formattedAmount
+              : maskSensitiveAmount(payment.formattedAmount)}
           </p>
 
           {payment.formattedCommissionAmount ? (
             <p className="mt-1 text-sm font-semibold tabular-nums text-muted-foreground">
-              FEASTA fee {payment.formattedCommissionAmount}
+              FEASTA fee{" "}
+              {amountsVisible
+                ? payment.formattedCommissionAmount
+                : maskSensitiveAmount(payment.formattedCommissionAmount)}
             </p>
           ) : null}
 
@@ -535,18 +569,18 @@ function PaymentDetailsContent({
             <DetailsGrid>
               <DetailField
                 label="Provider share"
-                value={
-                  details.providerFinance.earning.formattedEarningAmount ??
-                  "Not recorded"
-                }
+                value={displayDrawerAmount(
+                  details.providerFinance.earning.formattedEarningAmount,
+                  amountsVisible,
+                )}
                 numeric
               />
               <DetailField
                 label="Settled to provider"
-                value={
-                  details.providerFinance.settlement.formattedPaidOutAmount ??
-                  "Not recorded"
-                }
+                value={displayDrawerAmount(
+                  details.providerFinance.settlement.formattedPaidOutAmount,
+                  amountsVisible,
+                )}
                 numeric
               />
             </DetailsGrid>
@@ -585,7 +619,7 @@ function PaymentDetailsContent({
 
           <DetailsSection title="Refund information">
             <p className="px-4 py-3 text-sm font-bold text-foreground">
-              {refundMonitoringLabel(payment)}
+              {refundMonitoringLabel(payment, amountsVisible)}
             </p>
           </DetailsSection>
         </div>
@@ -746,8 +780,14 @@ function PaymentDetailsContent({
               </EmptyDetailMessage>
             )}
           </DetailsSection>
-          <AdminFinancialOverview details={details} />
-          <ProviderFinanceDetails details={details} />
+          <AdminFinancialOverview
+            details={details}
+            amountsVisible={amountsVisible}
+          />
+          <ProviderFinanceDetails
+            details={details}
+            amountsVisible={amountsVisible}
+          />
         </div>
       </details>
     </div>
@@ -756,8 +796,10 @@ function PaymentDetailsContent({
 
 function AdminFinancialOverview({
   details,
+  amountsVisible,
 }: {
   details: AdminPaymentDetails;
+  amountsVisible: boolean;
 }) {
   const summary = details.financialSummary;
   const payout = details.payoutAccount;
@@ -770,21 +812,28 @@ function AdminFinancialOverview({
             <DetailsGrid>
               <DetailField
                 label="Booking value"
-                value={summary.formattedBookingValue ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedBookingValue,
+                  amountsVisible,
+                )}
                 numeric
               />
 
               <DetailField
                 label="Total customer payments"
-                value={summary.formattedCollectedAmount ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedCollectedAmount,
+                  amountsVisible,
+                )}
                 numeric
               />
 
               <DetailField
                 label="Remaining customer balance"
-                value={
-                  summary.formattedRemainingCustomerBalance ?? "Not recorded"
-                }
+                value={displayDrawerAmount(
+                  summary.formattedRemainingCustomerBalance,
+                  amountsVisible,
+                )}
                 numeric
               />
 
@@ -846,19 +895,28 @@ function AdminFinancialOverview({
 
               <DetailField
                 label="Provider VAT accrued"
-                value={summary.formattedProviderVatAccrued ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedProviderVatAccrued,
+                  amountsVisible,
+                )}
                 numeric
               />
 
               <DetailField
                 label="Provider VAT reversed"
-                value={summary.formattedProviderVatReversed ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedProviderVatReversed,
+                  amountsVisible,
+                )}
                 numeric
               />
 
               <DetailField
                 label="Provider VAT net"
-                value={summary.formattedProviderVatNet ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedProviderVatNet,
+                  amountsVisible,
+                )}
                 numeric
               />
             </DetailsGrid>
@@ -889,19 +947,28 @@ function AdminFinancialOverview({
 
               <DetailField
                 label="FEASTA fees before refunds"
-                value={summary.formattedCommissionAccrued ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedCommissionAccrued,
+                  amountsVisible,
+                )}
                 numeric
               />
 
               <DetailField
                 label="Refunded FEASTA fees"
-                value={summary.formattedCommissionReversed ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedCommissionReversed,
+                  amountsVisible,
+                )}
                 numeric
               />
 
               <DetailField
                 label="Recorded FEASTA fees"
-                value={summary.formattedCommissionEarned ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedCommissionEarned,
+                  amountsVisible,
+                )}
                 numeric
               />
 
@@ -918,19 +985,28 @@ function AdminFinancialOverview({
 
               <DetailField
                 label="FEASTA VAT accrued"
-                value={summary.formattedPlatformVatAccrued ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedPlatformVatAccrued,
+                  amountsVisible,
+                )}
                 numeric
               />
 
               <DetailField
                 label="FEASTA VAT reversed"
-                value={summary.formattedPlatformVatReversed ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedPlatformVatReversed,
+                  amountsVisible,
+                )}
                 numeric
               />
 
               <DetailField
                 label="FEASTA VAT net"
-                value={summary.formattedPlatformVatNet ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  summary.formattedPlatformVatNet,
+                  amountsVisible,
+                )}
                 numeric
               />
             </DetailsGrid>
@@ -1076,8 +1152,10 @@ function booleanFinanceLabel(value: boolean | null): string {
 
 function ProviderFinanceDetails({
   details,
+  amountsVisible,
 }: {
   details: AdminPaymentDetails;
+  amountsVisible: boolean;
 }) {
   const {earning, settlement} = details.providerFinance;
 
@@ -1093,31 +1171,46 @@ function ProviderFinanceDetails({
 
             <DetailField
               label="Provider earning"
-              value={earning.formattedEarningAmount ?? "Not recorded"}
+              value={displayDrawerAmount(
+                earning.formattedEarningAmount,
+                amountsVisible,
+              )}
               numeric
             />
 
             <DetailField
               label="Pending"
-              value={earning.formattedPendingAmount ?? "Not recorded"}
+              value={displayDrawerAmount(
+                earning.formattedPendingAmount,
+                amountsVisible,
+              )}
               numeric
             />
 
             <DetailField
               label="Available for settlement"
-              value={earning.formattedAvailableAmount ?? "Not recorded"}
+              value={displayDrawerAmount(
+                earning.formattedAvailableAmount,
+                amountsVisible,
+              )}
               numeric
             />
 
             <DetailField
               label="Paid out"
-              value={earning.formattedPaidAmount ?? "Not recorded"}
+              value={displayDrawerAmount(
+                earning.formattedPaidAmount,
+                amountsVisible,
+              )}
               numeric
             />
 
             <DetailField
               label="Reversed"
-              value={earning.formattedReversedAmount ?? "Not recorded"}
+              value={displayDrawerAmount(
+                earning.formattedReversedAmount,
+                amountsVisible,
+              )}
               numeric
             />
 
@@ -1165,21 +1258,28 @@ function ProviderFinanceDetails({
 
               <DetailField
                 label="Net settlement"
-                value={
-                  settlement.formattedNetSettlementAmount ?? "Not recorded"
-                }
+                value={displayDrawerAmount(
+                  settlement.formattedNetSettlementAmount,
+                  amountsVisible,
+                )}
                 numeric
               />
 
               <DetailField
                 label="Reserved"
-                value={settlement.formattedReservedAmount ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  settlement.formattedReservedAmount,
+                  amountsVisible,
+                )}
                 numeric
               />
 
               <DetailField
                 label="Provider paid out"
-                value={settlement.formattedPaidOutAmount ?? "Not recorded"}
+                value={displayDrawerAmount(
+                  settlement.formattedPaidOutAmount,
+                  amountsVisible,
+                )}
                 numeric
               />
 
@@ -1230,15 +1330,20 @@ function ProviderFinanceDetails({
           />
         )}
       </DetailsSection>
-      <PayoutAttemptEvidence details={details} />
+      <PayoutAttemptEvidence
+        details={details}
+        amountsVisible={amountsVisible}
+      />
     </>
   );
 }
 
 function PayoutAttemptEvidence({
   details,
+  amountsVisible,
 }: {
   details: AdminPaymentDetails;
+  amountsVisible: boolean;
 }) {
   const {active, last} = details.providerFinance.payoutAttempts;
 
@@ -1257,7 +1362,11 @@ function PayoutAttemptEvidence({
       ) : (
         <div className="divide-y divide-border/70">
           {hasActive ? (
-            <PayoutAttemptCard title="Active payout attempt" attempt={active} />
+            <PayoutAttemptCard
+              title="Active payout attempt"
+              attempt={active}
+              amountsVisible={amountsVisible}
+            />
           ) : (
             <EmptyDetailMessage>
               No active payout attempt is currently referenced.
@@ -1265,7 +1374,11 @@ function PayoutAttemptEvidence({
           )}
 
           {hasLast && !sameAttempt ? (
-            <PayoutAttemptCard title="Last payout attempt" attempt={last} />
+            <PayoutAttemptCard
+              title="Last payout attempt"
+              attempt={last}
+              amountsVisible={amountsVisible}
+            />
           ) : null}
 
           <p className="px-4 py-2.5 text-xs leading-5 text-muted-foreground">
@@ -1280,9 +1393,11 @@ function PayoutAttemptEvidence({
 function PayoutAttemptCard({
   title,
   attempt,
+  amountsVisible,
 }: {
   title: string;
   attempt: AdminPaymentDetails["providerFinance"]["payoutAttempts"]["active"];
+  amountsVisible: boolean;
 }) {
   if (attempt.recordState === "not_found") {
     return (
@@ -1324,7 +1439,7 @@ function PayoutAttemptCard({
 
         <DetailField
           label="Amount"
-          value={attempt.formattedAmount ?? "Not recorded"}
+          value={displayDrawerAmount(attempt.formattedAmount, amountsVisible)}
           numeric
         />
 
@@ -1530,10 +1645,16 @@ function PaymentDetailsLoading() {
   );
 }
 
-export function refundMonitoringLabel(payment: AdminPayment): string {
+export function refundMonitoringLabel(
+  payment: AdminPayment,
+  amountsVisible = true,
+): string {
   if (payment.refundPending) return "Refund pending";
   if (payment.refundedAmountFormatted) {
-    return `${payment.status === "refunded" ? "Refunded" : "Partially refunded"}: ${payment.refundedAmountFormatted}`;
+    const displayedRefund = amountsVisible
+      ? payment.refundedAmountFormatted
+      : maskSensitiveAmount(payment.refundedAmountFormatted);
+    return `${payment.status === "refunded" ? "Refunded" : "Partially refunded"}: ${displayedRefund}`;
   }
   if (payment.status === "refunded") return "Refunded";
   if (payment.status === "partially_refunded") {

@@ -14,10 +14,6 @@ import {
   reconcileUncreditedSubscriptionPaymentsAction,
 } from "@/app/admin/payments/actions";
 import {
-  AdminWalletWithdrawDialog,
-  type AdminWalletWithdrawCopy,
-} from "@/components/admin/payments/admin-wallet-withdraw-dialog";
-import {
   paginateBoardRows,
 } from "@/components/admin/payments/board-table-pagination";
 import {
@@ -30,8 +26,11 @@ import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Select} from "@/components/ui/select";
-import {SensitiveAmount} from "@/components/ui/sensitive-amount";
-import {requestCompanySubscriptionWithdrawal} from "@/lib/admin/payments/admin-payment-client";
+import {
+  SensitiveAmount,
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import type {
   AdminSubscriberDetails,
   AdminSubscriberRow,
@@ -39,32 +38,15 @@ import type {
 } from "@/lib/admin/subscriptions/admin-subscription-types";
 import {cn} from "@/lib/utils";
 
-type SubSectionId = "subscribers" | "payments" | "withdrawals";
-
-const SUBSCRIPTION_WITHDRAW_COPY: AdminWalletWithdrawCopy = {
-  idPrefix: "subscription",
-  title: "Withdraw provider subscription funds",
-  successTitle: "Subscription withdrawal recorded",
-  description:
-    "Simulated cash-out from FEASTA's dedicated provider subscription wallet. Destination details are used once and stored only in masked form.",
-  successDescription:
-    "This was a simulated payout. Available provider subscription funds were deducted without affecting booking service fees.",
-  emptyBalanceError:
-    "There are no available provider subscription funds to withdraw.",
-  exceedsBalanceError:
-    "Withdrawal amount cannot exceed available provider subscription funds.",
-  genericFailureError:
-    "The subscription withdrawal could not be completed.",
-  withdrawAllAriaLabel: "Withdraw all available provider subscription funds",
-  customAmountAriaLabel:
-    "Custom provider subscription withdrawal amount in pesos",
-};
+type SubSectionId = "subscribers" | "payments";
 
 type ProviderSubscriptionsBoardProps = {
   board: AdminSubscriptionsBoard;
   loading: boolean;
   error?: string;
   embedded?: boolean;
+  amountsVisible?: boolean;
+  onToggleAmountsVisible?: () => void;
   onRefresh: () => void;
 };
 
@@ -133,10 +115,19 @@ export function ProviderSubscriptionsBoard({
   loading,
   error,
   embedded = false,
+  amountsVisible: controlledAmountsVisible,
+  onToggleAmountsVisible,
   onRefresh,
 }: ProviderSubscriptionsBoardProps) {
   const [section, setSection] = useState<SubSectionId>("subscribers");
-  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [localAmountsVisible, setLocalAmountsVisible] = useState(false);
+  const isAmountsControlled = controlledAmountsVisible !== undefined;
+  const amountsVisible = isAmountsControlled
+    ? controlledAmountsVisible
+    : localAmountsVisible;
+  const handleToggleAmountsVisible = isAmountsControlled
+    ? onToggleAmountsVisible
+    : () => setLocalAmountsVisible((current) => !current);
 
   const [subscriberSearch, setSubscriberSearch] = useState("");
   const [tierFilter, setTierFilter] = useState<string>("all");
@@ -146,8 +137,6 @@ export function ProviderSubscriptionsBoard({
   const [paymentSearch, setPaymentSearch] = useState("");
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<string>("all");
   const [paymentPage, setPaymentPage] = useState(0);
-
-  const [withdrawalPage, setWithdrawalPage] = useState(0);
 
   const [selectedSubscriber, setSelectedSubscriber] =
     useState<AdminSubscriberRow | null>(null);
@@ -248,8 +237,11 @@ export function ProviderSubscriptionsBoard({
   const filteredSubscribers = useMemo(() => {
     const query = subscriberSearch.trim().toLowerCase();
     return board.subscribers.filter((row) => {
-      if (tierFilter !== "all" && row.effectiveTier !== tierFilter) {
-        return false;
+      if (tierFilter !== "all") {
+        const rowPlanId = row.planId ?? row.effectiveTier;
+        if (row.effectiveTier !== tierFilter && rowPlanId !== tierFilter) {
+          return false;
+        }
       }
       if (statusFilter !== "all" && row.effectiveStatus !== statusFilter) {
         return false;
@@ -258,10 +250,27 @@ export function ProviderSubscriptionsBoard({
       return (
         row.providerName.toLowerCase().includes(query) ||
         row.providerId.toLowerCase().includes(query) ||
-        (row.providerEmail?.toLowerCase().includes(query) ?? false)
+        (row.providerEmail?.toLowerCase().includes(query) ?? false) ||
+        (row.planName?.toLowerCase().includes(query) ?? false)
       );
     });
   }, [board.subscribers, statusFilter, subscriberSearch, tierFilter]);
+
+  const planFilterOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const row of board.subscribers) {
+      if (row.planId && row.planName) {
+        seen.set(row.planId, row.planName);
+      }
+    }
+    if (seen.size > 0) {
+      return [...seen.entries()].map(([value, label]) => ({value, label}));
+    }
+    return board.availableSubscriberTiers.map((tier) => ({
+      value: tier,
+      label: tier === "premium" ? "Premium" : "Basic",
+    }));
+  }, [board.availableSubscriberTiers, board.subscribers]);
 
   const filteredPayments = useMemo(() => {
     const query = paymentSearch.trim().toLowerCase();
@@ -283,10 +292,6 @@ export function ProviderSubscriptionsBoard({
     subscriberPage,
   );
   const paymentPagination = paginateBoardRows(filteredPayments, paymentPage);
-  const withdrawalPagination = paginateBoardRows(
-    board.withdrawals,
-    withdrawalPage,
-  );
 
   const busy = loading || isReconciling;
 
@@ -310,9 +315,9 @@ export function ProviderSubscriptionsBoard({
             Provider subscriptions
           </h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-            100% of provider Premium subscription revenue settles to FEASTA&apos;s
-            dedicated subscription wallet (separate from booking service fees).
-            Current admin catalog: Premium{" "}
+            100% of provider subscription revenue settles directly to
+            FEASTA&apos;s linked PayMongo account (separate from booking service
+            fees). Current admin catalog: Premium{" "}
             <strong className="font-semibold text-foreground">
               {board.catalog.formattedPremiumPrice}
             </strong>{" "}
@@ -327,8 +332,14 @@ export function ProviderSubscriptionsBoard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!isAmountsControlled ? (
+            <SensitiveAmountsToggleButton
+              visible={amountsVisible}
+              onToggle={() => setLocalAmountsVisible((current) => !current)}
+            />
+          ) : null}
           <Button asChild variant="secondary" size="compact">
-            <Link href="/admin/file-maintenance">
+            <Link href="/admin/file-maintenance?tab=subscriptions">
               <SlidersHorizontal aria-hidden="true" className="size-4" />
               Manage plan settings
             </Link>
@@ -392,15 +403,16 @@ export function ProviderSubscriptionsBoard({
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-base font-bold">
-              FEASTA provider subscription wallet
+              FEASTA provider subscription revenue
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              Isolated from booking service fees so customer booking refunds
-              never affect subscription revenue.
+              Settled directly to FEASTA&apos;s linked PayMongo account and
+              isolated from booking service fees so customer refunds never
+              affect subscription revenue.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {board.stats.uncreditedPaidCount > 0 ? (
+          {board.stats.uncreditedPaidCount > 0 ? (
+            <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 size="compact"
@@ -412,49 +424,24 @@ export function ProviderSubscriptionsBoard({
                   ? "Syncing..."
                   : `Sync ${board.stats.uncreditedPaidCount} uncredited checkout${board.stats.uncreditedPaidCount === 1 ? "" : "s"}`}
               </Button>
-            ) : null}
-            <Button
-              type="button"
-              size="compact"
-              variant="secondary"
-              disabled={busy || board.wallet.availableBalanceInCentavos <= 0}
-              onClick={() => setWithdrawOpen(true)}
-            >
-              Withdraw subscription funds
-            </Button>
-          </div>
+            </div>
+          ) : null}
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-4">
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Available:</span>
-            <strong className="font-bold text-foreground">
-              <SensitiveAmount
-                label="subscription available balance"
-                value={board.wallet.formattedAvailableBalance}
-              />
-            </strong>
-          </div>
+        <div className="grid gap-2 sm:grid-cols-3">
           <div className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">Total collected:</span>
-            <strong className="font-bold text-foreground">
+            <strong className="font-bold text-primary">
               <SensitiveAmount
                 label="subscription total collected"
                 value={board.wallet.formattedTotalCollected}
+                visible={amountsVisible}
+                showToggle={false}
               />
             </strong>
           </div>
           <div className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Withdrawn:</span>
-            <strong className="font-bold text-foreground">
-              <SensitiveAmount
-                label="subscription withdrawn total"
-                value={board.wallet.formattedWithdrawn}
-              />
-            </strong>
-          </div>
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Active Premium:</span>
+            <span className="text-muted-foreground">Active paid plans:</span>
             <strong className="font-bold tabular-nums text-primary">
               {board.stats.activePremiumCount}
             </strong>
@@ -463,6 +450,12 @@ export function ProviderSubscriptionsBoard({
                 (+{board.stats.graceCount} grace)
               </span>
             ) : null}
+          </div>
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Paid checkouts:</span>
+            <strong className="font-bold tabular-nums text-foreground">
+              {board.stats.paidPaymentCount}
+            </strong>
           </div>
         </div>
       </div>
@@ -483,11 +476,6 @@ export function ProviderSubscriptionsBoard({
               id: "payments" as const,
               label: "Subscription payments",
               count: board.payments.length,
-            },
-            {
-              id: "withdrawals" as const,
-              label: "Withdrawal history",
-              count: board.withdrawals.length,
             },
           ] as const
         ).map((tab) => {
@@ -543,9 +531,9 @@ export function ProviderSubscriptionsBoard({
               }}
             >
               <option value="all">All tiers</option>
-              {board.availableSubscriberTiers.map((tier) => (
-                <option key={tier} value={tier}>
-                  {tier === "premium" ? "Premium" : "Basic"}
+              {planFilterOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
                 </option>
               ))}
             </Select>
@@ -630,9 +618,10 @@ export function ProviderSubscriptionsBoard({
                               />
                             ) : null}
                             <span>
-                              {row.effectiveTier === "premium"
-                                ? "Premium"
-                                : "Basic"}
+                              {row.planName ??
+                                (row.effectiveTier === "premium"
+                                  ? "Premium"
+                                  : "Basic")}
                             </span>
                           </span>
                         </Badge>
@@ -666,7 +655,9 @@ export function ProviderSubscriptionsBoard({
                           : `${row.publishedPackageCount} / ${row.maxPublishedPackages}`}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 font-bold tabular-nums text-primary">
-                        {row.formattedTotalPaid}
+                        {amountsVisible
+                          ? row.formattedTotalPaid
+                          : maskSensitiveAmount(row.formattedTotalPaid)}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5 text-right">
                         <Button
@@ -795,7 +786,9 @@ export function ProviderSubscriptionsBoard({
                           </Badge>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5 font-bold tabular-nums text-primary">
-                          {payment.formattedAmount}
+                          {amountsVisible
+                            ? payment.formattedAmount
+                            : maskSensitiveAmount(payment.formattedAmount)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -849,117 +842,14 @@ export function ProviderSubscriptionsBoard({
         </div>
       ) : null}
 
-      {section === "withdrawals" ? (
-        <div className="grid gap-3">
-          {board.withdrawals.length === 0 ? (
-            <p
-              className="rounded-xl border border-dashed border-border bg-secondary/40 px-4 py-5 text-sm text-muted-foreground"
-              role="status"
-            >
-              No FEASTA provider subscription withdrawals recorded yet.
-            </p>
-          ) : (
-            <div className="overflow-x-auto overscroll-x-contain rounded-xl border border-border bg-card">
-              <table className="w-full min-w-[36rem] border-collapse text-left text-sm">
-                <caption className="sr-only">
-                  FEASTA provider subscription withdrawal history
-                </caption>
-                <thead className="border-b border-border bg-secondary text-foreground">
-                  <tr>
-                    <th scope="col" className="px-4 py-3 font-bold">
-                      Amount
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-bold">
-                      Destination
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-bold">
-                      Withdrawn
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-bold">
-                      Status
-                    </th>
-                    <th scope="col" className="px-4 py-3 font-bold">
-                      Reference
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/70">
-                  {withdrawalPagination.pageRows.map((item) => (
-                    <tr
-                      key={item.withdrawalId}
-                      className="hover:bg-table-hover"
-                    >
-                      <td className="whitespace-nowrap px-4 py-3.5 font-bold tabular-nums text-primary">
-                        {item.formattedAmount}
-                      </td>
-                      <td className="px-4 py-3.5 align-top">
-                        <p className="font-semibold">
-                          {item.destinationType === "gcash"
-                            ? "GCash"
-                            : "Bank transfer"}
-                        </p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          {item.accountName}
-                        </p>
-                        <p className="mt-0.5 break-all text-xs text-muted-foreground">
-                          {item.destinationSummary}
-                        </p>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3.5">
-                        <TableDateTime value={item.completedAt} />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3.5">
-                        <Badge
-                          tone="success"
-                          shape="rounded"
-                          size="compact"
-                          className="border-success/25"
-                        >
-                          {item.status}
-                        </Badge>
-                      </td>
-                      <td
-                        className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-muted-foreground"
-                        title={item.withdrawalId}
-                      >
-                        {paymentReferenceLabel({paymentId: item.withdrawalId})}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="border-t border-border px-4 py-3">
-                <CursorPagination
-                  previousCursor={withdrawalPagination.previousCursor}
-                  nextCursor={withdrawalPagination.nextCursor}
-                  onPrevious={setWithdrawalPage}
-                  onNext={setWithdrawalPage}
-                  pageLabel={withdrawalPagination.pageLabel}
-                  loading={loading}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      <AdminWalletWithdrawDialog
-        open={withdrawOpen}
-        availableAmountInCentavos={board.wallet.availableBalanceInCentavos}
-        copy={SUBSCRIPTION_WITHDRAW_COPY}
-        onSubmitWithdrawal={(payload) =>
-          requestCompanySubscriptionWithdrawal(payload)
-        }
-        onOpenChange={setWithdrawOpen}
-        onCompleted={onRefresh}
-      />
-
       <ProviderSubscriptionDetailsDrawer
         subscriber={selectedSubscriber}
         details={subscriberDetails}
         open={drawerOpen}
         loading={detailsLoading}
         error={detailsError}
+        amountsVisible={amountsVisible}
+        onToggleAmountsVisible={handleToggleAmountsVisible}
         onOpenChange={handleDrawerOpenChange}
         onRetry={() => {
           if (selectedSubscriber) {

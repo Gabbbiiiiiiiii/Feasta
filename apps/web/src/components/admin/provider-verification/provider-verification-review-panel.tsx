@@ -309,15 +309,27 @@ function ProviderVerificationReviewPanel({
           )}
         </section>
 
-        <details className="rounded-xl border border-border bg-card p-4 shadow-xs">
-          <summary className="cursor-pointer text-sm font-bold text-foreground">
-            Additional business information
+        <details
+          open={application.taxProfile?.pendingUpdate ? true : undefined}
+          className="rounded-xl border border-border bg-card p-4 shadow-xs"
+        >
+          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm font-bold text-foreground">
+            <span>Additional business information</span>
+            {application.taxProfile?.pendingUpdate ? (
+              <span className="inline-flex items-center rounded-full border border-warning/30 bg-warning-subtle px-2.5 py-0.5 text-xs font-semibold text-warning">
+                Tax update requested
+              </span>
+            ) : null}
           </summary>
           <p className="mt-1.5 text-xs text-muted-foreground">
             Tax information is separate from provider approval.
           </p>
           <div className="mt-3">
-            <TaxProfileReviewSection providerId={application.providerId} taxProfile={application.taxProfile} />
+            <TaxProfileReviewSection
+              providerId={application.providerId}
+              taxProfile={application.taxProfile}
+              onUpdated={onUpdated}
+            />
           </div>
         </details>
       </div>
@@ -477,6 +489,7 @@ function ProviderVerificationReviewPanel({
 function TaxProfileReviewSection({
   providerId,
   taxProfile,
+  onUpdated,
 }: {
   providerId: string;
 
@@ -484,6 +497,8 @@ function TaxProfileReviewSection({
     ProviderVerificationReviewDetail[
       "taxProfile"
     ];
+
+  onUpdated?: () => void;
 }) {
   const router =
     useRouter();
@@ -540,6 +555,13 @@ function TaxProfileReviewSection({
       </section>
     );
   }
+
+  const isPendingUpdate =
+    taxProfile.verificationStatus === "verified" &&
+    taxProfile.pendingUpdate != null;
+
+  const canReview =
+    taxProfile.verificationStatus === "pending" || isPendingUpdate;
 
   const requiresReason =
     pendingAction ===
@@ -608,14 +630,23 @@ function TaxProfileReviewSection({
 
       setReason("");
 
-      feastaToast.success(
-        result.verificationStatus ===
-          "verified"
-          ? "Provider tax profile verified."
-          : "Provider tax profile rejected.",
-      );
+      if (isPendingUpdate || result.reviewKind === "update") {
+        feastaToast.success(
+          pendingAction === "verify"
+            ? "Provider tax profile update approved."
+            : "Provider tax profile update rejected. Verified profile kept active.",
+        );
+      } else {
+        feastaToast.success(
+          result.verificationStatus ===
+            "verified"
+            ? "Provider tax profile verified."
+            : "Provider tax profile rejected.",
+        );
+      }
 
       router.refresh();
+      onUpdated?.();
     } catch (caught) {
       const message =
         caught instanceof Error
@@ -708,6 +739,63 @@ function TaxProfileReviewSection({
         />
       </DetailFieldList>
 
+      {taxProfile.pendingUpdate ? (
+        <div className="mt-4 grid gap-3 rounded-lg border border-warning/40 bg-warning-subtle p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-bold text-foreground">
+              Requested tax profile update
+            </h4>
+            <span className="text-xs font-medium text-muted-foreground">
+              Requested {taxProfile.pendingUpdate.submittedAt}
+            </span>
+          </div>
+
+          <p className="text-xs leading-5 text-muted-foreground">
+            The currently verified tax profile above stays active until you
+            approve this update. Rejecting keeps the verified profile active.
+          </p>
+
+          <DetailFieldList className="rounded-lg border border-border/70 bg-card/80 p-3">
+            <Detail
+              label={
+                taxProfile.pendingUpdate.birRegisteredName !==
+                taxProfile.birRegisteredName
+                  ? "Requested BIR registered name (changed)"
+                  : "Requested BIR registered name"
+              }
+              value={taxProfile.pendingUpdate.birRegisteredName}
+            />
+            <Detail
+              label={
+                taxProfile.pendingUpdate.tin !== taxProfile.tin
+                  ? "Requested TIN (changed)"
+                  : "Requested TIN"
+              }
+              value={taxProfile.pendingUpdate.tin}
+            />
+            <Detail
+              label={
+                taxProfile.pendingUpdate.taxType !== taxProfile.taxType
+                  ? "Requested tax classification (changed)"
+                  : "Requested tax classification"
+              }
+              value={humanize(taxProfile.pendingUpdate.taxType)}
+            />
+            <Detail
+              label="Provider reason for update"
+              value={taxProfile.pendingUpdate.reason}
+            />
+          </DetailFieldList>
+        </div>
+      ) : null}
+
+      {!taxProfile.pendingUpdate && taxProfile.lastUpdateRejection ? (
+        <p className="mt-4 rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+          Last update request rejected ({taxProfile.lastUpdateRejection.rejectedAt}):{" "}
+          {taxProfile.lastUpdateRejection.reason}
+        </p>
+      ) : null}
+
       {taxProfile
         .rejectionReason ? (
         <p className="mt-4 rounded-lg border border-destructive/30 bg-destructive-subtle p-3 text-sm">
@@ -724,9 +812,7 @@ function TaxProfileReviewSection({
         suspend the provider account.
       </p>
 
-      {taxProfile
-        .verificationStatus ===
-      "pending" ? (
+      {canReview ? (
         <>
           <label
             htmlFor="provider-tax-review-reason"
@@ -749,13 +835,18 @@ function TaxProfileReviewSection({
                     .value,
                 )
               }
-              placeholder="Optional for verification. Required when rejecting a tax profile."
+              placeholder={
+                isPendingUpdate
+                  ? "Optional when approving update. Required when rejecting."
+                  : "Optional for verification. Required when rejecting a tax profile."
+              }
             />
           </label>
 
           <p className="mt-2 text-sm text-muted-foreground">
-            Rejection requires at least 10 characters. Verification may be
-            recorded without a note.
+            {isPendingUpdate
+              ? "Rejection requires at least 10 characters. Approval replaces the verified tax details for future bookings."
+              : "Rejection requires at least 10 characters. Verification may be recorded without a note."}
           </p>
 
           {error ? (
@@ -783,7 +874,7 @@ function TaxProfileReviewSection({
               <CheckCircle2
                 aria-hidden="true"
               />
-              Verify Tax Profile
+              {isPendingUpdate ? "Approve Tax Update" : "Verify Tax Profile"}
             </Button>
 
             <Button
@@ -801,15 +892,15 @@ function TaxProfileReviewSection({
               <XCircle
                 aria-hidden="true"
               />
-              Reject Tax Profile
+              {isPendingUpdate ? "Reject Tax Update" : "Reject Tax Profile"}
             </Button>
           </div>
         </>
       ) : (
         <p className="mt-4 text-sm text-muted-foreground">
-          No tax-profile transition is available from this status. A rejected
-          provider may correct and resubmit the tax profile from the provider
-          workspace.
+          No tax-profile transition is available from this status. A verified
+          provider may request an update, and a rejected provider may correct
+          and resubmit from the provider workspace.
         </p>
       )}
 
@@ -827,22 +918,31 @@ function TaxProfileReviewSection({
           }
         }}
         title={
-          pendingAction ===
-            "verify"
-            ? "Verify this tax profile?"
-            : "Reject this tax profile?"
+          isPendingUpdate
+            ? pendingAction === "verify"
+              ? "Approve this tax profile update?"
+              : "Reject this tax profile update?"
+            : pendingAction === "verify"
+              ? "Verify this tax profile?"
+              : "Reject this tax profile?"
         }
         description={
-          pendingAction ===
-            "verify"
-            ? "This marks only the provider tax profile as verified. It does not approve the provider account."
-            : "This marks only the provider tax profile as rejected and allows the provider to correct and resubmit it."
+          isPendingUpdate
+            ? pendingAction === "verify"
+              ? "This replaces the provider's active verified tax details for future bookings. It does not change provider approval."
+              : "This rejects only the requested update. The provider's currently verified tax profile remains active."
+            : pendingAction === "verify"
+              ? "This marks only the provider tax profile as verified. It does not approve the provider account."
+              : "This marks only the provider tax profile as rejected and allows the provider to correct and resubmit it."
         }
         confirmLabel={
-          pendingAction ===
-            "verify"
-            ? "Verify Tax Profile"
-            : "Reject Tax Profile"
+          isPendingUpdate
+            ? pendingAction === "verify"
+              ? "Approve Tax Update"
+              : "Reject Tax Update"
+            : pendingAction === "verify"
+              ? "Verify Tax Profile"
+              : "Reject Tax Profile"
         }
         destructive={
           pendingAction ===

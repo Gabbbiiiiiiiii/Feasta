@@ -121,7 +121,7 @@ export default async function ProviderReportsPage({
       label: "Analytics",
       href: "/provider/reports?tab=analytics",
       icon: BarChart3,
-      showPremiumBadge: !workspace.premiumActive,
+      showPremiumBadge: workspace.features.analyticsLevel !== "detailed",
     },
   ];
 

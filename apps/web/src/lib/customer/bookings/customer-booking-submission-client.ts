@@ -27,7 +27,6 @@ export type BookingMenuSelectionInput = {
 };
 
 type SubmitBookingRequestBase = {
-  agreementAcknowledgements?: readonly {providerId: string; agreementKey: string}[];
   clientRequestId: string;
   providerId: string;
 
@@ -218,7 +217,7 @@ type SubmissionJournal = {
 
 async function bookingSelectionKey(input: SubmitBookingRequestInput): Promise<string> {
   const selection = Object.fromEntries(Object.entries(input)
-    .filter(([key]) => !["clientRequestId", "policyAcknowledgements", "agreementAcknowledgements"].includes(key))
+    .filter(([key]) => !["clientRequestId", "policyAcknowledgements"].includes(key))
     .sort(([left], [right]) => left.localeCompare(right)));
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(selection)));
   return `selection:${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("")}`;
@@ -473,9 +472,6 @@ function normalizeBookingSubmissionError(
       new Error(BOOKING_SUBMISSION_DEADLINE_NOTICE),
       {reason: agreementReason},
     );
-  }
-  if (agreementReason === "BOOKING_PAYMENT_AGREEMENT_CHANGED" || agreementReason === "BOOKING_PAYMENT_AGREEMENT_REQUIRED") {
-    return Object.assign(new Error("Booking terms changed. Review and acknowledge the current agreement again."), {reason: agreementReason});
   }
 
   const refundPolicyReason = bookingRefundPolicyReason(error);

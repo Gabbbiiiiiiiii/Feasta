@@ -1,7 +1,7 @@
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {act, render, screen, waitFor, within} from "@testing-library/react";
+import {act, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
@@ -216,7 +216,7 @@ describe("provider booking payments workspace", () => {
     expect(screen.queryByRole("button", {name: /Set up payouts|Continue payout setup/i})).not.toBeInTheDocument();
   });
 
-  it("renders the provider finance live balance cards and hides legacy escrow UI on ProviderFinancePanel", () => {
+  it("defaults ProviderFinancePanel to Last 30 days with hidden amounts by default and no legacy pre-split note", () => {
     render(
       <ProviderFinancePanel
         initialFinance={{
@@ -241,6 +241,16 @@ describe("provider booking payments workspace", () => {
             availableAmountInCentavos: 250_000,
             paidAmountInCentavos: 1_500_000,
             reversedAmountInCentavos: 100_000,
+          },
+          last30DaysSummary: {
+            periodLabel: "Nov 11, 2026 – Dec 10, 2026",
+            earningSummary: {
+              pendingAmountInCentavos: 0,
+              availableAmountInCentavos: 0,
+              paidAmountInCentavos: 1_020_000,
+              reversedAmountInCentavos: 0,
+            },
+            settlementPaidOutInCentavos: 1_020_000,
           },
           earnings: [],
           settlementSummary: {
@@ -280,11 +290,28 @@ describe("provider booking payments workspace", () => {
       />,
     );
 
-    expect(screen.getByText("All-time summary")).toBeVisible();
+    expect(screen.getByRole("button", {name: "Last 30 days"})).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", {name: "All time"})).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByLabelText("Total Net Earnings")).toHaveTextContent("₱••••••");
+    expect(screen.getByLabelText("Direct Payouts Settled")).toHaveTextContent("₱••••••");
+    expect(screen.getByLabelText("Refund Reversals")).toHaveTextContent("₱••••••");
+    expect(screen.queryByText(/legacy pre-split records/i)).not.toBeInTheDocument();
+
+    // Clicking the single section toggle reveals Last 30 days amounts across all cards (no per-card eye buttons).
+    expect(screen.queryByRole("button", {name: "Show Total Net Earnings"})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: "Show amounts"}));
+    expect(screen.getByRole("button", {name: "Hide amounts"})).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Total Net Earnings")).toHaveTextContent("10,200.00");
+    expect(screen.getByLabelText("Direct Payouts Settled")).toHaveTextContent("10,200.00");
+    expect(screen.getByLabelText("Refund Reversals")).toHaveTextContent("0.00");
+
+    // Switching to All time displays full totals without legacy pre-split note.
+    fireEvent.click(screen.getByRole("button", {name: "All time"}));
     expect(screen.getByLabelText("Total Net Earnings")).toHaveTextContent("22,500.00");
     expect(screen.getByLabelText("Direct Payouts Settled")).toHaveTextContent("15,000.00");
     expect(screen.getByLabelText("Refund Reversals")).toHaveTextContent("1,000.00");
-    expect(screen.getByText(/legacy pre-split records/i)).toBeVisible();
+    expect(screen.queryByText(/legacy pre-split records/i)).not.toBeInTheDocument();
+
     expect(screen.queryByLabelText("Pending release")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Pending earnings (legacy escrow)")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Available earnings (legacy escrow)")).not.toBeInTheDocument();

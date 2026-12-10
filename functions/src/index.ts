@@ -85,6 +85,7 @@ export {
   updateProviderBusinessProfile,
 } from "./providers/update-provider-business-profile.js";
 export {
+  requestProviderTaxProfileUpdate,
   reviewProviderTaxProfile,
   submitProviderTaxProfile,
 } from "./providers/provider-tax-profile.js";

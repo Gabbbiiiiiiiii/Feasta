@@ -55,6 +55,8 @@ function request(
     },
     amount: 1000,
     downPaymentAmount: 1000,
+    providerNetAmount: 1000,
+    commissionAmount: 0,
     paymentPolicy: "full_payment",
     downPaymentPercentage: 100,
     rejectionReason: null,

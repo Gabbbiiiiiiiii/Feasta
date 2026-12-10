@@ -81,7 +81,7 @@ export async function requireCustomerPackageV2(tx: Transaction,
     approvedCategoryCodes: provider.serviceCategories, catalog: occasions.map(o => ({...o}))})) unavailable();
   const input = Object.fromEntries(fields.filter(k => Object.hasOwn(data, k))
     .map(k => [k, data[k]]));
-  const parsed = parseV2DraftWrite({...input, idempotencyKey: "server_customer_read_v2"}, false);
+  const parsed = parseV2DraftWrite({...input, idempotencyKey: "server_customer_read_v2"}, false, {allowEmptyDescription: true});
   return {...parsed.base, ...parsed.offer, ...resolved, sharedContractVersion: 2,
     ...(data.offerStructure !== undefined ? {offerStructure: data.offerStructure} : {}),
     ...(data.packageStyle !== undefined ? {packageStyle: data.packageStyle} : {}),

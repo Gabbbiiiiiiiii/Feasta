@@ -1,10 +1,12 @@
 import "server-only";
 
+import {createHash} from "node:crypto";
 import {
   FieldValue,
   Timestamp,
   type DocumentData,
   type QueryDocumentSnapshot,
+  type Transaction,
 } from "firebase-admin/firestore";
 
 import {
@@ -17,6 +19,89 @@ import {adminDb} from "@/lib/firebase/admin";
 
 const NOTIFICATIONS_COLLECTION = "notifications";
 const SAFE_NOTIFICATION_ID = /^[A-Za-z0-9_-]{1,128}$/u;
+const ADMIN_RECIPIENT_LIMIT = 100;
+
+/**
+ * Bounded active-admin recipient lookup for Next.js server actions that settle
+ * admin-owned events (for example, provider subscription payments/cancellations).
+ */
+export async function listActiveAdminUserIdsServer(): Promise<string[]> {
+  const snapshot = await adminDb
+    .collection("users")
+    .where("role", "==", "admin")
+    .limit(ADMIN_RECIPIENT_LIMIT)
+    .get();
+
+  return snapshot.docs
+    .filter((doc) => {
+      const data = doc.data();
+      return (
+        data.role === "admin" &&
+        data.accountStatus === "active" &&
+        data.isActive !== false &&
+        data.isBlocked !== true &&
+        data.isDeleted !== true
+      );
+    })
+    .map((doc) => doc.id);
+}
+
+/**
+ * Deterministic ID matching functions/src/shared/admin-recipients.ts so web
+ * server actions and Cloud Functions never create duplicate admin alerts.
+ */
+export function adminNotificationDocumentIdServer(
+  scope: string,
+  entityId: string,
+  adminId: string,
+): string {
+  const digest = createHash("sha256")
+    .update(JSON.stringify(["admin_notify", scope, entityId, adminId]))
+    .digest("hex");
+  return `adm_${digest}`;
+}
+
+export function notifyActiveAdminsInTransactionServer(
+  transaction: Transaction,
+  adminIds: readonly string[],
+  input: {
+    scope: string;
+    entityId: string;
+    title: string;
+    message: string;
+    type: string;
+    relatedCollection: string;
+    relatedId: string;
+    metadata?: Record<string, unknown>;
+  },
+): void {
+  const uniqueAdminIds = [...new Set(adminIds)];
+  const timestamp = FieldValue.serverTimestamp();
+  for (const adminId of uniqueAdminIds) {
+    const id = adminNotificationDocumentIdServer(
+      input.scope,
+      input.entityId,
+      adminId,
+    );
+    transaction.set(
+      adminDb.collection(NOTIFICATIONS_COLLECTION).doc(id),
+      {
+        userId: adminId,
+        title: input.title,
+        message: input.message,
+        type: input.type,
+        relatedId: input.relatedId,
+        relatedCollection: input.relatedCollection,
+        metadata: input.metadata ?? {},
+        isRead: false,
+        readAt: null,
+        deliveryStatus: "pending",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+    );
+  }
+}
 
 
 

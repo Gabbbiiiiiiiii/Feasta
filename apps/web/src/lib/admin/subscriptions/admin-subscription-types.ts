@@ -5,6 +5,16 @@ import type {
   ProviderSubscriptionTier,
 } from "@feasta/shared-types";
 
+export type AdminSubscriptionPlanOption = {
+  planId: string;
+  name: string;
+  kind: "free_base" | "paid";
+  status: "active" | "archived";
+  priceInCentavos: number;
+  formattedPrice: string;
+  isFeatured: boolean;
+};
+
 export type AdminSubscriptionCatalogSummary = {
   catalogVersion: number;
   billingPeriodDays: number;
@@ -21,6 +31,7 @@ export type AdminSubscriptionCatalogSummary = {
   premiumMaxPackageGalleryImages: number;
   premiumDiscoveryBoostWeight: number;
   updatedAt: string | null;
+  availablePlans?: AdminSubscriptionPlanOption[];
 };
 
 export type AdminSubscriptionWalletSummary = {
@@ -57,6 +68,8 @@ export type AdminSubscriberRow = {
   effectiveStatus: ProviderSubscriptionStatus;
   storedTier: ProviderSubscriptionTier;
   storedStatus: ProviderSubscriptionStatus;
+  planId?: string;
+  planName?: string;
   premiumFeaturesActive: boolean;
   currentPeriodStartAt: string | null;
   currentPeriodEndAt: string | null;
@@ -84,6 +97,8 @@ export type AdminSubscriptionPaymentRow = {
   providerId: string;
   providerName: string;
   tier: ProviderSubscriptionTier;
+  planId?: string;
+  planName?: string;
   usingIntro: boolean;
   amountInCentavos: number;
   formattedAmount: string;
@@ -127,6 +142,7 @@ export type AdminSubscriberDetails = {
 
 export type GrantComplimentaryPremiumInput = {
   providerId: string;
+  planId?: string;
   days: number;
   reason: string;
 };

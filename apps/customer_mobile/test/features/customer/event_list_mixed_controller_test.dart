@@ -5,7 +5,7 @@ import 'package:feasta/features/authentication/data/repositories/feasta_reposito
 import 'package:feasta/features/customer/event_list/event_list_submission_controller.dart';
 import 'package:feasta/shared/models/customer_event_list.dart';
 import 'package:feasta/shared/models/feasta_models.dart';
-import 'booking_agreement_fixtures.dart';
+import 'booking_disclosure_fixtures.dart';
 import 'booking_refund_policy_test.dart' show refundFixture;
 import 'event_list_submission_test.dart' show submissionEntry, SubmissionMemory;
 
@@ -69,11 +69,8 @@ void main() {
         if (name == 'getMultiProviderBookingDisclosures') {
           return {
             'agreements': [
-              for (var i = 0; i < entries.length; i++)
-                agreementFixture(
-                  provider: entries[i].providerId,
-                  keyCharacter: String.fromCharCode(97 + i),
-                ),
+              for (final e in entries)
+                serverAmountDisclosure(provider: e.providerId),
             ],
             'refundPolicies': {
               'rolloutMode': 'required',
@@ -98,9 +95,6 @@ void main() {
   });
   tearDown(() => controller.dispose());
   void accept() {
-    for (final a in controller.agreements) {
-      controller.acceptAgreement(a, true);
-    }
     for (final p in controller.policies) {
       controller.acceptPolicy(p, true);
     }
@@ -123,9 +117,6 @@ void main() {
         await controller.prepare(entries);
         accept();
         final id = controller.requestId;
-        final expectedAgreements = controller.agreements
-            .map((a) => a.acknowledgement)
-            .toList();
         final expectedPolicies = controller.policies
             .map((p) => p.acknowledgement)
             .toList();
@@ -134,7 +125,7 @@ void main() {
         expect(controller.requestId, id);
         expect(controller.result, isNotNull);
         final payload = calls.last.$2;
-        expect(payload['agreementAcknowledgements'], expectedAgreements);
+        expect(payload.containsKey('agreementAcknowledgements'), isFalse);
         expect(payload['policyAcknowledgements'], expectedPolicies);
         expect(payload['submission']['schemaVersion'], 2);
         for (final row in payload['submission']['selections'] as List) {
@@ -169,7 +160,7 @@ void main() {
       await controller.prepare(entries);
       expect(calls, isEmpty);
       expect(controller.ready, isFalse);
-      expect(controller.agreements, isEmpty);
+      expect(controller.policies, isEmpty);
       expect(controller.result, isNull);
     });
   }
@@ -179,7 +170,7 @@ void main() {
     revision = 5;
     await controller.submit();
     expect(calls.length, 1);
-    expect(controller.agreements, isEmpty);
+    expect(controller.policies, isEmpty);
     expect(controller.pending, isFalse);
     expect(controller.result, isNull);
     revision = 4;
@@ -192,13 +183,13 @@ void main() {
     entries = [catering, service('789')];
     await controller.prepare(entries);
     expect(controller.ready, isFalse);
-    expect(controller.agreements.every(controller.agreementAccepted), isFalse);
+    expect(controller.policies.every(controller.policyAccepted), isFalse);
     accept();
     final changed = submissionEntry(1, address: 'Different street');
     entries = [changed, service('789', event: changed.configuration!.event)];
     await controller.prepare(entries);
-    expect(controller.agreements, isNotEmpty);
-    expect(controller.agreements.every(controller.agreementAccepted), isFalse);
+    expect(controller.policies, isNotEmpty);
+    expect(controller.policies.every(controller.policyAccepted), isFalse);
     expect(controller.ready, isFalse);
   });
   test(
@@ -209,7 +200,7 @@ void main() {
       expect(controller.ready, isTrue);
       controller.invalidateReviews();
       expect(controller.ready, isFalse);
-      expect(controller.agreements, isEmpty);
+      expect(controller.policies, isEmpty);
       await controller.submit();
       expect(calls.length, 1);
     },

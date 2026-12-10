@@ -19,17 +19,20 @@ import {
   PaymentStatusBadge,
 } from "@/components/admin/payments/payment-status-badge";
 import {Button} from "@/components/ui/button";
+import {maskSensitiveAmount} from "@/components/ui/sensitive-amount";
 import type {
   AdminPayment,
 } from "@/lib/admin/payments/admin-payment-types";
 
 type PaymentMobileCardProps = {
   payment: AdminPayment;
+  amountsVisible?: boolean;
   onViewDetails: (payment: AdminPayment) => void;
 };
 
 function PaymentMobileCard({
   payment,
+  amountsVisible = false,
   onViewDetails,
 }: PaymentMobileCardProps) {
   return (
@@ -54,16 +57,24 @@ function PaymentMobileCard({
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-border/70 pb-3">
         <div className="min-w-0">
           <p className="break-words text-2xl font-black tracking-tight tabular-nums text-primary">
-            {payment.formattedAmount}
+            {amountsVisible
+              ? payment.formattedAmount
+              : maskSensitiveAmount(payment.formattedAmount)}
           </p>
           {payment.formattedCommissionAmount ? (
             <p className="mt-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
-              FEASTA fee {payment.formattedCommissionAmount}
+              FEASTA fee{" "}
+              {amountsVisible
+                ? payment.formattedCommissionAmount
+                : maskSensitiveAmount(payment.formattedCommissionAmount)}
             </p>
           ) : null}
           {payment.refundedAmountFormatted ? (
             <p className="mt-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
-              Refunded {payment.refundedAmountFormatted}
+              Refunded{" "}
+              {amountsVisible
+                ? payment.refundedAmountFormatted
+                : maskSensitiveAmount(payment.refundedAmountFormatted)}
             </p>
           ) : null}
         </div>

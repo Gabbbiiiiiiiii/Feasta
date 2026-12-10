@@ -16,6 +16,9 @@ export default async function ProviderSubscriptionPage({
   const showUpgraded = upgradedRaw === "1" || upgradedRaw === "true";
 
   const workspace = await getProviderSubscriptionWorkspace();
+  const activePlanLabel =
+    workspace.activePlanName ?? workspace.features.effectivePlanName ?? "Premium";
+  const hasAnalyticsAccess = workspace.features.analyticsLevel === "detailed";
 
   return (
     <div className="grid gap-4">
@@ -26,14 +29,16 @@ export default async function ProviderSubscriptionPage({
         >
           <span className="flex items-center gap-2">
             <CheckCircle2 className="size-4 shrink-0 text-primary" aria-hidden />
-            Premium is active. You can publish unlimited packages and view full analytics in Reports.
+            {activePlanLabel} is active. Your expanded package limits, larger galleries, and marketplace perks are now live.
           </span>
-          <Link
-            href="/provider/reports?tab=analytics"
-            className="text-xs font-semibold text-link underline-offset-4 hover:underline"
-          >
-            View Analytics
-          </Link>
+          {hasAnalyticsAccess ? (
+            <Link
+              href="/provider/reports?tab=analytics"
+              className="text-xs font-semibold text-link underline-offset-4 hover:underline"
+            >
+              View Analytics
+            </Link>
+          ) : null}
         </div>
       ) : null}
       <ProviderSubscriptionPanel workspace={workspace} />

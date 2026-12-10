@@ -5,7 +5,6 @@ import '../../../../core/config/firebase_emulator_config.dart';
 import '../../../../core/domain/legacy_booking_payment_authority.dart';
 import 'customer_bookings_source.dart';
 import '../../../../shared/models/booking_refund_policy.dart';
-import '../../../../shared/models/booking_agreement.dart';
 import '../../../../shared/models/booking_contract.dart';
 import '../../../../shared/models/event_customization_data.dart';
 import '../../../../core/security/auth_operation_coordinator.dart';
@@ -894,8 +893,8 @@ class FeastaRepository {
   }
 
   /// Refresh ownership through existing server-only preparation reads.
-  Future<Set<String>> resolveBookingAgreementProviders(
-    BookingAgreementRequest request,
+  Future<Set<String>> resolveBookingDisclosureProviders(
+    BookingDisclosureRequest request,
   ) => request.expectedProviderIds(
     lookupOwner: (id) async =>
         (await getEligiblePreparationAddon(id))?.providerId,
@@ -929,27 +928,9 @@ class FeastaRepository {
     return 'unknown';
   }
 
-  /// Disclosure only. Uses the existing regional Functions/App Check setup.
-  Future<List<BookingAgreement>> getBookingPaymentAgreementDisclosures(
-    BookingAgreementRequest request,
-  ) async {
-    if (_auth.currentUser == null) {
-      throw const AgreementReviewFailure(
-        'Sign in again to review your booking agreements.',
-      );
-    }
-    final result = await _functions
-        .httpsCallable(
-          'getBookingPaymentAgreementDisclosures',
-          options: HttpsCallableOptions(timeout: const Duration(seconds: 30)),
-        )
-        .call(request.toJson());
-    return parseAgreementDisclosures(result.data);
-  }
-
   /// Refund disclosure only; never forwards the full booking payload.
   Future<RefundDisclosures> getBookingRefundPolicyDisclosures(
-    BookingAgreementRequest request,
+    BookingDisclosureRequest request,
   ) async {
     if (_auth.currentUser == null) {
       throw const RefundReviewFailure(
@@ -1006,7 +987,6 @@ class FeastaRepository {
 
   Future<BookingSubmissionResult> createBookingRequest({
     List<Map<String, String>> policyAcknowledgements = const [],
-    List<Map<String, String>> agreementAcknowledgements = const [],
     String? clientRequestId,
     String? expectedUid,
     required CustomerModel customer,
@@ -1067,7 +1047,6 @@ class FeastaRepository {
     final result = await _functions.httpsCallable('submitBookingRequest').call({
       ...selection.toJson(clientRequestId: requestId),
       'policyAcknowledgements': policyAcknowledgements,
-      'agreementAcknowledgements': agreementAcknowledgements,
     });
     return BookingSubmissionResult.fromJson(result.data);
   }

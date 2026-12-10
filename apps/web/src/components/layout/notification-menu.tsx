@@ -5,8 +5,10 @@ import {
   CalendarDays,
   CheckCheck,
   CircleDollarSign,
+  Crown,
   Info,
   MessageSquareText,
+  MessageSquareWarning,
   ShieldCheck,
   Volume2,
   VolumeX,
@@ -510,14 +512,26 @@ function NotificationTypeIcon({
     className: "size-5",
   } as const;
 
-  if (normalized.includes("verification")) {
+  if (normalized.includes("subscription")) {
+    return <Crown {...iconProps} />;
+  }
+
+  if (normalized.includes("complaint")) {
+    return <MessageSquareWarning {...iconProps} />;
+  }
+
+  if (
+    normalized.includes("verification") ||
+    normalized.includes("tax_profile")
+  ) {
     return <ShieldCheck {...iconProps} />;
   }
 
   if (
     normalized.includes("payment") ||
     normalized.includes("refund") ||
-    normalized.includes("fund")
+    normalized.includes("fund") ||
+    normalized.includes("payout")
   ) {
     return <CircleDollarSign {...iconProps} />;
   }
@@ -525,6 +539,7 @@ function NotificationTypeIcon({
   if (
     normalized.includes("booking") ||
     normalized.includes("cancellation") ||
+    normalized.includes("occasion") ||
     normalized.includes("request")
   ) {
     return <CalendarDays {...iconProps} />;

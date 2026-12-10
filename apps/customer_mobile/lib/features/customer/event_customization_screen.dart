@@ -1,5 +1,4 @@
 import 'best_fit_controller.dart';
-import 'booking_agreement_controller.dart';
 import 'event_list/drop_off_quantity_stepper.dart';
 import 'event_list/event_list_scope.dart';
 import 'event_list/shared_event_details.dart';
@@ -205,13 +204,9 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
 
   late final FeastaRepository repository;
   // Preserve reviews across edits; existing signatures invalidate changed terms.
-  late final _reviewAgreements = BookingAgreementController(
-    loader: FeastaRepository().getBookingPaymentAgreementDisclosures,
-    resolveProviders: FeastaRepository().resolveBookingAgreementProviders,
-  );
   late final _reviewRefunds = BookingRefundPolicyController(
     loader: FeastaRepository().getBookingRefundPolicyDisclosures,
-    resolveProviders: FeastaRepository().resolveBookingAgreementProviders,
+    resolveProviders: FeastaRepository().resolveBookingDisclosureProviders,
   );
   late PackageModel _eventPackage;
   String? _draftOwner;
@@ -1448,7 +1443,6 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
 
   @override
   void dispose() {
-    _reviewAgreements.dispose();
     _reviewRefunds.dispose();
     _navigationGuard?.dispose();
     _exitRoute?.permitPop = null;
@@ -2092,7 +2086,6 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
         CustomizationSessionRoute<BookingReviewEdit>(
           session: _entrySession,
           builder: (_) => BookingSummaryScreen(
-            agreements: _reviewAgreements,
             refunds: _reviewRefunds,
             session: _entrySession,
             provider: widget.provider,

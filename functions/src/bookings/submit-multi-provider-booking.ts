@@ -23,7 +23,6 @@ import {bookingOutcomeId} from "./submission-outcome.js";
 import {parseMultiProviderSubmissionEnvelope, parseMultiProviderMixedSubmissionEnvelope, MultiProviderContractError} from "./multi-provider-submission-contract.js";
 import {prepareTrustedMultiProviderSubmission} from "./multi-provider-authority-bridge.js";
 import {coordinateMultiProviderSubmission} from "./multi-provider-transaction-coordinator.js";
-import {confirmMultiProviderBookingAgreements} from "./multi-provider-agreement-preparation.js";
 import {confirmMultiProviderRefundAcknowledgements} from "./multi-provider-refund-preparation.js";
 import {REFUND_POLICY_ROLLOUT_DOCUMENT_ID} from "./booking-refund-policy.js";
 import {validateAcceptanceProviderRequest} from "../provider-requests/provider-request-integrity.js";
@@ -40,7 +39,6 @@ import {
 } from "../cancellations/cancellation-policy-domain.js";
 
 import {prepareTrustedMixedProviderSubmission} from "./multi-provider-mixed-authority-bridge.js";
-import {confirmMixedProviderBookingAgreements} from "./multi-provider-mixed-agreement-preparation.js";
 
 type Identity = {customerId: string; emailVerified: boolean; phoneNumber: string | undefined};
 type Prepared = Awaited<ReturnType<typeof prepareTrustedMultiProviderSubmission>> |
@@ -347,8 +345,6 @@ export async function submitAuthorizedMultiProviderBooking(
           for (const request of requests) Object.assign(request.data, refundEvidence.get(request.providerId) ?? {});
         },
         validatePaymentAgreements: () => {
-          if (envelope.schemaVersion === 2) confirmMixedProviderBookingAgreements(prepared.agreements, input.agreementAcknowledgements);
-          else confirmMultiProviderBookingAgreements(prepared.agreements, input.agreementAcknowledgements);
           assertDeadline(prepared);
           // All authority reads and acknowledgement checks are complete before side effects.
           recordMaintenanceAdmission(transaction, firestore);

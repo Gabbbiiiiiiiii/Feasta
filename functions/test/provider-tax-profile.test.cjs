@@ -14,9 +14,11 @@ const {
   PROVIDER_TAX_TYPES,
   PROVIDER_TAX_VERIFICATION_STATUSES,
   normalizeProviderTin,
+  parsePendingTaxProfileUpdate,
   parseProviderTaxVerificationStatus,
   validateProviderTaxProfileReview,
   validateProviderTaxProfileSubmission,
+  validateProviderTaxProfileUpdateRequest,
 } =
   require(
     "../lib/providers/provider-tax-profile-domain.js",
@@ -367,5 +369,70 @@ test(
       source,
       /provider\.tax_profile_rejected/u,
     );
+
+    assert.match(
+      source,
+      /provider\.tax_profile_update_requested/u,
+    );
+
+    assert.match(
+      source,
+      /provider\.tax_profile_update_approved/u,
+    );
+
+    assert.match(
+      source,
+      /provider\.tax_profile_update_rejected/u,
+    );
+  },
+);
+
+test(
+  "tax update request validates reason, normalizes TIN, and rejects unknown fields",
+  () => {
+    const validated = validateProviderTaxProfileUpdateRequest({
+      birRegisteredName: "Updated Catering Corp",
+      tin: "123-456-789-000",
+      taxType: "non_vat",
+      reason: "BIR updated our registration from VAT to Non-VAT.",
+    });
+
+    assert.deepEqual(validated, {
+      birRegisteredName: "Updated Catering Corp",
+      tin: "123456789000",
+      taxType: "non_vat",
+      reason: "BIR updated our registration from VAT to Non-VAT.",
+    });
+
+    assert.throws(() =>
+      validateProviderTaxProfileUpdateRequest({
+        birRegisteredName: "Updated Catering Corp",
+        tin: "123456789000",
+        taxType: "non_vat",
+        reason: "Too short",
+      }),
+    );
+
+    assert.throws(() =>
+      validateProviderTaxProfileUpdateRequest({
+        birRegisteredName: "Updated Catering Corp",
+        tin: "123456789000",
+        taxType: "non_vat",
+        reason: "Valid update reason with more than ten characters.",
+        verificationStatus: "verified",
+      }),
+    );
+
+    assert.deepEqual(
+      parsePendingTaxProfileUpdate({
+        birRegisteredName: "Updated Catering Corp",
+        tin: "123456789000",
+        taxType: "non_vat",
+        reason: "BIR updated our registration from VAT to Non-VAT.",
+      }),
+      validated,
+    );
+
+    assert.equal(parsePendingTaxProfileUpdate({ taxType: "vat" }), null);
   },
 );

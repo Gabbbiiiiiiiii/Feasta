@@ -79,7 +79,7 @@ const board: AdminProviderPayoutBoard = {
 };
 
 describe("admin provider payout board", () => {
-  it("shows only FEASTA service fee wallet with eye toggles and hides legacy escrow controls and duplicate banners", async () => {
+  it("shows FEASTA service fee revenue hidden by default with a Show amounts toggle, removes withdraw controls, and hides legacy escrow controls", async () => {
     const user = userEvent.setup();
     render(
       <ProviderPayoutBoard
@@ -97,20 +97,28 @@ describe("admin provider payout board", () => {
       screen.queryByText(/Direct-to-provider split active/i),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("heading", {name: "FEASTA service fee wallet"}),
+      screen.getByRole("heading", {name: "FEASTA service fee revenue"}),
     ).toBeVisible();
     expect(
-      screen.getByRole("button", {name: "Withdraw service fee"}),
-    ).toBeEnabled();
-    expect(screen.getByText("₱1,500.00")).toBeVisible();
-    expect(screen.getByText("₱250.00")).toBeVisible();
+      screen.queryByRole("button", {name: /Withdraw service fee/i}),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", {name: "Service fee withdrawal history"}),
+    ).not.toBeInTheDocument();
 
-    await user.click(
-      screen.getByRole("button", {name: "Hide wallet available balance"}),
-    );
-    expect(screen.queryByText("₱1,500.00")).not.toBeInTheDocument();
+    // Cumulative net service fees earned = available (1,500) + withdrawn (250) + float transfer (500) = ₱2,250.00, hidden by default
+    expect(screen.queryByText("₱2,250.00")).not.toBeInTheDocument();
     expect(screen.getByText("₱••••••")).toBeVisible();
-    expect(screen.getByText("₱250.00")).toBeVisible();
+
+    const showToggle = screen.getByRole("button", {name: "Show amounts"});
+    expect(showToggle).toHaveAttribute("aria-pressed", "false");
+    await user.click(showToggle);
+
+    expect(screen.getByText("₱2,250.00")).toBeVisible();
+    expect(screen.getByRole("button", {name: "Hide amounts"})).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
 
     expect(
       screen.queryByRole("button", {name: "Add to company float"}),
@@ -133,7 +141,7 @@ describe("admin provider payout board", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows service fee withdrawal history", () => {
+  it("omits withdrawal history even when legacy commissionWithdrawals records exist in Firestore", () => {
     render(
       <ProviderPayoutBoard
         board={{
@@ -159,31 +167,42 @@ describe("admin provider payout board", () => {
     );
 
     expect(
-      screen.getByRole("heading", {name: "Service fee withdrawal history"}),
-    ).toBeVisible();
-    expect(screen.getByText("company_commission_wd_test_1")).toBeVisible();
-    expect(screen.getByText("FEASTA Admin")).toBeVisible();
+      screen.queryByRole("heading", {name: "Service fee withdrawal history"}),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("company_commission_wd_test_1"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", {name: /Service fee reports/i}),
+    ).toHaveAttribute("href", "/admin/reports?tab=service_fees");
   });
 
-  it("disables Withdraw service fee when available balance is zero", () => {
-    render(
+  it("respects controlled amountsVisible prop without rendering a duplicate toggle", () => {
+    const {rerender} = render(
       <ProviderPayoutBoard
-        board={{
-          ...board,
-          companyCommission: {
-            ...board.companyCommission,
-            availableBalanceInCentavos: 0,
-            formattedAvailableBalance: "₱0.00",
-          },
-        }}
+        board={board}
         loading={false}
+        amountsVisible={false}
         onRefresh={vi.fn()}
         onReleased={vi.fn()}
       />,
     );
 
     expect(
-      screen.getByRole("button", {name: "Withdraw service fee"}),
-    ).toBeDisabled();
+      screen.queryByRole("button", {name: /Show amounts|Hide amounts/i}),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("₱2,250.00")).not.toBeInTheDocument();
+    expect(screen.getByText("₱••••••")).toBeVisible();
+
+    rerender(
+      <ProviderPayoutBoard
+        board={board}
+        loading={false}
+        amountsVisible
+        onRefresh={vi.fn()}
+        onReleased={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("₱2,250.00")).toBeVisible();
   });
 });

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
-import '../../../shared/models/booking_agreement.dart';
 import '../../../shared/models/booking_contract.dart';
 import '../../../shared/models/booking_refund_policy.dart';
 import '../../../shared/models/customer_event_list.dart';
@@ -53,41 +52,22 @@ class EventListSubmissionController extends ChangeNotifier {
   bool _loaded = false;
   String? message;
   Map<String, dynamic>? _submission;
-  List<BookingAgreement> agreements = const [];
+  int? serverTotalInCentavos;
   List<BookingRefundPolicy> policies = const [];
-  final Set<String> _acceptedAgreements = {}, _acceptedPolicies = {};
+  final Set<String> _acceptedPolicies = {};
   BookingSubmissionResult? result;
-  Timer? _expiry;
   String get _storageKey => 'event_list_v1:$uid';
   String? get requestId => _submission?['clientRequestId'] as String?;
   bool get current => !_disposed && isCurrent();
-  bool _timely(BookingAgreement a) {
-    final cutoff = a.depositEligibilityCutoffAt;
-    return now().toUtc().isBefore(a.time('hardPaymentDeadlineAt')) &&
-        (!a.depositEligible ||
-            cutoff == null ||
-            now().toUtc().isBefore(cutoff));
-  }
   bool get ready =>
       current &&
       _loaded &&
       !busy &&
       !pending &&
       result == null &&
-      agreements.isNotEmpty &&
-      agreements.every((a) => _timely(a) && agreementAccepted(a)) &&
       policies.every(policyAccepted);
-  bool agreementAccepted(BookingAgreement a) =>
-      _acceptedAgreements.contains('${a.providerId}:${a.agreementKey}');
   bool policyAccepted(BookingRefundPolicy p) =>
       _acceptedPolicies.contains('${p.providerId}:${p.effectivePolicyKey}');
-  void acceptAgreement(BookingAgreement a, bool value) {
-    if (!current || busy || !agreements.contains(a) || !_timely(a)) return;
-    value
-        ? _acceptedAgreements.add('${a.providerId}:${a.agreementKey}')
-        : _acceptedAgreements.remove('${a.providerId}:${a.agreementKey}');
-    _notify();
-  }
 
   void acceptPolicy(BookingRefundPolicy p, bool value) {
     if (!current || busy || !policies.contains(p)) return;
@@ -106,16 +86,14 @@ class EventListSubmissionController extends ChangeNotifier {
 
   void _clearReviews() {
     _loaded = false;
-    agreements = const [];
+    serverTotalInCentavos = null;
     policies = const [];
-    _acceptedAgreements.clear();
     _acceptedPolicies.clear();
-    _expiry?.cancel();
   }
 
   /// Revoke consent when the saved list or its authorization changes.
   void invalidateReviews() {
-    if (!_loaded && agreements.isEmpty && policies.isEmpty) return;
+    if (!_loaded && serverTotalInCentavos == null && policies.isEmpty) return;
     _clearReviews();
     _notify();
   }
@@ -313,31 +291,34 @@ class EventListSubmissionController extends ChangeNotifier {
       'submission': _submission,
     });
     _check();
-    if (response is! Map ||
-        response['agreements'] is! List ||
-        response['refundPolicies'] is! Map) {
+    if (response is! Map || response['refundPolicies'] is! Map) {
       throw const FormatException('Incomplete event disclosures.');
     }
-    final parsed = (response['agreements'] as List)
-        .map(BookingAgreement.fromJson)
-        .toList();
     final selections = (_submission!['selections'] as List).cast<Map>();
     final providers = selections.map((s) => s['providerId']).toSet();
-    final event = _submission!['event'] as Map;
-    final start = DateTime.parse(
-      '${event['eventDate']}T${event['eventTime']}:00+08:00',
-    ).toUtc();
-    if (parsed.length != providers.length ||
-        parsed.map((a) => a.providerId).toSet().length != providers.length ||
-        parsed.any(
-          (a) =>
-              !providers.contains(a.providerId) ||
-              !_timely(a) ||
-              a.time('eventStartAt') != start,
-        )) {
-      throw const FormatException(
-        'Agreements do not match all selected providers.',
-      );
+    int? parsedTotal;
+    final rawAgreements = response['agreements'];
+    if (rawAgreements is List && rawAgreements.length == providers.length) {
+      var total = 0;
+      var valid = true;
+      final seenProviders = <Object?>{};
+      for (final item in rawAgreements) {
+        if (item is! Map) {
+          valid = false;
+          break;
+        }
+        final providerId = item['providerId'];
+        final gross = item['grossAmountInCentavos'];
+        if (!providers.contains(providerId) ||
+            !seenProviders.add(providerId) ||
+            gross is! int ||
+            gross <= 0) {
+          valid = false;
+          break;
+        }
+        total += gross;
+      }
+      if (valid) parsedTotal = total;
     }
     final refund = response['refundPolicies'] as Map;
     List<BookingRefundPolicy> parsedPolicies;
@@ -364,22 +345,9 @@ class EventListSubmissionController extends ChangeNotifier {
         );
       }
     }
-    agreements = List.unmodifiable(parsed);
+    serverTotalInCentavos = parsedTotal;
     policies = List.unmodifiable(parsedPolicies);
     _loaded = true;
-    final deadlines =
-        parsed.map((a) {
-          final cutoff = a.depositEligibilityCutoffAt;
-          return a.depositEligible && cutoff != null
-              ? cutoff
-              : a.time('hardPaymentDeadlineAt');
-        }).toList()..sort();
-    _expiry?.cancel();
-    _expiry = Timer(deadlines.first.difference(now().toUtc()), () {
-      _clearReviews();
-      message = 'Agreement timing changed. Reload and review current terms.';
-      _notify();
-    });
   }
 
   Future<void> submit() async {
@@ -394,18 +362,12 @@ class EventListSubmissionController extends ChangeNotifier {
             'Selections changed. Reload current terms.',
           );
         }
-        if (!agreements.every(_timely)) {
-          throw const FormatException(
-            'Agreement timing changed. Reload current terms.',
-          );
-        }
       } catch (_) {
         _clearReviews();
         rethrow;
       }
       // Backend revalidates every price, policy, acknowledgement and provider
       // within the same transaction. No client prices authorize payment.
-      final payment = agreements.map((a) => a.acknowledgement).toList();
       final refund = policies.map((p) => p.acknowledgement).toList();
       pending =
           true; // Set before persistence: a failed write is uncertain too.
@@ -413,12 +375,12 @@ class EventListSubmissionController extends ChangeNotifier {
       _check();
       final response = await call('submitMultiProviderBookingRequest', {
         'submission': _submission,
-        'agreementAcknowledgements': payment,
         'policyAcknowledgements': refund,
       });
       _check();
       final parsed = BookingSubmissionResult.fromJson(response);
-      if (parsed.providerRequestIds.length != agreements.length) {
+      if (parsed.providerRequestIds.length !=
+          (_submission!['selections'] as List).length) {
         throw const FormatException('Incomplete submission result.');
       }
       await _persist('created');
@@ -470,7 +432,6 @@ class EventListSubmissionController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _expiry?.cancel();
     super.dispose();
   }
 }

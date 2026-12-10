@@ -7,7 +7,6 @@ import '../../core/widgets/widgets.dart';
 import '../../shared/models/booking_refund_policy.dart';
 import '../../shared/models/booking_contract.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
-import 'booking_agreement_controller.dart';
 import 'booking_refund_policy_controller.dart';
 
 class BookingRefundPolicyReviewScreen extends StatefulWidget {
@@ -20,7 +19,7 @@ class BookingRefundPolicyReviewScreen extends StatefulWidget {
   });
   final BookingSelection selection;
   final RefundLoader? loader;
-  final AgreementProviderResolver? resolveProviders;
+  final RefundProviderResolver? resolveProviders;
   final BookingRefundPolicyController? controller;
   @override
   State<BookingRefundPolicyReviewScreen> createState() =>
@@ -40,7 +39,7 @@ class _BookingRefundPolicyReviewScreenState
         BookingRefundPolicyController(
           resolveProviders:
               widget.resolveProviders ??
-              FeastaRepository().resolveBookingAgreementProviders,
+              FeastaRepository().resolveBookingDisclosureProviders,
           loader:
               widget.loader ??
               FeastaRepository().getBookingRefundPolicyDisclosures,
@@ -95,7 +94,7 @@ class _BookingRefundPolicyReviewScreenState
           ),
           const SizedBox(height: 8),
           const Text(
-            'These cancellation refund policies are separate from Booking & Payment Agreements, deposit eligibility, payment deadlines and payment-default consequences. Rates do not guarantee a refund for every cancellation.',
+            'These cancellation refund policies are separate from deposit eligibility, payment deadlines, and payment-default consequences. Rates do not guarantee a refund for every cancellation.',
           ),
           if (controller.disclosures != null)
             Text(

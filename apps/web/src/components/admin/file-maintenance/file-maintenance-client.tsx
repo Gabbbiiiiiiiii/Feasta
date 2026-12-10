@@ -31,7 +31,10 @@ import type {
   AdminBusinessDocumentType,
   AgreementTypeRecord,
 } from "@/lib/admin/file-maintenance/admin-document-catalog-types";
-import type {AdminProviderSubscriptionCatalog} from "@/lib/admin/file-maintenance/admin-provider-subscription-types";
+import type {
+  AdminProviderSubscriptionCatalog,
+  AdminSubscriptionPlanUsage,
+} from "@/lib/admin/file-maintenance/admin-provider-subscription-types";
 import type {AdminServiceCategory} from "@/lib/admin/file-maintenance/admin-service-category-types";
 import {cn} from "@/lib/utils";
 
@@ -63,6 +66,7 @@ export function FileMaintenanceClient({
   initialBusinessDocuments,
   initialCancellationPolicy = FALLBACK_CANCELLATION_POLICY,
   initialSubscriptionCatalog = defaultProviderSubscriptionCatalog(),
+  initialSubscriptionPlanUsage = {},
   initialTab = "service-categories",
 }: {
   initialCategories: AdminServiceCategory[];
@@ -71,6 +75,7 @@ export function FileMaintenanceClient({
   initialBusinessDocuments: AdminBusinessDocumentType[];
   initialCancellationPolicy?: AdminDefaultCancellationPolicyDto;
   initialSubscriptionCatalog?: AdminProviderSubscriptionCatalog;
+  initialSubscriptionPlanUsage?: Record<string, AdminSubscriptionPlanUsage>;
   initialTab?: FileMaintenanceSectionId;
 }) {
   const [section, setSection] = useState<FileMaintenanceSectionId>(initialTab);
@@ -228,6 +233,7 @@ export function FileMaintenanceClient({
           {section === "subscriptions" ? (
             <ProviderSubscriptionManagementClient
               initialCatalog={initialSubscriptionCatalog}
+              initialPlanUsageById={initialSubscriptionPlanUsage}
               embedded
             />
           ) : null}

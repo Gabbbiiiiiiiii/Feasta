@@ -330,7 +330,7 @@ describe("DetailDrawer allowFullView and Admin drawer consistency", () => {
         record={{
           module: "subscriptions",
           periodLabel: "All time",
-          availableToWithdrawFormatted: "₱499.00",
+          totalCollectedFormatted: "₱499.00",
           row: {
             id: "psub_00b04f59cc804c9c84ef4826",
             dateLabel: "Dec 6, 2026, 10:42 PM",

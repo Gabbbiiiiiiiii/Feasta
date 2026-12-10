@@ -5,8 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../shared/models/booking_contract.dart';
 import '../../shared/models/event_customization_data.dart';
-import '../../shared/models/booking_agreement.dart';
-import 'booking_agreement_controller.dart';
+import '../../shared/models/booking_refund_policy.dart';
 import 'booking_refund_policy_controller.dart';
 
 enum BookingAttemptStatus {
@@ -374,12 +373,11 @@ class BookingAttemptCoordinator {
   Future<BookingAttempt> reviewReadiness({
     required String requestId,
     required BookingSelection selection,
-    required BookingAgreementController agreements,
     required BookingRefundPolicyController refunds,
-    required AgreementProviderResolver resolveProviders,
+    required RefundProviderResolver resolveProviders,
   }) {
     final identity = bookingSelectionIdentity(selection);
-    final request = BookingAgreementRequest(selection, requestId);
+    final request = BookingDisclosureRequest(selection, requestId);
     return _serial(() async {
       final uid = _owner();
       final a = await _read(uid);
@@ -397,19 +395,14 @@ class BookingAttemptCoordinator {
       bool current() =>
           bookingSelectionIdentity(selection) == identity &&
           (a.status == BookingAttemptStatus.ready ||
-              (agreements.loadedAt != null &&
-                  refunds.loadedAt != null &&
-                  !agreements.loadedAt!.isBefore(a.updatedAt) &&
+              (refunds.loadedAt != null &&
                   !refunds.loadedAt!.isBefore(a.updatedAt))) &&
-          agreements.matchesSelection(selection, uid) &&
           refunds.matchesSelection(selection, uid) &&
-          agreements.allAcknowledged &&
           refunds.allAcknowledged;
       if (!current()) {
         return _save(a, BookingAttemptStatus.blockedFreshDisclosures);
       }
       // Capture exact provider/key pairs; a refresh during lookup invalidates them.
-      final agreementKeys = jsonEncode(agreements.acknowledgements);
       final refundKeys = jsonEncode(refunds.acknowledgements);
       Set<String> providers;
       try {
@@ -418,19 +411,13 @@ class BookingAttemptCoordinator {
         return _save(a, BookingAttemptStatus.blockedFreshDisclosures);
       }
       _check(uid);
-      if (!current() ||
-          agreementKeys != jsonEncode(agreements.acknowledgements) ||
-          refundKeys != jsonEncode(refunds.acknowledgements)) {
+      if (!current() || refundKeys != jsonEncode(refunds.acknowledgements)) {
         return _save(a, BookingAttemptStatus.blockedFreshDisclosures);
       }
-      final agreementProviders = agreements.agreements
-          .map((a) => a.providerId)
-          .toSet();
       final refundProviders = refunds.disclosures!.policies
           .map((p) => p.providerId)
           .toSet();
-      if (!setEquals(providers, agreementProviders) ||
-          !setEquals(providers, refundProviders)) {
+      if (!setEquals(providers, refundProviders)) {
         return _save(a, BookingAttemptStatus.blockedFreshDisclosures);
       }
       return _save(

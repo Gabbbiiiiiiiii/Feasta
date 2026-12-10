@@ -107,9 +107,21 @@ describe(
         );
 
         expect(
+          client,
+        ).toContain(
+          '"requestProviderTaxProfileUpdate"',
+        );
+
+        expect(
           workspace,
         ).toContain(
           "submitProviderTaxProfile",
+        );
+
+        expect(
+          workspace,
+        ).toContain(
+          "requestProviderTaxProfileUpdate",
         );
 
         expect(

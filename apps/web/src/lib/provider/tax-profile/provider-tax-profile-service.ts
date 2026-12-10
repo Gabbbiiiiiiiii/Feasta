@@ -13,6 +13,8 @@ import {
 
 import type {
   ProviderTaxProfile,
+  ProviderTaxProfilePendingUpdate,
+  ProviderTaxProfileUpdateRejection,
   ProviderTaxProfileVerificationStatus,
 } from "./provider-tax-profile-types";
 
@@ -164,6 +166,84 @@ Promise<ProviderTaxProfile> {
       timestampToIso(
         data.updatedAt,
       ),
+
+    pendingUpdate:
+      verificationStatus === "verified"
+        ? parsePendingUpdate(data.pendingUpdate)
+        : null,
+
+    lastUpdateRejection:
+      verificationStatus === "verified"
+        ? parseUpdateRejection(data.lastUpdateRejection)
+        : null,
+  };
+}
+
+function parsePendingUpdate(
+  value: unknown,
+): ProviderTaxProfilePendingUpdate | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const birRegisteredName = optionalStoredText(record.birRegisteredName, 160);
+  const tin =
+    typeof record.tin === "string" && /^\d{9,15}$/u.test(record.tin)
+      ? record.tin
+      : null;
+  const taxType = parseTaxRegistrationStatus(record.taxType);
+  const reason = optionalStoredText(record.reason, 500);
+
+  if (
+    !birRegisteredName ||
+    birRegisteredName.length < 2 ||
+    !tin ||
+    !taxType ||
+    !reason
+  ) {
+    return null;
+  }
+
+  return {
+    birRegisteredName,
+    tin,
+    taxType,
+    reason,
+    submittedAt: timestampToIso(record.submittedAt),
+  };
+}
+
+function parseUpdateRejection(
+  value: unknown,
+): ProviderTaxProfileUpdateRejection | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const birRegisteredName = optionalStoredText(record.birRegisteredName, 160);
+  const tin =
+    typeof record.tin === "string" && /^\d{9,15}$/u.test(record.tin)
+      ? record.tin
+      : null;
+  const taxType = parseTaxRegistrationStatus(record.taxType);
+  const reason = optionalStoredText(record.reason, 1000);
+
+  if (
+    !birRegisteredName ||
+    birRegisteredName.length < 2 ||
+    !tin ||
+    !taxType ||
+    !reason
+  ) {
+    return null;
+  }
+
+  return {
+    birRegisteredName,
+    tin,
+    taxType,
+    reason,
+    rejectedAt: timestampToIso(record.rejectedAt),
   };
 }
 

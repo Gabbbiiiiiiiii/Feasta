@@ -133,7 +133,7 @@ describe("ProviderSubscriptionPanel", () => {
 
     expect(screen.getByRole("heading", {name: "Subscription"})).toBeVisible();
     expect(screen.getByRole("heading", {name: "Essential storefront"})).toBeVisible();
-    expect(screen.getByRole("heading", {name: "Unlimited growth"})).toBeVisible();
+    expect(screen.getByRole("heading", {name: "Grow your storefront"})).toBeVisible();
     expect(screen.getByRole("button", {name: "Your current plan"})).toBeDisabled();
     expect(screen.getByText("50% OFF FIRST MONTH")).toBeVisible();
     expect(
@@ -312,5 +312,122 @@ describe("ProviderSubscriptionPanel", () => {
       expect(mocks.refresh).toHaveBeenCalledOnce();
     });
     expect(screen.getByText(/Premium resumed\./u)).toBeVisible();
+  });
+
+  it("renders dynamic custom paid tiers (Basic, Premium, Exclusive) and supports immediate paid-to-paid switching", async () => {
+    const base = buildActivePremiumWorkspace();
+    const multiTierCatalog = {
+      ...base.catalog,
+      schemaVersion: 2 as const,
+      plans: [
+        {
+          planId: "basic",
+          name: "Basic",
+          tagline: "Essential storefront",
+          description: "Everything you need to start accepting bookings.",
+          kind: "free_base" as const,
+          status: "active" as const,
+          displayOrder: 0,
+          isFeatured: false,
+          priceInCentavos: 0,
+          introPriceInCentavos: null,
+          maxPublishedPackages: 5,
+          maxPublishedAddonServices: 5,
+          maxPackageGalleryImages: 5,
+          discoveryBoostWeight: 0,
+          analyticsLevel: "basic" as const,
+          showVerifiedBadge: false,
+          badgeLabel: null,
+          customHighlights: [],
+        },
+        {
+          planId: "premium",
+          name: "Premium",
+          tagline: "Grow your storefront",
+          description:
+            "Higher package capacity, larger galleries, priority discovery, and detailed analytics.",
+          kind: "paid" as const,
+          status: "active" as const,
+          displayOrder: 1,
+          isFeatured: true,
+          priceInCentavos: 99_900,
+          introPriceInCentavos: 49_900,
+          maxPublishedPackages: null,
+          maxPublishedAddonServices: null,
+          maxPackageGalleryImages: 10,
+          discoveryBoostWeight: 100,
+          analyticsLevel: "detailed" as const,
+          showVerifiedBadge: true,
+          badgeLabel: "Premium",
+          customHighlights: [],
+        },
+        {
+          planId: "exclusive",
+          name: "Exclusive",
+          tagline: "Priority marketplace spotlight",
+          description: "Top placement across every event search.",
+          kind: "paid" as const,
+          status: "active" as const,
+          displayOrder: 2,
+          isFeatured: false,
+          priceInCentavos: 199_900,
+          introPriceInCentavos: 99_900,
+          maxPublishedPackages: null,
+          maxPublishedAddonServices: null,
+          maxPackageGalleryImages: 30,
+          discoveryBoostWeight: 250,
+          analyticsLevel: "detailed" as const,
+          showVerifiedBadge: true,
+          badgeLabel: "Exclusive",
+          customHighlights: [],
+        },
+      ],
+    };
+
+    mocks.createCheckout.mockResolvedValueOnce({
+      paymentId: "psub_switch1234567890",
+      checkoutId: "cs_sandbox_switch1234",
+      checkoutUrl:
+        "https://feasta-web.vercel.app/provider/subscription/sandbox-checkout?paymentId=psub_switch1234567890",
+      planId: "exclusive",
+      planName: "Exclusive",
+      amountInCentavos: 199_900,
+      usingIntro: false,
+      alreadyPremium: true,
+      isPlanSwitch: true,
+      billingPeriodDays: 30,
+    });
+
+    render(
+      <ProviderSubscriptionPanel
+        workspace={{
+          ...base,
+          catalog: multiTierCatalog,
+          activePlanId: "premium",
+          activePlanName: "Premium",
+        }}
+      />,
+    );
+
+    expect(screen.getByRole("heading", {name: "Essential storefront"})).toBeVisible();
+    expect(screen.getByRole("heading", {name: "Grow your storefront"})).toBeVisible();
+    expect(
+      screen.getByRole("heading", {name: "Priority marketplace spotlight"}),
+    ).toBeVisible();
+    expect(screen.getByRole("button", {name: "Premium active"})).toBeDisabled();
+    expect(
+      screen.getByText(
+        /Switches immediately for a fresh 30-day cycle · Remaining days on Premium are not refunded/u,
+      ),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", {name: "Switch to Exclusive"}));
+
+    await waitFor(() => {
+      expect(mocks.createCheckout).toHaveBeenCalledWith({planId: "exclusive"});
+      expect(mocks.push).toHaveBeenCalledWith(
+        "/provider/subscription/sandbox-checkout?paymentId=psub_switch1234567890",
+      );
+    });
   });
 });

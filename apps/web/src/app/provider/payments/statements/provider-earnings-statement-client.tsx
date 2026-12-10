@@ -3,6 +3,7 @@
 import {
   ArrowLeft,
   CalendarDays,
+  ChevronRight,
   FileDown,
   Printer,
 } from "lucide-react";
@@ -14,6 +15,11 @@ import {FeastaPrintLogo} from "@/components/shared/feasta-print-logo";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {InfoTooltip} from "@/components/ui/info-tooltip";
+import {
+  SensitiveAmount,
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
 import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
 import type {ProviderEarningsStatement} from "@/lib/provider/payments/provider-earnings-statement-types";
@@ -29,6 +35,7 @@ export function ProviderEarningsStatementClient({
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [amountsVisible, setAmountsVisible] = useState(false);
   const isAllTime =
     statement.period.scope === "all" || statement.period.month === "all";
   const monthInputDefault = isAllTime
@@ -163,6 +170,10 @@ export function ProviderEarningsStatementClient({
               data-print-hidden
               className="flex shrink-0 flex-wrap items-center gap-2"
             >
+              <SensitiveAmountsToggleButton
+                visible={amountsVisible}
+                onToggle={() => setAmountsVisible((current) => !current)}
+              />
               <Button
                 type="button"
                 size="compact"
@@ -201,6 +212,7 @@ export function ProviderEarningsStatementClient({
             value={formatCentavos(
               statement.totals.originalProviderEarningInCentavos,
             )}
+            visible={amountsVisible}
           />
 
           <AmountCard
@@ -213,6 +225,7 @@ export function ProviderEarningsStatementClient({
             value={formatCentavos(
               statement.totals.providerEarningReversedInCentavos,
             )}
+            visible={amountsVisible}
           />
 
           <AmountCard
@@ -221,6 +234,7 @@ export function ProviderEarningsStatementClient({
             value={formatCentavos(
               statement.totals.netProviderEarningInCentavos,
             )}
+            visible={amountsVisible}
             strong
           />
 
@@ -234,44 +248,58 @@ export function ProviderEarningsStatementClient({
             value={formatCentavos(
               statement.totals.settlementPaidOutInCentavos,
             )}
+            visible={amountsVisible}
             strong
           />
         </section>
 
         {statement.totals.providerVatComponentInCentavos > 0 ||
         statement.totals.withholdingDeductedInCentavos > 0 ? (
-          <section className="grid gap-4 border-b border-border px-5 py-5 sm:px-8">
-            <div>
-              <h2 className="text-base font-bold text-foreground">
-                Tax information
-              </h2>
-
-              <p className="mt-1 max-w-4xl text-sm leading-6 text-muted-foreground">
-                Provider VAT is an informational component already included in
-                your service earnings. Withholding is deducted from your
-                Provider earnings when applicable.
-              </p>
-            </div>
-
-            <dl className="grid gap-3 sm:grid-cols-2">
-              {statement.totals.providerVatComponentInCentavos > 0 ? (
-                <StatementDetail
-                  label="Provider VAT component"
-                  value={formatCentavos(
-                    statement.totals.providerVatComponentInCentavos,
-                  )}
+          <section className="border-b border-border px-5 py-4 sm:px-8">
+            <details className="group rounded-xl border border-border/80 bg-secondary/50 transition-colors duration-fast open:bg-secondary/35">
+              <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-4 [&::-webkit-details-marker]:hidden">
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-primary transition-transform duration-fast group-open:rotate-90 motion-reduce:transition-none"
                 />
-              ) : null}
+                <span>Tax information</span>
+              </summary>
 
-              {statement.totals.withholdingDeductedInCentavos > 0 ? (
-                <StatementDetail
-                  label="Withholding deducted"
-                  value={formatCentavos(
-                    statement.totals.withholdingDeductedInCentavos,
-                  )}
-                />
-              ) : null}
-            </dl>
+              <div className="grid gap-4 px-3.5 pb-4 pt-2 sm:px-4">
+                <p className="max-w-4xl text-sm leading-6 text-muted-foreground">
+                  Provider VAT is an informational component already included in
+                  your service earnings.
+                </p>
+
+                <dl className="grid gap-3 sm:grid-cols-2">
+                  {statement.totals.providerVatComponentInCentavos > 0 ? (
+                    <StatementDetail
+                      label="Provider VAT component"
+                      value={
+                        amountsVisible
+                          ? formatCentavos(
+                              statement.totals.providerVatComponentInCentavos,
+                            )
+                          : maskSensitiveAmount("₱")
+                      }
+                    />
+                  ) : null}
+
+                  {statement.totals.withholdingDeductedInCentavos > 0 ? (
+                    <StatementDetail
+                      label="Withholding deducted"
+                      value={
+                        amountsVisible
+                          ? formatCentavos(
+                              statement.totals.withholdingDeductedInCentavos,
+                            )
+                          : maskSensitiveAmount("₱")
+                      }
+                    />
+                  ) : null}
+                </dl>
+              </div>
+            </details>
           </section>
         ) : null}
 
@@ -359,21 +387,29 @@ export function ProviderEarningsStatementClient({
                       </td>
 
                       <td className="px-4 py-3 text-right tabular-nums text-foreground">
-                        {formatCentavos(row.earningAmountInCentavos)}
+                        {amountsVisible
+                          ? formatCentavos(row.earningAmountInCentavos)
+                          : maskSensitiveAmount("₱")}
                       </td>
 
                       <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">
-                        {formatCentavos(row.reversedAmountInCentavos)}
+                        {amountsVisible
+                          ? formatCentavos(row.reversedAmountInCentavos)
+                          : maskSensitiveAmount("₱")}
                       </td>
 
                       <td className="px-4 py-3 text-right font-bold tabular-nums text-primary-strong">
-                        {formatCentavos(row.netEarningAmountInCentavos)}
+                        {amountsVisible
+                          ? formatCentavos(row.netEarningAmountInCentavos)
+                          : maskSensitiveAmount("₱")}
                       </td>
 
                       <td className="px-4 py-3 text-right font-medium tabular-nums text-foreground">
-                        {formatCentavos(
-                          row.settlement?.paidOutAmountInCentavos ?? 0,
-                        )}
+                        {amountsVisible
+                          ? formatCentavos(
+                              row.settlement?.paidOutAmountInCentavos ?? 0,
+                            )
+                          : maskSensitiveAmount("₱")}
                       </td>
                     </tr>
                   ))}
@@ -410,11 +446,13 @@ function AmountCard({
   label,
   value,
   tooltip,
+  visible,
   strong = false,
 }: {
   label: string;
   value: string;
   tooltip?: string;
+  visible: boolean;
   strong?: boolean;
 }) {
   return (
@@ -433,7 +471,12 @@ function AmountCard({
             : "text-lg font-extrabold text-foreground"
         }`}
       >
-        {value}
+        <SensitiveAmount
+          label={label}
+          value={value}
+          visible={visible}
+          showToggle={false}
+        />
       </p>
     </div>
   );

@@ -70,6 +70,10 @@ import {
 } from "@/lib/dates/philippine-date";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import {
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import { cn } from "@/lib/utils";
 import type {
   AdminBooking,
@@ -282,6 +286,9 @@ function BookingMonitoringClient({
   const [drawerOpen, setDrawerOpen] =
     useState(false);
 
+  const [amountsVisible, setAmountsVisible] =
+    useState(false);
+
   const [error, setError] =
     useState<string>();
 
@@ -422,13 +429,19 @@ function BookingMonitoringClient({
             />
 
             <p className="mt-1 font-semibold tabular-nums">
-              {(booking.totalPaidAmount === null ? "Unavailable" : currencyFormatter.format(booking.totalPaidAmount))}
+              {booking.totalPaidAmount === null
+                ? "Unavailable"
+                : amountsVisible
+                  ? currencyFormatter.format(booking.totalPaidAmount)
+                  : maskSensitiveAmount(
+                      currencyFormatter.format(booking.totalPaidAmount),
+                    )}
             </p>
           </div>
         ),
       },
     ],
-    [],
+    [amountsVisible],
   );
 
   const loadPage = useCallback(
@@ -804,6 +817,7 @@ function BookingMonitoringClient({
             booking={booking}
             onView={openBooking}
             loading={isPending}
+            amountsVisible={amountsVisible}
           />
         )}
       />
@@ -828,12 +842,18 @@ function BookingMonitoringClient({
         title="Bookings"
         description="Monitor customer events, provider responses, and payment progress across FEASTA."
         actions={
-          <Button asChild variant="secondary" size="compact">
-            <Link href="/admin/reports?tab=bookings">
-              <span>View booking reports</span>
-              <ArrowUpRight aria-hidden="true" className="size-4" />
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <SensitiveAmountsToggleButton
+              visible={amountsVisible}
+              onToggle={() => setAmountsVisible((current) => !current)}
+            />
+            <Button asChild variant="secondary" size="compact">
+              <Link href="/admin/reports?tab=bookings">
+                <span>View booking reports</span>
+                <ArrowUpRight aria-hidden="true" className="size-4" />
+              </Link>
+            </Button>
+          </div>
         }
       />
 
@@ -971,6 +991,10 @@ function BookingMonitoringClient({
             <CancellationManagementClient
               embedded
               initialQueue={initialCancellationQueue}
+              amountsVisible={amountsVisible}
+              onToggleAmountsVisible={() =>
+                setAmountsVisible((current) => !current)
+              }
               onUpdated={() => refreshBookings(true)}
               onPendingCountChange={setPendingCancellationCount}
             />
@@ -983,6 +1007,8 @@ function BookingMonitoringClient({
       <BookingDetailsDrawer
         booking={selectedBooking}
         open={drawerOpen}
+        amountsVisible={amountsVisible}
+        onToggleAmountsVisible={() => setAmountsVisible((current) => !current)}
         onOpenChange={setDrawerOpen}
         onUpdated={() => {
           void refreshBookings(true);

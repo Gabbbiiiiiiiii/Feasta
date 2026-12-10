@@ -681,9 +681,14 @@ export async function getProviderVerificationQueue(
       ? mapProviderTaxProfileReview(snapshot, providerId, ownerId)
       : null;
 
+    const queueTaxStatus =
+      profile?.verificationStatus === "verified" && profile.pendingUpdate
+        ? "update_pending"
+        : (profile?.verificationStatus ?? "not_submitted");
+
     return [
       providerId,
-      profile?.verificationStatus ?? "not_submitted",
+      queueTaxStatus,
     ] as const;
   }));
 
@@ -1115,6 +1120,80 @@ function mapProviderTaxProfileReview(
       getNullableString(
         data.rejectionReason,
       ),
+
+    pendingUpdate:
+      verificationStatus === "verified"
+        ? mapPendingTaxProfileUpdate(data.pendingUpdate)
+        : null,
+
+    lastUpdateRejection:
+      verificationStatus === "verified"
+        ? mapTaxProfileUpdateRejection(data.lastUpdateRejection)
+        : null,
+  };
+}
+
+function mapPendingTaxProfileUpdate(
+  value: unknown,
+): NonNullable<ProviderTaxProfileReviewDetail["pendingUpdate"]> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const birRegisteredName = getString(record.birRegisteredName);
+  const tin = getString(record.tin);
+  const taxType = parseTaxRegistrationStatus(record.taxType);
+  const reason = getString(record.reason);
+
+  if (
+    birRegisteredName.length < 2 ||
+    birRegisteredName.length > 160 ||
+    !/^\d{9,15}$/u.test(tin) ||
+    !taxType ||
+    reason.length < 10 ||
+    reason.length > 500
+  ) {
+    return null;
+  }
+
+  return {
+    birRegisteredName,
+    tin,
+    taxType,
+    reason,
+    submittedAt: formatDateTime(record.submittedAt),
+  };
+}
+
+function mapTaxProfileUpdateRejection(
+  value: unknown,
+): NonNullable<ProviderTaxProfileReviewDetail["lastUpdateRejection"]> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const birRegisteredName = getString(record.birRegisteredName);
+  const tin = getString(record.tin);
+  const taxType = parseTaxRegistrationStatus(record.taxType);
+  const reason = getString(record.reason);
+
+  if (
+    birRegisteredName.length < 2 ||
+    birRegisteredName.length > 160 ||
+    !/^\d{9,15}$/u.test(tin) ||
+    !taxType ||
+    reason.length === 0 ||
+    reason.length > 1000
+  ) {
+    return null;
+  }
+
+  return {
+    birRegisteredName,
+    tin,
+    taxType,
+    reason,
+    rejectedAt: formatDateTime(record.rejectedAt),
   };
 }
 

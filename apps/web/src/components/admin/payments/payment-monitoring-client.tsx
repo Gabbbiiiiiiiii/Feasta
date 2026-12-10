@@ -68,6 +68,10 @@ import {
 import {PageHeading} from "@/components/layout/page-heading";
 import {Button} from "@/components/ui/button";
 import {Select} from "@/components/ui/select";
+import {
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import type {
   AdminFinanceAttentionQueue,
   AdminPayment,
@@ -152,6 +156,8 @@ function PaymentMonitoringClient({
 }: PaymentMonitoringClientProps) {
   const [activeTab, setActiveTab] =
     useState<AdminPaymentsWorkspaceTabId>(initialTab);
+
+  const [amountsVisible, setAmountsVisible] = useState(false);
 
   const [page, setPage] =
     useState<AdminPaymentPage>(initialPage);
@@ -452,16 +458,24 @@ function PaymentMonitoringClient({
         cell: (payment) => (
           <div className="min-w-[7.5rem]">
             <span className="whitespace-nowrap font-bold tabular-nums text-primary">
-              {payment.formattedAmount}
+              {amountsVisible
+                ? payment.formattedAmount
+                : maskSensitiveAmount(payment.formattedAmount)}
             </span>
             {payment.formattedCommissionAmount ? (
               <p className="mt-0.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-                FEASTA fee {payment.formattedCommissionAmount}
+                FEASTA fee{" "}
+                {amountsVisible
+                  ? payment.formattedCommissionAmount
+                  : maskSensitiveAmount(payment.formattedCommissionAmount)}
               </p>
             ) : null}
             {payment.refundedAmountFormatted ? (
               <p className="mt-0.5 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-                Refunded {payment.refundedAmountFormatted}
+                Refunded{" "}
+                {amountsVisible
+                  ? payment.refundedAmountFormatted
+                  : maskSensitiveAmount(payment.refundedAmountFormatted)}
               </p>
             ) : null}
           </div>
@@ -506,7 +520,7 @@ function PaymentMonitoringClient({
           ) : null,
       },
     ],
-    [],
+    [amountsVisible],
   );
 
   const tableSort: DataTableSort = {
@@ -542,12 +556,18 @@ function PaymentMonitoringClient({
         title="Payments"
         description="Monitor customer payments, FEASTA service fees, and provider subscriptions."
         actions={
-          <Button asChild variant="secondary" size="compact">
-            <Link href="/admin/reports">
-              <span>View revenue reports</span>
-              <ArrowUpRight aria-hidden="true" className="size-4" />
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <SensitiveAmountsToggleButton
+              visible={amountsVisible}
+              onToggle={() => setAmountsVisible((current) => !current)}
+            />
+            <Button asChild variant="secondary" size="compact">
+              <Link href="/admin/reports">
+                <span>View revenue reports</span>
+                <ArrowUpRight aria-hidden="true" className="size-4" />
+              </Link>
+            </Button>
+          </div>
         }
       />
 
@@ -779,6 +799,7 @@ function PaymentMonitoringClient({
             renderMobileRow={(payment) => (
               <PaymentMobileCard
                 payment={payment}
+                amountsVisible={amountsVisible}
                 onViewDetails={openPaymentDetails}
               />
             )}
@@ -821,6 +842,7 @@ function PaymentMonitoringClient({
             loading={payoutBoardLoading}
             error={payoutBoardError}
             embedded
+            amountsVisible={amountsVisible}
             onRefresh={refreshProviderPayoutBoard}
             onReleased={refreshProviderPayoutBoard}
           />
@@ -842,6 +864,10 @@ function PaymentMonitoringClient({
               loading={subscriptionsBoardLoading}
               error={subscriptionsBoardError}
               embedded
+              amountsVisible={amountsVisible}
+              onToggleAmountsVisible={() =>
+                setAmountsVisible((current) => !current)
+              }
               onRefresh={refreshSubscriptionsBoard}
             />
           ) : (
@@ -861,6 +887,10 @@ function PaymentMonitoringClient({
         open={drawerOpen}
         loading={detailsLoading}
         error={detailsError}
+        amountsVisible={amountsVisible}
+        onToggleAmountsVisible={() =>
+          setAmountsVisible((current) => !current)
+        }
         onOpenChange={handleDrawerOpenChange}
         onRetry={() => {
           if (selectedPayment) {

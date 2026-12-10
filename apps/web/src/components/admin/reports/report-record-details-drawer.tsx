@@ -11,9 +11,12 @@ import {
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {filledRatingStarClassName} from "@/components/ui/rating-styles";
+import {
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import {printAdminSheet} from "@/lib/admin/print-admin-sheet";
 import type {
-  FeeWithdrawalReportRow,
   ProviderPerformanceReportRow,
   ProviderSubscriptionReportRow,
   UsersDirectoryReportRow,
@@ -22,19 +25,10 @@ import {cn} from "@/lib/utils";
 
 export type SelectedReportRecordDetail =
   | {
-      module: "fee_withdrawals";
-      row: FeeWithdrawalReportRow;
-      periodLabel: string;
-      currentAvailableFormatted: string;
-      serviceFeesAvailableFormatted: string;
-      subscriptionsAvailableFormatted: string;
-      walletSource: "all" | "service_fees" | "subscriptions";
-    }
-  | {
       module: "subscriptions";
       row: ProviderSubscriptionReportRow;
       periodLabel: string;
-      availableToWithdrawFormatted: string;
+      totalCollectedFormatted: string;
     }
   | {
       module: "providers";
@@ -50,6 +44,8 @@ type ReportRecordDetailsDrawerProps = {
   record: SelectedReportRecordDetail | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  amountsVisible?: boolean;
+  onToggleAmountsVisible?: () => void;
 };
 
 function getInitials(name: string): string {
@@ -94,229 +90,26 @@ export function ReportRecordDetailsDrawer({
   record,
   open,
   onOpenChange,
+  amountsVisible = false,
+  onToggleAmountsVisible,
 }: ReportRecordDetailsDrawerProps) {
   if (!record) {
     return null;
   }
 
+  const maskAmount = (value: string) =>
+    amountsVisible ? value : maskSensitiveAmount(value);
+
+  const amountsToggle = onToggleAmountsVisible ? (
+    <SensitiveAmountsToggleButton
+      visible={amountsVisible}
+      onToggle={onToggleAmountsVisible}
+    />
+  ) : undefined;
+
   switch (record.module) {
-    case "fee_withdrawals": {
-      const {
-        row,
-        periodLabel,
-        currentAvailableFormatted,
-        serviceFeesAvailableFormatted,
-        subscriptionsAvailableFormatted,
-        walletSource,
-      } = record;
-      const paymentsHref =
-        row.sourceLabel === "Provider subscriptions"
-          ? "/admin/payments?tab=subscriptions"
-          : "/admin/payments";
-      const availableNowRows =
-        walletSource === "all"
-          ? [
-              {
-                label: "Available now · Service fees",
-                value: serviceFeesAvailableFormatted,
-                numeric: true,
-              },
-              {
-                label: "Available now · Subscriptions",
-                value: subscriptionsAvailableFormatted,
-                numeric: true,
-              },
-            ]
-          : [
-              {
-                label: "Available now",
-                value: currentAvailableFormatted,
-                numeric: true,
-              },
-            ];
-      const handlePrintWithdrawal = () => {
-        printAdminSheet({
-          documentTitle: "Fee Withdrawal Record",
-          recordTitle: row.accountName,
-          fileTitle: `FEASTA - Withdrawal - ${row.reference}`,
-          reference: row.reference,
-          statuses: [{label: row.statusLabel, tone: "success"}],
-          metrics: [
-            {
-              label: "Amount Withdrawn",
-              value: row.amountFormatted,
-              tone: "primary",
-            },
-            {label: "Method", value: row.methodLabel},
-            {label: "Date Withdrawn", value: row.dateLabel},
-            ...(walletSource === "all"
-              ? [
-                  {
-                    label: "Available Now · Service Fees",
-                    value: serviceFeesAvailableFormatted,
-                  },
-                  {
-                    label: "Available Now · Subscriptions",
-                    value: subscriptionsAvailableFormatted,
-                  },
-                ]
-              : [
-                  {
-                    label: "Available Now",
-                    value: currentAvailableFormatted,
-                  },
-                ]),
-          ],
-          sections: [
-            {
-              type: "key-value",
-              title: "Withdrawal Details",
-              columns: 2,
-              rows: [
-                {label: "Reference", value: row.reference, code: true},
-                ...(row.sourceLabel
-                  ? [{label: "Wallet", value: row.sourceLabel}]
-                  : []),
-                {label: "Account name", value: row.accountName},
-                {label: "Destination", value: row.destination},
-                {label: "Method", value: row.methodLabel},
-                {label: "Date withdrawn", value: row.dateLabel, numeric: true},
-                {label: "Report period", value: periodLabel},
-                ...availableNowRows,
-              ],
-            },
-          ],
-          footerText: `FEASTA Administration Copy · Fee Withdrawal (${row.reference})`,
-        });
-      };
-
-      return (
-        <DetailDrawer
-          open={open}
-          onOpenChange={onOpenChange}
-          allowFullView
-          fullViewMaxWidth="narrow"
-          printable
-          printEyebrow="FEASTA · Admin Withdrawal Record"
-          onPrint={handlePrintWithdrawal}
-          backLabel="Back to Reports"
-          title="Fee withdrawal details"
-          description={`Review withdrawal ${row.reference} recorded for ${row.accountName}.`}
-          footer={
-            <>
-              <Button asChild variant="secondary" size="compact">
-                <Link href={paymentsHref}>
-                  <span>Open in Payments</span>
-                  <ArrowUpRight aria-hidden="true" className="size-4" />
-                </Link>
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="compact"
-                onClick={() => onOpenChange(false)}
-              >
-                Close
-              </Button>
-            </>
-          }
-        >
-          <div className="grid min-w-0 gap-5">
-            <section
-              data-print-card=""
-              className="overflow-hidden rounded-2xl border border-border bg-card shadow-card"
-              aria-labelledby="withdrawal-summary-heading"
-            >
-              <div className="border-b border-border/70 bg-primary-tint/35 px-5 py-5 sm:px-6">
-                <div className="flex min-w-0 items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p
-                      id="withdrawal-summary-heading"
-                      className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
-                    >
-                      Amount withdrawn
-                    </p>
-                    <p className="mt-1.5 text-3xl font-black tracking-tight tabular-nums text-primary-strong">
-                      {row.amountFormatted}
-                    </p>
-                  </div>
-                  <Badge tone="success" shape="rounded" size="compact">
-                    {row.statusLabel}
-                  </Badge>
-                </div>
-              </div>
-
-              <dl className="grid gap-4 border-b border-border/70 bg-muted/15 px-5 py-4 sm:px-6 @lg:grid-cols-3 print:grid-cols-3">
-                <SummaryHighlight
-                  label="Date withdrawn"
-                  value={row.dateLabel}
-                  numeric
-                />
-                <SummaryHighlight label="Method" value={row.methodLabel} />
-                <SummaryHighlight
-                  label="Account name"
-                  value={row.accountName}
-                />
-              </dl>
-
-              <div className="px-5 py-2 sm:px-6">
-                <DetailFieldList layout="rows">
-                  <DetailFieldItem
-                    variant="row"
-                    label="Reference"
-                    value={row.reference}
-                    code
-                  />
-                  {row.sourceLabel ? (
-                    <DetailFieldItem
-                      variant="row"
-                      label="Wallet"
-                      value={row.sourceLabel}
-                    />
-                  ) : null}
-                  <DetailFieldItem
-                    variant="row"
-                    label="Destination"
-                    value={row.destination}
-                  />
-                  <DetailFieldItem
-                    variant="row"
-                    label="Report period"
-                    value={periodLabel}
-                  />
-                  {walletSource === "all" ? (
-                    <>
-                      <DetailFieldItem
-                        variant="row"
-                        label="Available now · Service fees"
-                        value={serviceFeesAvailableFormatted}
-                        numeric
-                      />
-                      <DetailFieldItem
-                        variant="row"
-                        label="Available now · Subscriptions"
-                        value={subscriptionsAvailableFormatted}
-                        numeric
-                      />
-                    </>
-                  ) : (
-                    <DetailFieldItem
-                      variant="row"
-                      label="Available now"
-                      value={currentAvailableFormatted}
-                      numeric
-                    />
-                  )}
-                </DetailFieldList>
-              </div>
-            </section>
-          </div>
-        </DetailDrawer>
-      );
-    }
-
     case "subscriptions": {
-      const {row, periodLabel, availableToWithdrawFormatted} = record;
+      const {row, periodLabel, totalCollectedFormatted} = record;
       const badgeTone =
         row.statusLabel === "Paid"
           ? "success"
@@ -369,8 +162,8 @@ export function ReportRecordDetailsDrawer({
                 {label: "Wallet sync", value: row.walletSyncLabel},
                 {label: "Report period", value: periodLabel},
                 {
-                  label: "Available now",
-                  value: availableToWithdrawFormatted,
+                  label: "Total collected (all-time)",
+                  value: totalCollectedFormatted,
                   numeric: true,
                 },
               ],
@@ -392,6 +185,7 @@ export function ReportRecordDetailsDrawer({
           backLabel="Back to Reports"
           title="Subscription payment details"
           description={`Review provider subscription payment ${row.reference} for ${row.providerName}.`}
+          footerMeta={amountsToggle}
           footer={
             <>
               <Button asChild variant="secondary" size="compact">
@@ -430,7 +224,7 @@ export function ReportRecordDetailsDrawer({
                       {row.providerName}
                     </p>
                     <p className="mt-1.5 text-3xl font-black tracking-tight tabular-nums text-primary-strong">
-                      {row.amountFormatted}
+                      {maskAmount(row.amountFormatted)}
                     </p>
                   </div>
                   <Badge tone={badgeTone} shape="rounded" size="compact">
@@ -473,8 +267,8 @@ export function ReportRecordDetailsDrawer({
                   />
                   <DetailFieldItem
                     variant="row"
-                    label="Available now"
-                    value={availableToWithdrawFormatted}
+                    label="Total collected (all-time)"
+                    value={maskAmount(totalCollectedFormatted)}
                     numeric
                   />
                 </DetailFieldList>
@@ -574,6 +368,7 @@ export function ReportRecordDetailsDrawer({
           backLabel="Back to Reports"
           title="Provider performance details"
           description={`Review booking volume, rating, and gross value for ${row.providerName}.`}
+          footerMeta={amountsToggle}
           footer={
             <>
               <Button asChild variant="secondary" size="compact">
@@ -614,7 +409,7 @@ export function ReportRecordDetailsDrawer({
                       {row.providerName}
                     </p>
                     <p className="mt-1.5 text-3xl font-black tracking-tight tabular-nums text-primary-strong">
-                      {row.grossValueFormatted}
+                      {maskAmount(row.grossValueFormatted)}
                     </p>
                   </div>
                   <Badge tone="neutral" shape="rounded" size="compact">
@@ -679,7 +474,7 @@ export function ReportRecordDetailsDrawer({
                   <DetailFieldItem
                     variant="row"
                     label="Gross value"
-                    value={row.grossValueFormatted}
+                    value={maskAmount(row.grossValueFormatted)}
                     numeric
                   />
                   <DetailFieldItem

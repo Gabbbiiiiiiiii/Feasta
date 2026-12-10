@@ -42,13 +42,20 @@ export function resolveProviderSubscriptionCheckoutTarget(
   return checkoutUrl;
 }
 
+export type CreateProviderSubscriptionCheckoutInput = {
+  planId?: string;
+};
+
 export type CreateProviderSubscriptionCheckoutResult = {
   paymentId: string;
   checkoutId: string;
   checkoutUrl: string;
+  planId?: string;
+  planName?: string;
   amountInCentavos: number;
   usingIntro: boolean;
   alreadyPremium: boolean;
+  isPlanSwitch?: boolean;
   billingPeriodDays: number;
 };
 
@@ -83,7 +90,9 @@ function mapCallableError(error: unknown): Error {
   return new Error("Subscription checkout failed.");
 }
 
-export async function createProviderSubscriptionCheckout(): Promise<CreateProviderSubscriptionCheckoutResult> {
+export async function createProviderSubscriptionCheckout(
+  input?: CreateProviderSubscriptionCheckoutInput,
+): Promise<CreateProviderSubscriptionCheckoutResult> {
   try {
     await auth.authStateReady();
     if (!auth.currentUser) {
@@ -95,11 +104,15 @@ export async function createProviderSubscriptionCheckout(): Promise<CreateProvid
 
     initializeBrowserAppCheck();
     const callable = httpsCallable<
-      Record<string, never>,
+      {planId?: string},
       CreateProviderSubscriptionCheckoutResult
     >(functions, CREATE_CHECKOUT_FUNCTION, {timeout: 30_000});
 
-    const response = await callable({});
+    const payload =
+      input?.planId && input.planId.trim().length > 0
+        ? {planId: input.planId.trim()}
+        : {};
+    const response = await callable(payload);
     const data = response.data;
     if (
       !data ||

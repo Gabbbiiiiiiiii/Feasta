@@ -49,4 +49,40 @@ describe("provider tax-profile notification routing", () => {
       relatedId: "provider_request_one",
     })).toBe("/admin/bookings");
   });
+  it("routes provider subscription events to Admin payments subscriptions tab", () => {
+    expect(resolveNotificationDestination("admin", {
+      type: "provider_subscription_paid",
+      relatedCollection: "providerSubscriptionPayments",
+      relatedId: "psub_123",
+    })).toBe("/admin/payments?tab=subscriptions");
+    expect(resolveNotificationDestination("admin", {
+      type: "provider_subscription_canceled",
+      relatedCollection: "providerSubscriptions",
+      relatedId: "provider_123",
+    })).toBe("/admin/payments?tab=subscriptions");
+  });
+  it("routes provider verification submissions directly to the selected Admin application", () => {
+    expect(resolveNotificationDestination("admin", {
+      type: "provider_verification_submitted",
+      relatedCollection: "providerVerifications",
+      relatedId: "verification_two",
+    })).toBe("/admin/providers?selected=verification_two");
+  });
+  it("routes complaints, occasion suggestions, and payout alerts to their Admin pages", () => {
+    expect(resolveNotificationDestination("admin", {
+      type: "complaint_submitted",
+      relatedCollection: "complaints",
+      relatedId: "complaint_one",
+    })).toBe("/admin/complaints");
+    expect(resolveNotificationDestination("admin", {
+      type: "occasion_suggestion_submitted",
+      relatedCollection: "providerOccasionSuggestions",
+      relatedId: "suggestion_one",
+    })).toBe("/admin/file-maintenance?tab=occasions");
+    expect(resolveNotificationDestination("admin", {
+      type: "provider_payout_attention_required",
+      relatedCollection: "providerDisbursements",
+      relatedId: "disbursement_one",
+    })).toBe("/admin/payments?tab=payouts");
+  });
 });

@@ -31,8 +31,7 @@ function input(kind: "per-pax" | "fixed" | "custom-menu"): SubmitBookingRequestI
   const base = {clientRequestId: "booking-original", providerId: "provider-one", eventType: "wedding",
     eventDate: "2027-09-20", eventTime: "18:00", eventLocation: "Ormoc", eventAddress: "Ballroom, Ormoc",
     addonIds: [], willArrangeOwnAddOns: false,
-    policyAcknowledgements: [{providerId: "provider-one", effectivePolicyKey: "policy-v4"}],
-    agreementAcknowledgements: [{providerId: "provider-one", agreementKey: "agreement-v2"}]};
+    policyAcknowledgements: [{providerId: "provider-one", effectivePolicyKey: "policy-v4"}]};
   return kind === "custom-menu" ? {...base, cateringSelectionType: "custom_menu", menuSelections: [{menuItemId: "chicken", servingOptionId: "tray"}]} :
     {...base, packageId: kind, sharedContractVersion: 2, expectedPackageRevision: 7, guestCount: 100,
       eventEndTime: "22:00", selectedFoods: [], selectedDecorations: [], selectedFurniture: [],

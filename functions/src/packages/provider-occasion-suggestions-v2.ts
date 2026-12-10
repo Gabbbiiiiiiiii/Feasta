@@ -4,6 +4,10 @@ import {onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {isServiceCategoryCode} from "../shared/service-category-code.js";
 import {resolveBackendAccountState} from "../shared/account-state.js";
 import {correlationIdFromCallable} from "../shared/security-events.js";
+import {
+  listActiveAdminUserIdsInTransaction,
+  notifyActiveAdminsInTransaction,
+} from "../shared/admin-recipients.js";
 import {requireAuth} from "../shared/auth.js";
 import {requireRole} from "../shared/authorization.js";
 import {db} from "../shared/firestore.js";
@@ -97,6 +101,7 @@ export const submitProviderOccasionSuggestion = onCall(appCheckCallableOptions, 
     const catalogRevision = revision((await tx.get(catalog)).data());
     const canonical = (await tx.get(db.collection("occasions"))).docs;
     const own = (await tx.get(suggestions.where("providerId", "==", owner.providerId))).docs;
+    const adminIds = await listActiveAdminUserIdsInTransaction(tx);
     const now = Timestamp.now();
     const normalizedName = normalizeSuggestionName(input.name);
     const decision = decideSuggestionSubmission({normalizedName,
@@ -127,6 +132,24 @@ export const submitProviderOccasionSuggestion = onCall(appCheckCallableOptions, 
       tx.create(newRef, data);
       tx.set(guard, {revision: (guardData?.revision ?? 0) + 1,
         createdAt: guardData?.createdAt ?? now, updatedAt: now});
+      if (adminIds.length > 0) {
+        notifyActiveAdminsInTransaction(tx, adminIds, {
+          scope: "occasion_suggestion_submitted",
+          entityId: newRef.id,
+          title: "New event type suggestion",
+          message:
+            `A provider suggested adding "${input.name}" ` +
+            "to the event types catalog.",
+          type: "occasion_suggestion_submitted",
+          relatedCollection: "providerOccasionSuggestions",
+          relatedId: newRef.id,
+          metadata: {
+            providerId: owner.providerId,
+            suggestionId: newRef.id,
+            name: input.name,
+          },
+        });
+      }
       result = {outcome: "created", suggestion: item(newRef.id, data)};
     }
     tx.create(op, {hash, result, actorUid: uid, revision: 1, createdAt: now, updatedAt: now,

@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../shared/models/booking_agreement.dart';
 import '../../../shared/models/customer_event_list.dart';
-import '../booking_agreement_terms.dart';
 import '../booking_refund_policy_terms.dart';
 import '../booking_attempt_coordinator.dart';
 import 'event_list_configuration_summary.dart';
@@ -246,37 +244,25 @@ class _EventListSubmissionScreenState extends State<EventListSubmissionScreen> {
                       ],
                     ),
                   ),
-                if (submission.agreements.isNotEmpty) ...[
+                if (submission.serverTotalInCentavos != null) ...[
                   const SizedBox(height: 12),
                   EventReviewCard(
                     icon: Icons.receipt_long_outlined,
                     title: 'Booking estimate',
                     children: [
                       Text(
-                        'Server-verified service total: ${agreementMoney(submission.agreements.fold<int>(0, (sum, a) => sum + a.gross))}',
+                        'Server-verified service total: ${FeastaPriceFormatter.format(submission.serverTotalInCentavos! / 100, symbol: 'PHP ')}',
                       ),
                       const Text(
                         'Each provider retains separate payment requirements and deadlines.',
                       ),
                     ],
                   ),
+                ],
+                if (submission.policies.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  for (final agreement in submission.agreements)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: BookingAgreementTerms(
-                        agreement: agreement,
-                        acknowledged: submission.agreementAccepted(agreement),
-                        onChanged: submission.busy
-                            ? null
-                            : (value) => submission.acceptAgreement(
-                                agreement,
-                                value == true,
-                              ),
-                      ),
-                    ),
                   const Text(
-                    'Cancellation refund policies are separate from payment-default consequences. Rates do not guarantee a refund for every cancellation.',
+                    'Cancellation refund policies are separate from payment deadlines and payment-default consequences. Rates do not guarantee a refund for every cancellation.',
                   ),
                   for (final policy in submission.policies)
                     Padding(
@@ -332,7 +318,7 @@ class _EventListSubmissionScreenState extends State<EventListSubmissionScreen> {
                         const Padding(
                           padding: EdgeInsets.only(bottom: 8),
                           child: Text(
-                            'Review and accept each provider’s current payment agreement and refund policy before submitting.',
+                            'Review and accept each provider’s current refund policy before submitting.',
                           ),
                         ),
                       FeastaPrimaryButton(

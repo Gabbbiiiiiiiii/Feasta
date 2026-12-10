@@ -1,8 +1,11 @@
 import {ArrowLeft, ShieldAlert} from "lucide-react";
 import Link from "next/link";
 import {
+  DEFAULT_PREMIUM_PLAN_ID,
   FIRESTORE_COLLECTIONS,
-  defaultProviderSubscriptionCatalog,
+  findSubscriptionPlanById,
+  normalizeProviderSubscriptionCatalog,
+  resolveFeaturedPaidPlan,
 } from "@feasta/shared-types";
 
 import {ProviderSubscriptionSandboxCheckoutClient} from "@/components/provider/subscription/provider-subscription-sandbox-checkout-client";
@@ -124,25 +127,32 @@ export default async function ProviderSubscriptionSandboxCheckoutPage({
     return <UnavailableSandboxSession />;
   }
 
-  const defaults = defaultProviderSubscriptionCatalog();
-  const catalogData = (catalogSnap.data() ?? {}) as Record<string, unknown>;
-  const premiumData = (catalogData.premium ?? {}) as Record<string, unknown>;
+  const catalog = normalizeProviderSubscriptionCatalog(
+    catalogSnap.data() as Record<string, unknown> | undefined,
+  );
+  const requestedPlanId = stringValue(payment.planId) || DEFAULT_PREMIUM_PLAN_ID;
+  const selectedPlan =
+    findSubscriptionPlanById(catalog, requestedPlanId) ??
+    resolveFeaturedPaidPlan(catalog);
+  const planName = stringValue(payment.planName) || selectedPlan?.name || "Premium";
   const billingPeriodDays = readPositiveInt(
-    catalogData.billingPeriodDays,
-    defaults.billingPeriodDays,
+    payment.billingPeriodDays,
+    catalog.billingPeriodDays,
   );
-  const gracePeriodDays = readNonNegativeInt(
-    catalogData.gracePeriodDays,
-    defaults.gracePeriodDays,
-  );
+  const gracePeriodDays = catalog.gracePeriodDays;
   const regularPriceInCentavos = readNonNegativeInt(
-    premiumData.priceInCentavos,
-    defaults.premium.priceInCentavos,
+    payment.regularPriceInCentavos,
+    selectedPlan?.priceInCentavos ?? catalog.premium.priceInCentavos,
   );
-  const premiumGalleryLimit = readPositiveInt(
-    premiumData.maxPackageGalleryImages,
-    defaults.premium.maxPackageGalleryImages,
-  );
+  const premiumGalleryLimit =
+    selectedPlan?.maxPackageGalleryImages ??
+    catalog.premium.maxPackageGalleryImages;
+  const maxPublishedPackages =
+    selectedPlan !== null ? selectedPlan.maxPublishedPackages : null;
+  const hasDiscoveryBoost = (selectedPlan?.discoveryBoostWeight ?? 100) > 0;
+  const hasDetailedAnalytics =
+    (selectedPlan?.analyticsLevel ?? "detailed") === "detailed";
+  const isPlanSwitch = payment.isPlanSwitch === true;
 
   const provider = (providerSnap.data() ?? {}) as Record<string, unknown>;
   const taxProfile = (taxProfileSnap?.data() ?? {}) as Record<string, unknown>;
@@ -161,6 +171,11 @@ export default async function ProviderSubscriptionSandboxCheckoutPage({
     <ProviderSubscriptionSandboxCheckoutClient
       paymentId={paymentId}
       checkoutSessionId={checkoutSessionId}
+      planName={planName}
+      maxPublishedPackages={maxPublishedPackages}
+      hasDiscoveryBoost={hasDiscoveryBoost}
+      hasDetailedAnalytics={hasDetailedAnalytics}
+      isPlanSwitch={isPlanSwitch}
       amountFormatted={formatPhp(amountInCentavos)}
       regularAmountFormatted={formatPhp(
         discountInCentavos > 0 ? regularPriceInCentavos : amountInCentavos,

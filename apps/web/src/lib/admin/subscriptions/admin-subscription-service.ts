@@ -4,16 +4,24 @@ import {
   COMPANY_SUBSCRIPTION_LEDGER_SCHEMA_VERSION,
   COMPANY_SUBSCRIPTION_WALLET_SCHEMA_VERSION,
   COMPANY_SUBSCRIPTIONS_DOC_ID,
+  DEFAULT_BASIC_PLAN_ID,
+  DEFAULT_PREMIUM_PLAN_ID,
   FIRESTORE_COLLECTIONS,
   MAX_PROVIDER_SUBSCRIPTION_COMPLIMENTARY_DAYS,
   MIN_PROVIDER_SUBSCRIPTION_COMPLIMENTARY_DAYS,
   PROVIDER_SUBSCRIPTION_CATALOG_DOC_ID,
+  SUBSCRIPTION_PLAN_ID_PATTERN,
+  buildDefaultBasicSubscriptionPlan,
   companySubscriptionCreditLedgerId,
   computeNextSubscriptionPeriod,
-  defaultProviderSubscriptionCatalog,
   defaultProviderSubscriptionEntitlement,
+  findSubscriptionPlanById,
+  getCatalogPlans,
+  normalizeProviderSubscriptionCatalog,
   resolveEffectiveSubscriptionFeatures,
   resolveEffectiveSubscriptionPaymentStatus,
+  resolveEntitlementPlanId,
+  resolveFeaturedPaidPlan,
   type ProviderSubscriptionAdminOverrideAction,
   type ProviderSubscriptionCatalog,
   type ProviderSubscriptionEntitlement,
@@ -72,17 +80,6 @@ function readNonNegativeInt(value: unknown, fallback = 0): number {
     : fallback;
 }
 
-function readPositiveIntOrNull(
-  value: unknown,
-  fallback: number | null,
-): number | null {
-  if (value === null) return null;
-  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
-    return value;
-  }
-  return fallback;
-}
-
 function readNonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.trim().length > 0
     ? value.trim()
@@ -92,88 +89,14 @@ function readNonEmptyString(value: unknown): string | null {
 function mapCatalog(
   data: Record<string, unknown> | undefined,
 ): ProviderSubscriptionCatalog {
-  const defaults = defaultProviderSubscriptionCatalog();
-  if (!data) return defaults;
-
-  const basic = (data.basic ?? {}) as Record<string, unknown>;
-  const premium = (data.premium ?? {}) as Record<string, unknown>;
-
-  return {
-    schemaVersion: 1,
-    isPublic: true,
-    currencyCode: "PHP",
-    billingPeriodDays:
-      typeof data.billingPeriodDays === "number" &&
-      Number.isSafeInteger(data.billingPeriodDays) &&
-      data.billingPeriodDays > 0
-        ? data.billingPeriodDays
-        : defaults.billingPeriodDays,
-    gracePeriodDays: readNonNegativeInt(
-      data.gracePeriodDays,
-      defaults.gracePeriodDays,
-    ),
-    catalogVersion:
-      typeof data.catalogVersion === "number" &&
-      Number.isSafeInteger(data.catalogVersion) &&
-      data.catalogVersion > 0
-        ? data.catalogVersion
-        : 1,
-    catalogEffectiveAt: toIso(data.catalogEffectiveAt),
-    basic: {
-      tier: "basic",
-      priceInCentavos: readNonNegativeInt(
-        basic.priceInCentavos,
-        defaults.basic.priceInCentavos,
-      ),
-      introPriceInCentavos: null,
-      maxPublishedPackages: readPositiveIntOrNull(
-        basic.maxPublishedPackages,
-        defaults.basic.maxPublishedPackages,
-      ),
-      maxPublishedAddonServices: readPositiveIntOrNull(
-        basic.maxPublishedAddonServices,
-        defaults.basic.maxPublishedAddonServices,
-      ),
-      maxPackageGalleryImages:
-        readPositiveIntOrNull(
-          basic.maxPackageGalleryImages,
-          defaults.basic.maxPackageGalleryImages,
-        ) ?? defaults.basic.maxPackageGalleryImages,
-      discoveryBoostWeight: 0,
-      analyticsLevel: "basic",
-    },
-    premium: {
-      tier: "premium",
-      priceInCentavos: readNonNegativeInt(
-        premium.priceInCentavos,
-        defaults.premium.priceInCentavos,
-      ),
-      introPriceInCentavos: readNonNegativeInt(
-        premium.introPriceInCentavos,
-        defaults.premium.introPriceInCentavos ?? 0,
-      ),
-      maxPublishedPackages: null,
-      maxPublishedAddonServices: null,
-      maxPackageGalleryImages:
-        readPositiveIntOrNull(
-          premium.maxPackageGalleryImages,
-          defaults.premium.maxPackageGalleryImages,
-        ) ?? defaults.premium.maxPackageGalleryImages,
-      discoveryBoostWeight: readNonNegativeInt(
-        premium.discoveryBoostWeight,
-        defaults.premium.discoveryBoostWeight,
-      ),
-      analyticsLevel: "detailed",
-    },
-    updatedAt: toIso(data.updatedAt),
-    updatedBy: readNonEmptyString(data.updatedBy),
-  };
+  return normalizeProviderSubscriptionCatalog(data);
 }
 
 function summarizeCatalog(
   catalog: ProviderSubscriptionCatalog,
 ): AdminSubscriptionCatalogSummary {
   const introCentavos = catalog.premium.introPriceInCentavos ?? 0;
+  const plans = getCatalogPlans(catalog);
   return {
     catalogVersion: catalog.catalogVersion,
     billingPeriodDays: catalog.billingPeriodDays,
@@ -190,6 +113,15 @@ function summarizeCatalog(
     premiumMaxPackageGalleryImages: catalog.premium.maxPackageGalleryImages,
     premiumDiscoveryBoostWeight: catalog.premium.discoveryBoostWeight,
     updatedAt: catalog.updatedAt,
+    availablePlans: plans.map((plan) => ({
+      planId: plan.planId,
+      name: plan.name,
+      kind: plan.kind,
+      status: plan.status,
+      priceInCentavos: plan.priceInCentavos,
+      formattedPrice: formatPhp(plan.priceInCentavos),
+      isFeatured: plan.isFeatured,
+    })),
   };
 }
 
@@ -202,6 +134,16 @@ function mapEntitlement(
 
   const tier: ProviderSubscriptionTier =
     data.tier === "premium" ? "premium" : "basic";
+  const rawPlanId = readNonEmptyString(data.planId);
+  const planId =
+    rawPlanId && SUBSCRIPTION_PLAN_ID_PATTERN.test(rawPlanId)
+      ? tier === "basic" && rawPlanId !== DEFAULT_BASIC_PLAN_ID
+        ? DEFAULT_BASIC_PLAN_ID
+        : rawPlanId
+      : tier === "premium"
+        ? DEFAULT_PREMIUM_PLAN_ID
+        : DEFAULT_BASIC_PLAN_ID;
+  const planNameSnapshot = readNonEmptyString(data.planNameSnapshot);
   const status: ProviderSubscriptionStatus =
     data.status === "grace" ||
     data.status === "lapsed" ||
@@ -217,6 +159,8 @@ function mapEntitlement(
   return {
     ...defaults,
     tier,
+    planId,
+    planNameSnapshot,
     status,
     currentPeriodStartAt: toIso(data.currentPeriodStartAt),
     currentPeriodEndAt: toIso(data.currentPeriodEndAt),
@@ -399,6 +343,8 @@ function buildSubscriberRow(input: {
     effectiveStatus: features.effectiveStatus,
     storedTier: input.entitlement.tier,
     storedStatus: input.entitlement.status,
+    planId: features.effectivePlanId,
+    planName: features.effectivePlanName,
     premiumFeaturesActive: features.premiumFeaturesActive,
     currentPeriodStartAt: input.entitlement.currentPeriodStartAt,
     currentPeriodEndAt: input.entitlement.currentPeriodEndAt,
@@ -579,6 +525,18 @@ export async function getAdminSubscriptionsBoard(): Promise<AdminSubscriptionsBo
 
       const tier: ProviderSubscriptionTier =
         data.tier === "basic" ? "basic" : "premium";
+      const rawPlanId = readNonEmptyString(data.planId);
+      const paymentPlanId =
+        rawPlanId && SUBSCRIPTION_PLAN_ID_PATTERN.test(rawPlanId)
+          ? rawPlanId
+          : tier === "basic"
+            ? DEFAULT_BASIC_PLAN_ID
+            : DEFAULT_PREMIUM_PLAN_ID;
+      const paymentPlan = findSubscriptionPlanById(catalog, paymentPlanId);
+      const paymentPlanName =
+        readNonEmptyString(data.planName) ??
+        paymentPlan?.name ??
+        (tier === "basic" ? "Basic" : "Premium");
       const paidAt = toIso(data.paidAt) ?? toIso(data.completedAt);
       const {periodStartAt, periodEndAt} = resolvePaymentPeriodWindow({
         storedStartAt: toIso(data.periodStartAt),
@@ -596,6 +554,8 @@ export async function getAdminSubscriptionsBoard(): Promise<AdminSubscriptionsBo
         providerId,
         providerName,
         tier,
+        planId: paymentPlanId,
+        planName: paymentPlanName,
         usingIntro: data.usingIntro === true,
         amountInCentavos,
         formattedAmount: formatPhp(amountInCentavos),
@@ -848,6 +808,18 @@ export async function getAdminSubscriberDetails(
 
       const tier: ProviderSubscriptionTier =
         data.tier === "basic" ? "basic" : "premium";
+      const rawPlanId = readNonEmptyString(data.planId);
+      const paymentPlanId =
+        rawPlanId && SUBSCRIPTION_PLAN_ID_PATTERN.test(rawPlanId)
+          ? rawPlanId
+          : tier === "basic"
+            ? DEFAULT_BASIC_PLAN_ID
+            : DEFAULT_PREMIUM_PLAN_ID;
+      const paymentPlan = findSubscriptionPlanById(catalog, paymentPlanId);
+      const paymentPlanName =
+        readNonEmptyString(data.planName) ??
+        paymentPlan?.name ??
+        (tier === "basic" ? "Basic" : "Premium");
       const paidAt = toIso(data.paidAt) ?? toIso(data.completedAt);
       const {periodStartAt, periodEndAt} = resolvePaymentPeriodWindow({
         storedStartAt: toIso(data.periodStartAt),
@@ -866,6 +838,8 @@ export async function getAdminSubscriberDetails(
         providerName:
           readNonEmptyString(data.providerBusinessName) ?? fallbackName,
         tier,
+        planId: paymentPlanId,
+        planName: paymentPlanName,
         usingIntro: data.usingIntro === true,
         amountInCentavos,
         formattedAmount: formatPhp(amountInCentavos),
@@ -954,10 +928,24 @@ export async function grantComplimentaryPremiumDays(
       providerId,
       entitlementSnap.data() as Record<string, unknown> | undefined,
     );
+    const requestedPlanId = readNonEmptyString(input.planId);
+    const targetPlan = requestedPlanId
+      ? findSubscriptionPlanById(catalog, requestedPlanId)
+      : resolveFeaturedPaidPlan(catalog);
+    if (!targetPlan || targetPlan.kind !== "paid") {
+      throw new Error("Choose a valid paid subscription plan to grant.");
+    }
+    if (targetPlan.status !== "active") {
+      throw new Error("Archived subscription plans cannot be granted.");
+    }
+
+    const existingPlanId = resolveEntitlementPlanId(existing);
+    const isSamePlan =
+      existing.tier === "premium" && existingPlanId === targetPlan.planId;
     const now = new Date();
     const {periodStartAt, periodEndAt} = computeNextSubscriptionPeriod({
       now,
-      currentPeriodEndAt: existing.currentPeriodEndAt,
+      currentPeriodEndAt: isSamePlan ? existing.currentPeriodEndAt : null,
       periodDays: days,
     });
     const timestamp = FieldValue.serverTimestamp();
@@ -968,6 +956,8 @@ export async function grantComplimentaryPremiumDays(
         schemaVersion: 1,
         providerId,
         tier: "premium",
+        planId: targetPlan.planId,
+        planNameSnapshot: targetPlan.name,
         status: "active",
         currentPeriodStartAt: periodStartAt,
         currentPeriodEndAt: periodEndAt,
@@ -990,9 +980,11 @@ export async function grantComplimentaryPremiumDays(
     transaction.set(
       providerRef,
       {
-        isPremiumSubscriber: true,
-        subscriptionDiscoveryBoost: catalog.premium.discoveryBoostWeight,
+        isPremiumSubscriber: targetPlan.showVerifiedBadge,
+        subscriptionDiscoveryBoost: targetPlan.discoveryBoostWeight,
         subscriptionTier: "premium",
+        subscriptionPlanId: targetPlan.planId,
+        subscriptionPlanName: targetPlan.name,
         subscriptionUpdatedAt: timestamp,
       },
       {merge: true},
@@ -1004,20 +996,25 @@ export async function grantComplimentaryPremiumDays(
         actorId: admin.uid,
         actorRole: "admin",
         action: "provider_subscription_complimentary_granted",
-        description: `Granted ${days} complimentary Premium day${days === 1 ? "" : "s"} to provider ${providerId}.`,
+        description: `Granted ${days} complimentary ${targetPlan.name} day${days === 1 ? "" : "s"} to provider ${providerId}.`,
         targetCollection: FIRESTORE_COLLECTIONS.providerSubscriptions,
         targetId: providerId,
         source: "web_admin",
         reason,
+        planId: targetPlan.planId,
+        planName: targetPlan.name,
         complimentaryDays: days,
         walletCashImpactInCentavos: 0,
         before: {
           tier: existing.tier,
+          planId: existingPlanId,
           status: existing.status,
           currentPeriodEndAt: existing.currentPeriodEndAt,
         },
         after: {
           tier: "premium",
+          planId: targetPlan.planId,
+          planName: targetPlan.name,
           status: "active",
           currentPeriodStartAt: periodStartAt.toISOString(),
           currentPeriodEndAt: periodEndAt.toISOString(),
@@ -1034,14 +1031,16 @@ export async function grantComplimentaryPremiumDays(
         adminDb.collection(FIRESTORE_COLLECTIONS.notifications).doc(),
         {
           userId: ownerUid,
-          title: "Complimentary Premium access granted",
-          message: `FEASTA support granted ${days} complimentary day${days === 1 ? "" : "s"} of Premium access (valid through ${new Intl.DateTimeFormat("en-PH", {dateStyle: "medium", timeZone: "Asia/Manila"}).format(periodEndAt)}).`,
+          title: `Complimentary ${targetPlan.name} access granted`,
+          message: `FEASTA support granted ${days} complimentary day${days === 1 ? "" : "s"} of ${targetPlan.name} access (valid through ${new Intl.DateTimeFormat("en-PH", {dateStyle: "medium", timeZone: "Asia/Manila"}).format(periodEndAt)}).`,
           type: "provider_subscription",
           relatedId: providerId,
           relatedCollection: FIRESTORE_COLLECTIONS.providerSubscriptions,
           metadata: {
             providerId,
             action: "complimentary_grant",
+            planId: targetPlan.planId,
+            planName: targetPlan.name,
             days,
             periodEndAt: periodEndAt.toISOString(),
           },
@@ -1107,12 +1106,18 @@ export async function revokeProviderPremiumSubscription(
 
     const timestamp = FieldValue.serverTimestamp();
 
+    const basicPlan =
+      findSubscriptionPlanById(catalog, DEFAULT_BASIC_PLAN_ID) ??
+      buildDefaultBasicSubscriptionPlan(catalog.basic);
+
     transaction.set(
       entitlementRef,
       {
         schemaVersion: 1,
         providerId,
         tier: "basic",
+        planId: DEFAULT_BASIC_PLAN_ID,
+        planNameSnapshot: basicPlan.name,
         status: "lapsed",
         cancelAtPeriodEnd: false,
         canceledAt: timestamp,
@@ -1133,6 +1138,8 @@ export async function revokeProviderPremiumSubscription(
           isPremiumSubscriber: false,
           subscriptionDiscoveryBoost: 0,
           subscriptionTier: "basic",
+          subscriptionPlanId: DEFAULT_BASIC_PLAN_ID,
+          subscriptionPlanName: basicPlan.name,
           subscriptionUpdatedAt: timestamp,
         },
         {merge: true},

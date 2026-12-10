@@ -24,13 +24,59 @@ export function resolveNotificationDestination(
       : null;
 
   // Route tax-profile events before the generic unknown-collection fallback.
-  if (type === "provider_tax_profile_submitted" && role === "admin") {
+  if (
+    (type === "provider_tax_profile_submitted" ||
+      type === "provider_verification_submitted") &&
+    role === "admin"
+  ) {
     return collection === "providerverifications" && relatedId
       ? `/admin/providers?selected=${encodeURIComponent(relatedId)}`
       : "/admin/providers";
   }
   if ((type === "provider_tax_profile_verified" || type === "provider_tax_profile_rejected") && role === "provider") {
     return "/provider/tax-profile";
+  }
+
+  if (
+    role === "admin" &&
+    (type === "provider_subscription_paid" ||
+      type === "provider_subscription_canceled" ||
+      collection === "providersubscriptionpayments" ||
+      collection === "providersubscriptions")
+  ) {
+    return "/admin/payments?tab=subscriptions";
+  }
+
+  if (
+    role === "provider" &&
+    (collection === "providersubscriptions" ||
+      collection === "providersubscriptionpayments" ||
+      type.includes("subscription"))
+  ) {
+    return "/provider/subscription";
+  }
+
+  if (
+    role === "admin" &&
+    (type === "complaint_submitted" || collection === "complaints")
+  ) {
+    return "/admin/complaints";
+  }
+
+  if (
+    role === "admin" &&
+    (type === "occasion_suggestion_submitted" ||
+      collection === "provideroccasionsuggestions")
+  ) {
+    return "/admin/file-maintenance?tab=occasions";
+  }
+
+  if (
+    role === "admin" &&
+    (type === "provider_payout_attention_required" ||
+      collection === "providerdisbursements")
+  ) {
+    return "/admin/payments?tab=payouts";
   }
 
   if (role === "provider" && type === "special_request" && collection === "specialrequests") {

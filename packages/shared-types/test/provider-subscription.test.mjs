@@ -5,6 +5,8 @@ import {
   DEFAULT_BASIC_MAX_PUBLISHED_PACKAGES,
   DEFAULT_PREMIUM_INTRO_PRICE_IN_CENTAVOS,
   DEFAULT_PREMIUM_PRICE_IN_CENTAVOS,
+  buildDefaultBasicSubscriptionPlan,
+  buildDefaultPremiumSubscriptionPlan,
   canAddPackageGalleryImage,
   canPublishAnotherAddonService,
   canPublishAnotherPackage,
@@ -14,13 +16,19 @@ import {
   computeNextSubscriptionPeriod,
   defaultProviderSubscriptionCatalog,
   defaultProviderSubscriptionEntitlement,
+  getActivePaidSubscriptionPlans,
+  getCatalogPlans,
   isPendingSubscriptionCheckoutExpired,
+  normalizeProviderSubscriptionCatalog,
   resolveEffectiveSubscriptionFeatures,
   resolveEffectiveSubscriptionPaymentStatus,
   resolveEffectiveSubscriptionStatus,
+  resolvePlanCheckoutPriceInCentavos,
   resolvePremiumCheckoutPriceInCentavos,
   resolvePublishedPackageLimit,
   validateProviderSubscriptionCatalogUpdate,
+  validateSubscriptionBillingDefaults,
+  validateSubscriptionPlanInput,
 } from "../dist/index.js";
 
 test("default catalog matches Basic free / Premium intro pricing and feature defaults", () => {
@@ -357,5 +365,215 @@ test("pending subscription checkouts expire after TTL while paid/failed/recent p
       nowMs,
     }),
     "paid",
+  );
+});
+
+test("normalizeProviderSubscriptionCatalog upgrades legacy v1 docs and resolves custom multi-tier plans including archived grandfathering", () => {
+  const legacyNormalized = normalizeProviderSubscriptionCatalog({
+    schemaVersion: 1,
+    billingPeriodDays: 30,
+    gracePeriodDays: 7,
+    basic: {maxPublishedPackages: 4, maxPackageGalleryImages: 6},
+    premium: {priceInCentavos: 89_900, introPriceInCentavos: 39_900, discoveryBoostWeight: 120},
+  });
+  assert.equal(legacyNormalized.schemaVersion, 2);
+  assert.equal(getCatalogPlans(legacyNormalized).length, 2);
+  assert.equal(legacyNormalized.plans[0].planId, "basic");
+  assert.equal(legacyNormalized.plans[0].maxPublishedPackages, 4);
+  assert.equal(legacyNormalized.plans[1].planId, "premium");
+  assert.equal(legacyNormalized.plans[1].priceInCentavos, 89_900);
+
+  const v2 = normalizeProviderSubscriptionCatalog({
+    schemaVersion: 2,
+    billingPeriodDays: 30,
+    gracePeriodDays: 7,
+    plans: [
+      buildDefaultBasicSubscriptionPlan(),
+      buildDefaultPremiumSubscriptionPlan(),
+      {
+        planId: "exclusive",
+        name: "Exclusive",
+        tagline: "Maximum visibility & showcase",
+        description: "Priority placement across every event search.",
+        kind: "paid",
+        status: "active",
+        displayOrder: 2,
+        isFeatured: false,
+        priceInCentavos: 199_900,
+        introPriceInCentavos: 99_900,
+        maxPublishedPackages: null,
+        maxPublishedAddonServices: null,
+        maxPackageGalleryImages: 50,
+        discoveryBoostWeight: 250,
+        analyticsLevel: "detailed",
+        showVerifiedBadge: true,
+        badgeLabel: "Exclusive",
+        customHighlights: ["Dedicated account check-in"],
+      },
+      {
+        planId: "legacy_growth",
+        name: "Growth",
+        tagline: "More room to grow",
+        description: null,
+        kind: "paid",
+        status: "archived",
+        displayOrder: 3,
+        isFeatured: false,
+        priceInCentavos: 59_900,
+        introPriceInCentavos: null,
+        maxPublishedPackages: 15,
+        maxPublishedAddonServices: 15,
+        maxPackageGalleryImages: 12,
+        discoveryBoostWeight: 50,
+        analyticsLevel: "basic",
+        showVerifiedBadge: false,
+        badgeLabel: null,
+        customHighlights: [],
+      },
+    ],
+  });
+
+  // Active paid plans exclude Basic and archived Growth
+  const activePaid = getActivePaidSubscriptionPlans(v2);
+  assert.deepEqual(
+    activePaid.map((p) => p.planId),
+    ["premium", "exclusive"],
+  );
+
+  // Exclusive entitlement resolves exact custom limits & boost
+  const now = Date.parse("2026-06-01T00:00:00.000Z");
+  const exclusiveFeatures = resolveEffectiveSubscriptionFeatures(
+    v2,
+    {
+      ...defaultProviderSubscriptionEntitlement("prov_ex"),
+      tier: "premium",
+      planId: "exclusive",
+      status: "active",
+      currentPeriodEndAt: "2026-07-01T00:00:00.000Z",
+    },
+    now,
+  );
+  assert.equal(exclusiveFeatures.effectivePlanId, "exclusive");
+  assert.equal(exclusiveFeatures.effectivePlanName, "Exclusive");
+  assert.equal(exclusiveFeatures.discoveryBoostWeight, 250);
+  assert.equal(exclusiveFeatures.maxPackageGalleryImages, 50);
+  assert.equal(exclusiveFeatures.badgeLabel, "Exclusive");
+
+  // Archived plan subscriber stays grandfathered until period ends
+  const growthFeatures = resolveEffectiveSubscriptionFeatures(
+    v2,
+    {
+      ...defaultProviderSubscriptionEntitlement("prov_gr"),
+      tier: "premium",
+      planId: "legacy_growth",
+      status: "active",
+      currentPeriodEndAt: "2026-07-01T00:00:00.000Z",
+    },
+    now,
+  );
+  assert.equal(growthFeatures.effectivePlanId, "legacy_growth");
+  assert.equal(growthFeatures.maxPublishedPackages, 15);
+  assert.equal(growthFeatures.analyticsLevel, "basic");
+  assert.equal(growthFeatures.showPremiumBadge, false);
+
+  // Once-per-provider intro checkout price per plan
+  assert.equal(
+    resolvePlanCheckoutPriceInCentavos({
+      plan: activePaid[1],
+      introUsed: false,
+    }),
+    99_900,
+  );
+  assert.equal(
+    resolvePlanCheckoutPriceInCentavos({
+      plan: activePaid[1],
+      introUsed: true,
+    }),
+    199_900,
+  );
+});
+
+test("validateSubscriptionPlanInput and validateSubscriptionBillingDefaults enforce invariants", () => {
+  const existing = [
+    buildDefaultBasicSubscriptionPlan(),
+    buildDefaultPremiumSubscriptionPlan(),
+  ];
+
+  assert.equal(
+    validateSubscriptionPlanInput(
+      {
+        planId: "exclusive",
+        name: "Exclusive",
+        tagline: "Top marketplace spotlight",
+        displayOrder: 2,
+        isFeatured: false,
+        priceInCentavos: 199_900,
+        introPriceInCentavos: 99_900,
+        maxPublishedPackages: null,
+        maxPublishedAddonServices: null,
+        maxPackageGalleryImages: 50,
+        discoveryBoostWeight: 250,
+        analyticsLevel: "detailed",
+        showVerifiedBadge: true,
+      },
+      existing,
+      "create",
+    ),
+    null,
+  );
+
+  assert.match(
+    validateSubscriptionPlanInput(
+      {
+        planId: "basic",
+        name: "Basic Copy",
+        tagline: "Invalid duplicate id",
+        displayOrder: 2,
+        isFeatured: false,
+        priceInCentavos: 50_000,
+        introPriceInCentavos: null,
+        maxPublishedPackages: 10,
+        maxPublishedAddonServices: 10,
+        maxPackageGalleryImages: 10,
+        discoveryBoostWeight: 20,
+        analyticsLevel: "basic",
+        showVerifiedBadge: false,
+      },
+      existing,
+      "create",
+    ) ?? "",
+    /reserved/u,
+  );
+
+  assert.match(
+    validateSubscriptionPlanInput(
+      {
+        planId: "exclusive",
+        name: "Premium",
+        tagline: "Duplicate name",
+        displayOrder: 2,
+        isFeatured: false,
+        priceInCentavos: 199_900,
+        introPriceInCentavos: null,
+        maxPublishedPackages: null,
+        maxPublishedAddonServices: null,
+        maxPackageGalleryImages: 30,
+        discoveryBoostWeight: 200,
+        analyticsLevel: "detailed",
+        showVerifiedBadge: true,
+      },
+      existing,
+      "create",
+    ) ?? "",
+    /already exists/u,
+  );
+
+  assert.equal(
+    validateSubscriptionBillingDefaults({billingPeriodDays: 30, gracePeriodDays: 7}),
+    null,
+  );
+  assert.match(
+    validateSubscriptionBillingDefaults({billingPeriodDays: 0, gracePeriodDays: 7}) ?? "",
+    /Billing period/u,
   );
 });

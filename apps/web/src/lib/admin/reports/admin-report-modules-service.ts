@@ -13,8 +13,8 @@ import {
   PAYMENT_STATUSES,
   PROVIDER_SUBSCRIPTION_CATALOG_DOC_ID,
   PROVIDER_SUBSCRIPTION_PAYMENT_STATUSES,
-  defaultProviderSubscriptionCatalog,
   defaultProviderSubscriptionEntitlement,
+  normalizeProviderSubscriptionCatalog,
   resolveEffectiveSubscriptionFeatures,
   resolveEffectiveSubscriptionPaymentStatus,
   type MainEventStatus,
@@ -33,10 +33,10 @@ import {bookingPaymentAccounting} from "@/lib/admin/bookings/booking-payment-acc
 import {
   ADMIN_REPORT_RECORD_LIMIT,
   DEFAULT_BOOKINGS_REPORT_FILTERS,
-  DEFAULT_FEE_WITHDRAWALS_FILTERS,
   DEFAULT_PROVIDER_PERFORMANCE_FILTERS,
   DEFAULT_PROVIDER_SUBSCRIPTIONS_FILTERS,
   DEFAULT_SERVICE_FEES_FILTERS,
+  DEFAULT_TOTAL_REVENUE_FILTERS,
   DEFAULT_USERS_DIRECTORY_FILTERS,
   type AdminReportModuleDatePreset,
   type AdminReportModulePayload,
@@ -45,9 +45,6 @@ import {
   type BookingsReportFilters,
   type BookingsReportPayload,
   type DateFilterFields,
-  type FeeWithdrawalReportRow,
-  type FeeWithdrawalsReportFilters,
-  type FeeWithdrawalsReportPayload,
   type ProviderPerformanceReportFilters,
   type ProviderPerformanceReportPayload,
   type ProviderPerformanceReportRow,
@@ -57,6 +54,9 @@ import {
   type ServiceFeeReportRow,
   type ServiceFeesReportFilters,
   type ServiceFeesReportPayload,
+  type TotalRevenueReportFilters,
+  type TotalRevenueReportPayload,
+  type TotalRevenueReportRow,
   type UserDirectoryStatus,
   type UsersDirectoryReportFilters,
   type UsersDirectoryReportPayload,
@@ -110,10 +110,10 @@ export async function getAdminReportModule(
   await requireAdmin();
 
   switch (request.module) {
+    case "total_revenue":
+      return queryTotalRevenueReport(request.filters);
     case "service_fees":
       return queryServiceFeesReport(request.filters);
-    case "fee_withdrawals":
-      return queryFeeWithdrawalsReport(request.filters);
     case "subscriptions":
       return queryProviderSubscriptionsReport(request.filters);
     case "bookings":
@@ -125,14 +125,24 @@ export async function getAdminReportModule(
   }
 }
 
-export async function getInitialAdminReportsModule(): Promise<ServiceFeesReportPayload> {
+export async function getInitialAdminReportsModule(): Promise<TotalRevenueReportPayload> {
   await requireAdmin();
-  return queryServiceFeesReport(DEFAULT_SERVICE_FEES_FILTERS);
+  return queryTotalRevenueReport(DEFAULT_TOTAL_REVENUE_FILTERS);
 }
 
 async function queryServiceFeesReport(
   rawFilters: ServiceFeesReportFilters,
 ): Promise<ServiceFeesReportPayload> {
+  const {payload} = await queryServiceFeesReportInternal(rawFilters);
+  return payload;
+}
+
+async function queryServiceFeesReportInternal(
+  rawFilters: ServiceFeesReportFilters,
+): Promise<{
+  payload: ServiceFeesReportPayload;
+  sortMillisById: Map<string, number>;
+}> {
   const filters: ServiceFeesReportFilters = {
     ...DEFAULT_SERVICE_FEES_FILTERS,
     ...rawFilters,
@@ -356,202 +366,166 @@ async function queryServiceFeesReport(
     ["paid", "partially_refunded", "refunded"] as const
   ).filter((status) => presentFeeStatuses.has(status));
 
+  const sortMillisById = new Map<string, number>();
+  for (const row of collected) {
+    sortMillisById.set(row.id, row.sortMillis);
+  }
+
   return {
-    module: "service_fees",
-    generatedAt: new Date().toISOString(),
-    periodLabel: window.label,
-    filters,
-    availableStatuses,
-    summary: {
-      recordCount: collected.length,
-      grossFeeEarnedInCentavos,
-      grossFeeEarnedFormatted: formatCentavos(grossFeeEarnedInCentavos),
-      feeRefundedInCentavos,
-      feeRefundedFormatted: formatCentavos(feeRefundedInCentavos),
-      netFeeInCentavos,
-      netFeeFormatted: formatCentavos(netFeeInCentavos),
+    sortMillisById,
+    payload: {
+      module: "service_fees",
+      generatedAt: new Date().toISOString(),
+      periodLabel: window.label,
+      filters,
+      availableStatuses,
+      summary: {
+        recordCount: collected.length,
+        grossFeeEarnedInCentavos,
+        grossFeeEarnedFormatted: formatCentavos(grossFeeEarnedInCentavos),
+        feeRefundedInCentavos,
+        feeRefundedFormatted: formatCentavos(feeRefundedInCentavos),
+        netFeeInCentavos,
+        netFeeFormatted: formatCentavos(netFeeInCentavos),
+      },
+      rows: collected.map((row) => ({
+        id: row.id,
+        dateLabel: row.dateLabel,
+        bookingCode: row.bookingCode,
+        customerName: row.customerName,
+        providerName: row.providerName,
+        paymentTypeLabel: row.paymentTypeLabel,
+        customerPaidFormatted: row.customerPaidFormatted,
+        feeEarnedFormatted: row.feeEarnedFormatted,
+        feeRefundedFormatted: row.feeRefundedFormatted,
+        netFeeFormatted: row.netFeeFormatted,
+        statusLabel: row.statusLabel,
+      })),
     },
-    rows: collected.map((row) => ({
-      id: row.id,
-      dateLabel: row.dateLabel,
-      bookingCode: row.bookingCode,
-      customerName: row.customerName,
-      providerName: row.providerName,
-      paymentTypeLabel: row.paymentTypeLabel,
-      customerPaidFormatted: row.customerPaidFormatted,
-      feeEarnedFormatted: row.feeEarnedFormatted,
-      feeRefundedFormatted: row.feeRefundedFormatted,
-      netFeeFormatted: row.netFeeFormatted,
-      statusLabel: row.statusLabel,
-    })),
   };
 }
 
-async function queryFeeWithdrawalsReport(
-  rawFilters: FeeWithdrawalsReportFilters,
-): Promise<FeeWithdrawalsReportPayload> {
-  const filters: FeeWithdrawalsReportFilters = {
-    ...DEFAULT_FEE_WITHDRAWALS_FILTERS,
+async function queryTotalRevenueReport(
+  rawFilters: TotalRevenueReportFilters,
+): Promise<TotalRevenueReportPayload> {
+  const filters: TotalRevenueReportFilters = {
+    ...DEFAULT_TOTAL_REVENUE_FILTERS,
     ...rawFilters,
   };
-  const sourceFilter = filters.source ?? "all";
   const window = resolveDateWindow(filters);
 
-  const [
-    commissionWithdrawalDocs,
-    subscriptionWithdrawalDocs,
-    commissionSnapshot,
-    subscriptionWalletSnapshot,
-  ] = await Promise.all([
-    readBounded(adminDb.collection("companyCommissionMockWithdrawals")),
-    readBounded(
-      adminDb.collection(FIRESTORE_COLLECTIONS.companySubscriptionWithdrawals),
-    ),
-    adminDb.collection("companyFinance").doc("commission").get(),
-    adminDb
-      .collection(FIRESTORE_COLLECTIONS.companyFinance)
-      .doc(COMPANY_SUBSCRIPTIONS_DOC_ID)
-      .get(),
+  const [serviceFeesResult, subscriptionsResult] = await Promise.all([
+    queryServiceFeesReportInternal({
+      datePreset: filters.datePreset,
+      startDate: filters.startDate,
+      endDate: filters.endDate,
+      status: "all",
+    }),
+    queryProviderSubscriptionsReportInternal({
+      datePreset: filters.datePreset,
+      startDate: filters.startDate,
+      endDate: filters.endDate,
+      status: "paid",
+    }),
   ]);
 
-  const commissionAvailable = nonNegativeInt(
-    commissionSnapshot.exists
-      ? commissionSnapshot.data()?.availableBalanceInCentavos
-      : 0,
-  );
-  const subscriptionAvailable = nonNegativeInt(
-    subscriptionWalletSnapshot.exists
-      ? subscriptionWalletSnapshot.data()?.availableBalanceInCentavos
-      : 0,
-  );
-  const currentAvailableInCentavos =
-    sourceFilter === "service_fees"
-      ? commissionAvailable
-      : sourceFilter === "subscriptions"
-        ? subscriptionAvailable
-        : commissionAvailable + subscriptionAvailable;
+  type SortableRevenueRow = TotalRevenueReportRow & {sortMillis: number};
+  const merged: SortableRevenueRow[] = [];
 
-  const presentMethods = new Set<"gcash" | "bank">();
-  const presentSources = new Set<"service_fees" | "subscriptions">();
-  type SortableWithdrawalRow = FeeWithdrawalReportRow & {
-    sortMillis: number;
-    amountInCentavos: number;
-  };
-  const collected: SortableWithdrawalRow[] = [];
-
-  const taggedDocs: Array<{
-    source: "service_fees" | "subscriptions";
-    sourceLabel: string;
-    doc: QueryDocumentSnapshot<DocumentData>;
-  }> = [
-    ...commissionWithdrawalDocs.map((doc) => ({
-      source: "service_fees" as const,
-      sourceLabel: "Service fees",
-      doc,
-    })),
-    ...subscriptionWithdrawalDocs.map((doc) => ({
-      source: "subscriptions" as const,
-      sourceLabel: "Provider subscriptions",
-      doc,
-    })),
-  ];
-
-  for (const {source, sourceLabel, doc} of taggedDocs) {
-    const data = doc.data();
-    const amountInCentavos = nonNegativeInt(data.amountInCentavos);
-    const destination =
-      data.destination &&
-      typeof data.destination === "object" &&
-      !Array.isArray(data.destination)
-        ? (data.destination as Record<string, unknown>)
-        : null;
-    const methodType =
-      destination?.type === "gcash"
-        ? "gcash"
-        : destination?.type === "bank"
-          ? "bank"
-          : null;
-    const accountName = text(destination?.accountName);
-
-    if (
-      data.status !== "succeeded" ||
-      amountInCentavos <= 0 ||
-      methodType === null ||
-      !accountName
-    ) {
-      continue;
+  if (filters.source === "all" || filters.source === "service_fees") {
+    for (const row of serviceFeesResult.payload.rows) {
+      merged.push({
+        id: `service_fee:${row.id}`,
+        recordId: row.id,
+        source: "service_fees",
+        sourceLabel: "Service fee",
+        dateLabel: row.dateLabel,
+        reference: row.id,
+        partyLabel: `${row.providerName} · ${row.customerName}`,
+        detailLabel: `${row.bookingCode} · ${row.paymentTypeLabel}`,
+        grossFormatted: row.feeEarnedFormatted,
+        refundedFormatted: row.feeRefundedFormatted,
+        netRevenueFormatted: row.netFeeFormatted,
+        statusLabel: row.statusLabel,
+        serviceFeeRow: row,
+        sortMillis: serviceFeesResult.sortMillisById.get(row.id) ?? 0,
+      });
     }
-
-    const timestamp = dateValue(data.completedAt) ?? dateValue(data.createdAt);
-    if (!inDateWindow(timestamp, window)) continue;
-    presentSources.add(source);
-    presentMethods.add(methodType);
-
-    if (sourceFilter !== "all" && source !== sourceFilter) continue;
-    if (filters.method !== "all" && methodType !== filters.method) continue;
-
-    const destinationSummary =
-      methodType === "gcash"
-        ? text(destination?.mobileMasked) || "GCash"
-        : [text(destination?.bankName), text(destination?.accountNumberMasked)]
-            .filter(Boolean)
-            .join(" - ") || "Bank transfer";
-
-    collected.push({
-      id: `${source}:${doc.id}`,
-      sortMillis: timestamp?.getTime() ?? 0,
-      dateLabel: timestamp ? dateTimeFormatter.format(timestamp) : "Unavailable",
-      reference: text(data.withdrawalId) || doc.id,
-      sourceLabel,
-      methodLabel: methodType === "gcash" ? "GCash" : "Bank transfer",
-      accountName,
-      destination: destinationSummary,
-      amountFormatted: formatCentavos(amountInCentavos),
-      statusLabel: "Completed",
-      amountInCentavos,
-    });
   }
 
-  collected.sort((left, right) => right.sortMillis - left.sortMillis);
-  const totalWithdrawnInCentavos = collected.reduce(
-    (sum, row) => sum + row.amountInCentavos,
-    0,
-  );
-  const availableMethods = (["gcash", "bank"] as const).filter((method) =>
-    presentMethods.has(method),
-  );
-  const availableSources = (
-    ["service_fees", "subscriptions"] as const
-  ).filter((source) => presentSources.has(source));
+  if (filters.source === "all" || filters.source === "subscriptions") {
+    for (const row of subscriptionsResult.payload.rows) {
+      merged.push({
+        id: `subscription:${row.id}`,
+        recordId: row.id,
+        source: "subscriptions",
+        sourceLabel: "Subscription",
+        dateLabel: row.dateLabel,
+        reference: row.reference,
+        partyLabel: row.providerName,
+        detailLabel: `${row.rateLabel} · ${row.methodLabel}`,
+        grossFormatted: row.amountFormatted,
+        refundedFormatted: formatCentavos(0),
+        netRevenueFormatted: row.amountFormatted,
+        statusLabel: row.statusLabel,
+        subscriptionRow: row,
+        sortMillis: subscriptionsResult.sortMillisById.get(row.id) ?? 0,
+      });
+    }
+  }
+
+  merged.sort((left, right) => right.sortMillis - left.sortMillis);
+
+  const netServiceFeesInCentavos =
+    filters.source === "subscriptions"
+      ? 0
+      : serviceFeesResult.payload.summary.netFeeInCentavos;
+  const subscriptionRevenueInCentavos =
+    filters.source === "service_fees"
+      ? 0
+      : subscriptionsResult.payload.summary.subscriptionRevenueInCentavos;
+  const totalRevenueInCentavos =
+    netServiceFeesInCentavos + subscriptionRevenueInCentavos;
 
   return {
-    module: "fee_withdrawals",
+    module: "total_revenue",
     generatedAt: new Date().toISOString(),
     periodLabel: window.label,
-    filters: {...filters, source: sourceFilter},
-    availableMethods,
-    availableSources,
+    filters,
     summary: {
-      withdrawalCount: collected.length,
-      totalWithdrawnInCentavos,
-      totalWithdrawnFormatted: formatCentavos(totalWithdrawnInCentavos),
-      currentAvailableInCentavos,
-      currentAvailableFormatted: formatCentavos(currentAvailableInCentavos),
-      serviceFeesAvailableInCentavos: commissionAvailable,
-      serviceFeesAvailableFormatted: formatCentavos(commissionAvailable),
-      subscriptionsAvailableInCentavos: subscriptionAvailable,
-      subscriptionsAvailableFormatted: formatCentavos(subscriptionAvailable),
+      recordCount: merged.length,
+      serviceFeeRecordCount:
+        filters.source === "subscriptions"
+          ? 0
+          : serviceFeesResult.payload.rows.length,
+      subscriptionRecordCount:
+        filters.source === "service_fees"
+          ? 0
+          : subscriptionsResult.payload.rows.length,
+      netServiceFeesInCentavos,
+      netServiceFeesFormatted: formatCentavos(netServiceFeesInCentavos),
+      subscriptionRevenueInCentavos,
+      subscriptionRevenueFormatted: formatCentavos(
+        subscriptionRevenueInCentavos,
+      ),
+      totalRevenueInCentavos,
+      totalRevenueFormatted: formatCentavos(totalRevenueInCentavos),
     },
-    rows: collected.map((row) => ({
-      id: row.id,
-      dateLabel: row.dateLabel,
-      reference: row.reference,
-      sourceLabel: row.sourceLabel,
-      methodLabel: row.methodLabel,
-      accountName: row.accountName,
-      destination: row.destination,
-      amountFormatted: row.amountFormatted,
-      statusLabel: row.statusLabel,
+    rows: merged.map((entry) => ({
+      id: entry.id,
+      recordId: entry.recordId,
+      source: entry.source,
+      sourceLabel: entry.sourceLabel,
+      dateLabel: entry.dateLabel,
+      reference: entry.reference,
+      partyLabel: entry.partyLabel,
+      detailLabel: entry.detailLabel,
+      grossFormatted: entry.grossFormatted,
+      refundedFormatted: entry.refundedFormatted,
+      netRevenueFormatted: entry.netRevenueFormatted,
+      statusLabel: entry.statusLabel,
+      ...(entry.serviceFeeRow ? {serviceFeeRow: entry.serviceFeeRow} : {}),
+      ...(entry.subscriptionRow ? {subscriptionRow: entry.subscriptionRow} : {}),
     })),
   };
 }
@@ -559,6 +533,16 @@ async function queryFeeWithdrawalsReport(
 async function queryProviderSubscriptionsReport(
   rawFilters: ProviderSubscriptionsReportFilters,
 ): Promise<ProviderSubscriptionsReportPayload> {
+  const {payload} = await queryProviderSubscriptionsReportInternal(rawFilters);
+  return payload;
+}
+
+async function queryProviderSubscriptionsReportInternal(
+  rawFilters: ProviderSubscriptionsReportFilters,
+): Promise<{
+  payload: ProviderSubscriptionsReportPayload;
+  sortMillisById: Map<string, number>;
+}> {
   const filters: ProviderSubscriptionsReportFilters = {
     ...DEFAULT_PROVIDER_SUBSCRIPTIONS_FILTERS,
     ...rawFilters,
@@ -596,20 +580,10 @@ async function queryProviderSubscriptionsReport(
     ),
   ]);
 
-  const catalogDefaults = defaultProviderSubscriptionCatalog();
-  const rawCatalog = (catalogSnap.data() ?? {}) as Record<string, unknown>;
-  const catalog: ProviderSubscriptionCatalog = {
-    ...catalogDefaults,
-    billingPeriodDays:
-      typeof rawCatalog.billingPeriodDays === "number" &&
-      Number.isSafeInteger(rawCatalog.billingPeriodDays) &&
-      rawCatalog.billingPeriodDays > 0
-        ? rawCatalog.billingPeriodDays
-        : catalogDefaults.billingPeriodDays,
-    gracePeriodDays: nonNegativeInt(
-      rawCatalog.gracePeriodDays ?? catalogDefaults.gracePeriodDays,
-    ),
-  };
+  const catalog: ProviderSubscriptionCatalog =
+    normalizeProviderSubscriptionCatalog(
+      catalogSnap.data() as Record<string, unknown> | undefined,
+    );
 
   let activePremiumCount = 0;
   const entitlementPeriodsByProvider = new Map<
@@ -629,6 +603,7 @@ async function queryProviderSubscriptionsReport(
     const entitlement: ProviderSubscriptionEntitlement = {
       ...defaultProviderSubscriptionEntitlement(doc.id),
       tier: data.tier === "premium" ? "premium" : "basic",
+      planId: typeof data.planId === "string" ? data.planId : undefined,
       status:
         data.status === "grace" ||
         data.status === "lapsed" ||
@@ -666,8 +641,8 @@ async function queryProviderSubscriptionsReport(
     }
   }
 
-  const availableToWithdrawInCentavos = nonNegativeInt(
-    walletSnap.exists ? walletSnap.data()?.availableBalanceInCentavos : 0,
+  const walletTotalCollectedInCentavos = nonNegativeInt(
+    walletSnap.exists ? walletSnap.data()?.totalCollectedInCentavos : 0,
   );
 
   const presentStatuses = new Set<ProviderSubscriptionPaymentStatus>();
@@ -783,37 +758,48 @@ async function queryProviderSubscriptionsReport(
     ["paid", "pending", "failed", "expired"] as const
   ).filter((status) => presentStatuses.has(status));
 
+  const totalCollectedInCentavos = Math.max(
+    walletTotalCollectedInCentavos,
+    subscriptionRevenueInCentavos,
+  );
+
+  const sortMillisById = new Map<string, number>();
+  for (const row of collected) {
+    sortMillisById.set(row.id, row.sortMillis);
+  }
+
   return {
-    module: "subscriptions",
-    generatedAt: new Date().toISOString(),
-    periodLabel: window.label,
-    filters,
-    availableStatuses,
-    summary: {
-      paymentCount: collected.length,
-      activePremiumCount,
-      subscriptionRevenueInCentavos,
-      subscriptionRevenueFormatted: formatCentavos(
+    sortMillisById,
+    payload: {
+      module: "subscriptions",
+      generatedAt: new Date().toISOString(),
+      periodLabel: window.label,
+      filters,
+      availableStatuses,
+      summary: {
+        paymentCount: collected.length,
+        activePremiumCount,
         subscriptionRevenueInCentavos,
-      ),
-      availableToWithdrawInCentavos,
-      availableToWithdrawFormatted: formatCentavos(
-        availableToWithdrawInCentavos,
-      ),
+        subscriptionRevenueFormatted: formatCentavos(
+          subscriptionRevenueInCentavos,
+        ),
+        totalCollectedInCentavos,
+        totalCollectedFormatted: formatCentavos(totalCollectedInCentavos),
+      },
+      rows: collected.map((row) => ({
+        id: row.id,
+        dateLabel: row.dateLabel,
+        reference: row.reference,
+        providerId: row.providerId,
+        providerName: row.providerName,
+        rateLabel: row.rateLabel,
+        methodLabel: row.methodLabel,
+        periodLabel: row.periodLabel,
+        amountFormatted: row.amountFormatted,
+        statusLabel: row.statusLabel,
+        walletSyncLabel: row.walletSyncLabel,
+      })),
     },
-    rows: collected.map((row) => ({
-      id: row.id,
-      dateLabel: row.dateLabel,
-      reference: row.reference,
-      providerId: row.providerId,
-      providerName: row.providerName,
-      rateLabel: row.rateLabel,
-      methodLabel: row.methodLabel,
-      periodLabel: row.periodLabel,
-      amountFormatted: row.amountFormatted,
-      statusLabel: row.statusLabel,
-      walletSyncLabel: row.walletSyncLabel,
-    })),
   };
 }
 

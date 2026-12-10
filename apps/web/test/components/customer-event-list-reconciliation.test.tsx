@@ -13,7 +13,6 @@ import {
   sendCustomerEventListMutation,
   subscribeCustomerEventListCloud,
 } from "@/lib/customer/event-list/customer-event-list-cloud-transport";
-import {bookingAgreementFixture} from "./booking-agreement-fixture";
 
 const mocks = vi.hoisted(() => ({submit: vi.fn(), reconcile: vi.fn(), abandon: vi.fn(), replace: vi.fn(), policies: vi.fn()}));
 afterEach(() => {
@@ -33,7 +32,6 @@ vi.mock("@/lib/customer/bookings/customer-refund-policy-client", async original 
   ...await original<typeof import("@/lib/customer/bookings/customer-refund-policy-client")>(),
   getCustomerBookingRefundPolicyDisclosures: mocks.policies,
 }));
-vi.mock("@/lib/customer/bookings/customer-booking-agreement", () => ({getCustomerBookingPaymentAgreements: async () => [bookingAgreementFixture("provider-one")]}));
 import {CustomerEventListReview} from "@/components/customer/event-list/customer-event-list-review";
 import {addCustomerEventListItem, clearCustomerEventList, readCustomerEventList, writeCustomerEventListSchedule} from "@/lib/customer/event-list/customer-event-list";
 
@@ -44,7 +42,7 @@ it.each([false, true])("preserves unrelated entries and concurrent menu edits (%
   mocks.submit.mockImplementation(() => new Promise(resolve => {finish = resolve;}));
   const user = userEvent.setup();
   render(<CustomerEventListReview />);
-  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(1));
   for (const checkbox of screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})) await user.click(checkbox);
   await user.click(screen.getByRole("button", {name: "Submit Booking"}));
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledOnce());
@@ -104,7 +102,7 @@ it("starts a fresh Event List attempt after abandoning an unresolved request", a
   mocks.reconcile.mockResolvedValue({outcome: "unresolved"});
   mocks.abandon.mockResolvedValue({outcome: "confirmed_rejected"});
   render(<CustomerEventListReview />);
-  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(1));
   for (const checkbox of await screen.findAllByRole("checkbox", {name: /I (have )?reviewed/})) await user.click(checkbox);
   await user.click(screen.getByRole("button", {name: "Check Previous Request"}));
   await screen.findByText(/Previous request is unresolved/);
@@ -113,7 +111,7 @@ it("starts a fresh Event List attempt after abandoning an unresolved request", a
   expect(mocks.abandon).toHaveBeenCalledExactlyOnceWith("customer-a");
   const submit = screen.getByRole("button", {name: "Submit Booking"});
   expect(submit).toBeDisabled();
-  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(1));
   for (const checkbox of await screen.findAllByRole("checkbox", {name: /I (have )?reviewed/})) {
     expect(checkbox).not.toBeChecked(); await user.click(checkbox);
   }
@@ -122,20 +120,21 @@ it("starts a fresh Event List attempt after abandoning an unresolved request", a
   expect(mocks.submit.mock.calls[0][1]).toEqual({customerId: "customer-a", freshAttempt: true});
 });
 
-it("submits the existing custom-menu payload only after both acknowledgments", async () => {
+it("submits the existing custom-menu payload after refund policy acknowledgment without Booking & Payment Agreement", async () => {
   const user = userEvent.setup(); render(<CustomerEventListReview />);
   const submit = await screen.findByRole("button", {name: "Submit Booking"});
   expect(submit).toBeDisabled();
-  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(2));
+  expect(screen.queryByRole("region", {name: "Booking & Payment Agreement"})).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(1));
   const acknowledgments = screen.getAllByRole("checkbox", {name: /I (have )?reviewed/});
-  expect(acknowledgments).toHaveLength(2);
+  expect(acknowledgments).toHaveLength(1);
   for (const checkbox of acknowledgments) await user.click(checkbox);
   await user.click(submit);
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledOnce());
   expect(mocks.submit.mock.calls[0][0]).toMatchObject({cateringSelectionType: "custom_menu", providerId: "provider-one",
     menuSelections: [{menuItemId: "chicken", servingOptionId: "tray"}], addonIds: [],
-    policyAcknowledgements: [{providerId: "provider-one", effectivePolicyKey: "policy-v4"}],
-    agreementAcknowledgements: [{providerId: "provider-one", agreementKey: "a".repeat(64)}]});
+    policyAcknowledgements: [{providerId: "provider-one", effectivePolicyKey: "policy-v4"}]});
+  expect(mocks.submit.mock.calls[0][0]).not.toHaveProperty("agreementAcknowledgements");
   expect(mocks.submit.mock.calls[0][1]).toEqual({customerId: "customer-a", freshAttempt: false});
   expect(readCustomerEventList()).toHaveLength(0);
 });
@@ -144,7 +143,7 @@ it("requires renewed policy and agreement acknowledgments after confirmed reject
   const user = userEvent.setup();
   localStorage.setItem("test:previous-request", "yes");
   render(<CustomerEventListReview />);
-  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(1));
   for (const checkbox of await screen.findAllByRole("checkbox", {name: /I (have )?reviewed/})) await user.click(checkbox);
   mocks.reconcile.mockResolvedValue({outcome: "confirmed_rejected"});
   await user.click(screen.getByRole("button", {name: "Check Previous Request"}));
@@ -152,7 +151,7 @@ it("requires renewed policy and agreement acknowledgments after confirmed reject
   const submit = screen.getByRole("button", {name: "Submit Booking"});
   expect(submit).toBeDisabled();
   expect(mocks.submit).not.toHaveBeenCalled();
-  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I (have )?reviewed/})).toHaveLength(1));
   for (const checkbox of await screen.findAllByRole("checkbox", {name: /I (have )?reviewed/})) {
     expect(checkbox).not.toBeChecked(); await user.click(checkbox);
   }

@@ -25,7 +25,6 @@ import 'package:feasta/features/customer/booking_attempt_coordinator.dart';
 import 'package:feasta/features/customer/booking_summary_screen.dart';
 import 'package:feasta/features/customer/widgets/event_services_selection.dart';
 import 'package:feasta/shared/models/feasta_models.dart';
-import 'package:feasta/features/customer/booking_agreement_review_screen.dart';
 import 'package:feasta/features/customer/booking_refund_policy_review_screen.dart';
 import 'package:feasta/features/customer/customization_session.dart';
 import 'package:feasta/features/customer/event_customization_screen.dart';
@@ -218,13 +217,7 @@ void main() {
           message,
         ) async {
           final name = ((message as List).single as Map)['functionName'];
-          expect(
-            name,
-            anyOf(
-              'getBookingPaymentAgreementDisclosures',
-              'getBookingRefundPolicyDisclosures',
-            ),
-          );
+          expect(name, 'getBookingRefundPolicyDisclosures');
           return disclosureGate?.future ??
               Future<Object?>.value([
                 'unavailable',
@@ -654,10 +647,7 @@ void main() {
       handle.dispose();
     },
   );
-  for (final disclosure in [
-    'Review Booking & Payment Agreement',
-    'Review Refund Policy',
-  ]) {
+  for (final disclosure in ['Review Refund Policy']) {
     scenario(
       'nested Review Event disclosure is unmounted on session closure: $disclosure',
       (tester) async {
@@ -672,9 +662,7 @@ void main() {
         await tester.tap(link);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        final finder = disclosure.contains('Agreement')
-            ? find.byType(BookingAgreementReviewScreen)
-            : find.byType(BookingRefundPolicyReviewScreen);
+        final finder = find.byType(BookingRefundPolicyReviewScreen);
         expect(finder, findsOneWidget);
         final route = ModalRoute.of(tester.element(finder))!;
         replace('same UID');

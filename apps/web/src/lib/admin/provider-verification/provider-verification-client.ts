@@ -38,6 +38,9 @@ export type ProviderTaxReviewResult = {
   verificationStatus:
     | "verified"
     | "rejected";
+
+  reviewKind?: "initial" | "update";
+  decision?: "approved" | "rejected";
 };
 
 export async function reviewProviderVerification({

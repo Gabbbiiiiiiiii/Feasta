@@ -111,6 +111,7 @@ const policies = [
   ["registerProvider", "providers/register-provider.ts", ["requireAuth(request)", "requireRole", "enforceCallableRateLimit", "beginIdempotentOperation", "writeAuditLogInTransaction", "requireTrustedProviderIdentity", "requireProviderRegistrationConsent"]],
   ["saveProviderOnboardingDraft", "providers/save-provider-onboarding-draft.ts", ["requireAuth(request)", "requireRole", "enforceCallableRateLimit", "appCheckCallableOptions", "runTransaction", "requireTrustedProviderIdentity", "EDITABLE_APPLICATION_STATUSES", "writeAuditLogInTransaction"]],
   ["submitProviderTaxProfile", "providers/provider-tax-profile.ts", ["requireAuth(request)", "requireRole", "enforceCallableRateLimit", "appCheckCallableOptions", "validateProviderTaxProfileSubmission", "runTransaction", "writeAuditLogInTransaction"]],
+  ["requestProviderTaxProfileUpdate", "providers/provider-tax-profile.ts", ["requireAuth(request)", "requireRole", "enforceCallableRateLimit", "appCheckCallableOptions", "validateProviderTaxProfileUpdateRequest", "runTransaction", "writeAuditLogInTransaction"]],
   ["reviewProviderTaxProfile", "providers/provider-tax-profile.ts", ["requireAuth(request)", "requireRole", "enforceCallableRateLimit", "appCheckCallableOptions", "validateProviderTaxProfileReview", "runTransaction", "writeAuditLogInTransaction"]],
   [
     "createProviderMediaUploadSignature",
@@ -763,6 +764,7 @@ test("all source exports remain in the reviewed inventory", () => {
   "removeVerificationDocument",
   "repairAmbiguousProviderPayoutAccount",
   "requestPaymentRefund",
+  "requestProviderTaxProfileUpdate",
   "reverseGeocode",
   "reverseGeocodePublic",
   "reviewProviderTaxProfile",

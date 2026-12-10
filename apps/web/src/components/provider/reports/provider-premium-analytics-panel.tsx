@@ -32,6 +32,11 @@ import {loadProviderAnalyticsReportAction} from "@/app/provider/reports/actions"
 import {ChartContainer, SummaryCard} from "@/components/data";
 import {ProviderReportDateFilterBar} from "@/components/provider/reports/provider-report-date-filter-bar";
 import {Button} from "@/components/ui/button";
+import {
+  SensitiveAmount,
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
 import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
 import {
@@ -93,18 +98,21 @@ function EarningsTooltip({
   active,
   payload,
   label,
+  amountsVisible = false,
 }: {
   active?: boolean;
   payload?: readonly TooltipEntry[];
   label?: string;
+  amountsVisible?: boolean;
 }) {
   if (!active || !payload?.length) return null;
   const amount = Number(payload[0]?.value ?? 0);
+  const formatted = formatPesoExact(amount);
   return (
     <div className="rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs shadow-card">
       <p className="font-semibold text-muted-foreground">{label}</p>
       <p className="mt-1 text-sm font-black tabular-nums text-primary-strong">
-        {formatPesoExact(amount)}
+        {amountsVisible ? formatted : maskSensitiveAmount(formatted)}
       </p>
       <p className="text-[11px] text-muted-foreground">Net provider earnings</p>
     </div>
@@ -176,6 +184,7 @@ export function ProviderPremiumAnalyticsPanel({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [amountsVisible, setAmountsVisible] = useState(false);
   const requestIdRef = useRef(0);
 
   const printableSpec = useMemo(
@@ -348,8 +357,8 @@ export function ProviderPremiumAnalyticsPanel({
               aria-hidden
             />
             <span>
-              Plus unlimited packages, {promo.premiumGalleryLimit} gallery
-              photos &amp; discovery boost
+              Plus expanded package capacity, {promo.premiumGalleryLimit}{" "}
+              gallery photos &amp; discovery boost
             </span>
           </li>
         </ul>
@@ -487,6 +496,10 @@ export function ProviderPremiumAnalyticsPanel({
         </div>
 
         <div className="flex shrink-0 flex-wrap gap-2" data-print-hidden>
+          <SensitiveAmountsToggleButton
+            visible={amountsVisible}
+            onToggle={() => setAmountsVisible((current) => !current)}
+          />
           <Button
             type="button"
             size="compact"
@@ -594,7 +607,14 @@ export function ProviderPremiumAnalyticsPanel({
         />
         <SummaryCard
           label="Net Earnings"
-          value={formatPeso(analytics.totalEarningsInCentavos)}
+          value={
+            <SensitiveAmount
+              label="Net Earnings"
+              value={formatPeso(analytics.totalEarningsInCentavos)}
+              visible={amountsVisible}
+              showToggle={false}
+            />
+          }
           supportingMetric={`Verified platform net earnings after refunds (${activePeriodLabel})`}
           icon={<Wallet className="size-5" aria-hidden="true" />}
         />
@@ -620,7 +640,9 @@ export function ProviderPremiumAnalyticsPanel({
                   Peak month
                 </dt>
                 <dd className="mt-0.5 truncate font-bold tabular-nums text-primary-strong">
-                  {formatPesoExact(earningsHighlights.peakAmountInCentavos)}
+                  {amountsVisible
+                    ? formatPesoExact(earningsHighlights.peakAmountInCentavos)
+                    : maskSensitiveAmount("₱")}
                 </dd>
                 <p className="truncate text-[11px] text-muted-foreground">
                   {earningsHighlights.peakLabel}
@@ -631,7 +653,9 @@ export function ProviderPremiumAnalyticsPanel({
                   Monthly avg
                 </dt>
                 <dd className="mt-0.5 truncate font-bold tabular-nums text-foreground">
-                  {formatPesoExact(earningsHighlights.averageInCentavos)}
+                  {amountsVisible
+                    ? formatPesoExact(earningsHighlights.averageInCentavos)
+                    : maskSensitiveAmount("₱")}
                 </dd>
                 <p className="text-[11px] text-muted-foreground">
                   {earningsHighlights.monthCount}{" "}
@@ -643,7 +667,9 @@ export function ProviderPremiumAnalyticsPanel({
                   Period total
                 </dt>
                 <dd className="mt-0.5 truncate font-bold tabular-nums text-foreground">
-                  {formatPesoExact(analytics.totalEarningsInCentavos)}
+                  {amountsVisible
+                    ? formatPesoExact(analytics.totalEarningsInCentavos)
+                    : maskSensitiveAmount("₱")}
                 </dd>
                 <p className="truncate text-[11px] text-muted-foreground">
                   {activePeriodLabel}
@@ -693,13 +719,15 @@ export function ProviderPremiumAnalyticsPanel({
                 <YAxis
                   axisLine={false}
                   tickLine={false}
-                  tickFormatter={formatYAxisPeso}
+                  tickFormatter={(value: number) =>
+                    amountsVisible ? formatYAxisPeso(value) : "₱••••"
+                  }
                   width={56}
                   tick={{fill: "var(--muted-foreground)", fontSize: 12}}
                 />
                 <Tooltip
                   cursor={{stroke: "var(--border)", strokeWidth: 1}}
-                  content={<EarningsTooltip />}
+                  content={<EarningsTooltip amountsVisible={amountsVisible} />}
                 />
                 <Area
                   type="monotone"

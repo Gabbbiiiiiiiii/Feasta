@@ -65,7 +65,12 @@ export type ProviderVerificationQueueItem = {
   ownerName: string;
   email: string;
   serviceCategories: readonly string[];
-  taxVerificationStatus: "not_submitted" | "pending" | "verified" | "rejected";
+  taxVerificationStatus:
+    | "not_submitted"
+    | "pending"
+    | "verified"
+    | "update_pending"
+    | "rejected";
   submittedAt: string;
   status: Exclude<VerificationQueueStatus, "all">;
 };
@@ -123,6 +128,22 @@ export type ProviderTaxProfileReviewStatus =
   | "verified"
   | "rejected";
 
+export type ProviderTaxProfilePendingUpdateReview = {
+  birRegisteredName: string;
+  tin: string;
+  taxType: "non_vat" | "vat_registered";
+  reason: string;
+  submittedAt: string;
+};
+
+export type ProviderTaxProfileUpdateRejectionReview = {
+  birRegisteredName: string;
+  tin: string;
+  taxType: "non_vat" | "vat_registered";
+  reason: string;
+  rejectedAt: string;
+};
+
 export type ProviderTaxProfileReviewDetail = {
   birRegisteredName: string;
   tin: string;
@@ -140,6 +161,12 @@ export type ProviderTaxProfileReviewDetail = {
 
   rejectionReason:
     string | null;
+
+  pendingUpdate?:
+    ProviderTaxProfilePendingUpdateReview | null;
+
+  lastUpdateRejection?:
+    ProviderTaxProfileUpdateRejectionReview | null;
 };
 
 export type ProviderVerificationReviewDetail = {

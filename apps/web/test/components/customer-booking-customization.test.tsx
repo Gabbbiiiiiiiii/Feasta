@@ -106,10 +106,6 @@ vi.mock("@/components/provider/provider-business-location-map", () => ({
     </div>
   ),
 }));
-vi.mock("@/lib/customer/bookings/customer-booking-agreement", async () => {
-  const {bookingAgreementFixture} = await import("./booking-agreement-fixture");
-  return {getCustomerBookingPaymentAgreements: vi.fn(async (input: {providerId: string}) => [bookingAgreementFixture(input.providerId)])};
-});
 
 const PROVIDER_ID = "provider_primary_private_123";
 const PACKAGE_ID = "package_wedding_12345678";
@@ -699,7 +695,8 @@ describe("customer booking customization flow", () => {
     await waitFor(() => expect(mocks.submitBooking).toHaveBeenCalledOnce());
     expect(mocks.submitBooking.mock.calls[0][1]).toMatchObject({customerId: "customer-a", freshAttempt: true});
     expect(mocks.submitBooking.mock.calls[0][0].policyAcknowledgements).toHaveLength(1);
-    expect(mocks.submitBooking.mock.calls[0][0].agreementAcknowledgements).toHaveLength(1);
+    expect(mocks.submitBooking.mock.calls[0][0]).not.toHaveProperty("agreementAcknowledgements");
+    expect(screen.queryByRole("region", {name: "Booking & Payment Agreement"})).not.toBeInTheDocument();
   });
 
   it.each([true, false])("preserves and manages a restored service at review (catalog present: %s)", async present => {
@@ -1376,7 +1373,7 @@ describe("Event List explicit restore and edit", () => {
       eventListReviewIntent detail={detail(true)} eventServices={[]} /></>);
     const submit = await screen.findByRole("button", {name: "Submit booking request"}, {timeout: 5000});
     if (outcome.startsWith("success") || outcome === "failure") {
-      await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I have reviewed/})).toHaveLength(2), {timeout: 5000});
+      await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I have reviewed/})).toHaveLength(1), {timeout: 5000});
       for (const checkbox of screen.getAllByRole("checkbox", {name: /I have reviewed/})) fireEvent.click(checkbox);
       await waitFor(() => expect(submit).toBeEnabled());
       fireEvent.click(submit);
@@ -1442,7 +1439,7 @@ describe("Event List explicit restore and edit", () => {
     expect(screen.getByText("Step 3 of 3")).toBeVisible();
     expect(screen.queryByText(/Saved Mobile package choices require/)).toBeNull();
     expect(submit).toBeDisabled();
-    await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I have reviewed/})).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByRole("checkbox", {name: /I have reviewed/})).toHaveLength(1));
     for (const checkbox of screen.getAllByRole("checkbox", {name: /I have reviewed/})) fireEvent.click(checkbox);
     await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.click(submit);

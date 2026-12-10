@@ -20,6 +20,10 @@ import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {StatusBadge} from "@/components/shared/status-badge";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
+import {
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import {Textarea} from "@/components/ui/textarea";
 import {formatPageLabel} from "@/lib/pagination";
 import {cn} from "@/lib/utils";
@@ -56,13 +60,25 @@ export function CancellationManagementClient({
   onUpdated,
   onPendingCountChange,
   embedded = false,
+  amountsVisible: controlledAmountsVisible,
+  onToggleAmountsVisible,
 }: {
   initialQueue: AdminCancellationQueue;
   onUpdated?: () => Promise<void>;
   onPendingCountChange?: (count: number) => void;
   embedded?: boolean;
+  amountsVisible?: boolean;
+  onToggleAmountsVisible?: () => void;
 }) {
   const [queue, setQueue] = useState(initialQueue);
+  const [localAmountsVisible, setLocalAmountsVisible] = useState(false);
+  const isAmountsControlled = controlledAmountsVisible !== undefined;
+  const amountsVisible = isAmountsControlled
+    ? controlledAmountsVisible
+    : localAmountsVisible;
+  const handleToggleAmountsVisible = isAmountsControlled
+    ? onToggleAmountsVisible
+    : () => setLocalAmountsVisible((current) => !current);
   const [filter, setFilter] = useState<CancellationQueueFilter>(() =>
     initialQueue.items.some((item) => !isResolvedCancellation(item))
       ? "pending"
@@ -167,9 +183,9 @@ export function CancellationManagementClient({
     {
       id: "refund",
       header: "Refund",
-      cell: (item) => <RefundSummary item={item} />,
+      cell: (item) => <RefundSummary item={item} amountsVisible={amountsVisible} />,
     },
-  ], []);
+  ], [amountsVisible]);
 
   const refresh = async (keepSelectedId?: string, silent = false) => {
     if (!silent) {setLoading(true); setError(undefined);}
@@ -303,6 +319,12 @@ export function CancellationManagementClient({
             Review pending decisions and view recorded cancellation and refund outcomes.
           </p>
         </div>
+        {!isAmountsControlled ? (
+          <SensitiveAmountsToggleButton
+            visible={amountsVisible}
+            onToggle={() => setLocalAmountsVisible((current) => !current)}
+          />
+        ) : null}
       </div>
 
       {queue.items.length > 0 ? (
@@ -411,7 +433,7 @@ export function CancellationManagementClient({
                 label={tableCancellationLabel(item.cancellationStatus)}
               />
             </div>
-            <RefundSummary item={item} />
+            <RefundSummary item={item} amountsVisible={amountsVisible} />
             <Button variant="secondary" size="compact" onClick={() => openDetails(item)}>
               {isResolvedCancellation(item) ? "View details" : "Review cancellation"}
             </Button>
@@ -435,6 +457,8 @@ export function CancellationManagementClient({
         open={drawerOpen}
         busy={loading || checkingRefund}
         checkingRefund={checkingRefund}
+        amountsVisible={amountsVisible}
+        onToggleAmountsVisible={handleToggleAmountsVisible}
         feedback={selected && refundFeedback?.scope === refundCheckScope(selected) ? refundFeedback.feedback : null}
         onOpenChange={(open) => !loading && setDrawerOpen(open)}
         onCheckRefund={() => void checkRefundStatus()}
@@ -487,6 +511,8 @@ function CancellationDrawer({
   open,
   busy,
   checkingRefund,
+  amountsVisible,
+  onToggleAmountsVisible,
   feedback,
   onOpenChange,
   onCheckRefund,
@@ -496,6 +522,8 @@ function CancellationDrawer({
   open: boolean;
   busy: boolean;
   checkingRefund: boolean;
+  amountsVisible: boolean;
+  onToggleAmountsVisible?: () => void;
   feedback: RefundCheckFeedback | null;
   onOpenChange: (open: boolean) => void;
   onCheckRefund: () => void;
@@ -669,6 +697,14 @@ function CancellationDrawer({
         ) : undefined
       }
       description="View the cancellation details and recorded refund outcome."
+      footerMeta={
+        onToggleAmountsVisible ? (
+          <SensitiveAmountsToggleButton
+            visible={amountsVisible}
+            onToggle={onToggleAmountsVisible}
+          />
+        ) : undefined
+      }
       footer={footer}
     >
       {item ? (
@@ -749,7 +785,11 @@ function CancellationDrawer({
                   value={
                     item.refundAmountInCentavos === null
                       ? "Available after approval"
-                      : formatCentavos(item.refundAmountInCentavos)
+                      : amountsVisible
+                        ? formatCentavos(item.refundAmountInCentavos)
+                        : maskSensitiveAmount(
+                            formatCentavos(item.refundAmountInCentavos),
+                          )
                   }
                   numeric={item.refundAmountInCentavos !== null}
                 />
@@ -837,12 +877,21 @@ function tableCancellationLabel(status: string): string {
   return cancellationLabel(status);
 }
 
-function RefundSummary({item}: {item: AdminCancellationQueueItem}) {
+function RefundSummary({
+  item,
+  amountsVisible = false,
+}: {
+  item: AdminCancellationQueueItem;
+  amountsVisible?: boolean;
+}) {
   if (item.refundAmountInCentavos !== null) {
+    const formattedRefund = formatCentavos(item.refundAmountInCentavos);
     return (
       <span className="block min-w-[7rem]">
         <span className="block font-semibold tabular-nums">
-          {formatCentavos(item.refundAmountInCentavos)}
+          {amountsVisible
+            ? formattedRefund
+            : maskSensitiveAmount(formattedRefund)}
         </span>
         <span className="text-xs text-muted-foreground">
           {refundStatusTitle(item)}

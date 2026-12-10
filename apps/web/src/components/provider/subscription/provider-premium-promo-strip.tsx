@@ -50,13 +50,25 @@ export function ProviderPremiumPromoStrip({
       ? null
       : `${promo.publishedPackageCount} of ${promo.publishedPackageLimit} package slots currently published.`;
 
+  const paidPlans = promo.paidPlans ?? [];
+  const featuredPlan =
+    paidPlans.find((plan) => plan.isFeatured) ?? paidPlans[0] ?? null;
+  const planNamesSummary =
+    paidPlans.length > 1
+      ? paidPlans.map((plan) => plan.name).join(" & ")
+      : featuredPlan?.name ?? "Premium";
+
   const message = promo.atLimit
-    ? "You've reached the Basic publish limit. Upgrade to Premium for unlimited packages."
+    ? "You've reached the Basic publish limit. Upgrade your plan for higher limits and more visibility."
     : promo.nearLimit
-      ? "You're almost at the Basic publish limit. Premium unlocks unlimited packages and a larger gallery."
-      : hasIntroOffer
-        ? `Try first month for only ${formatPhp(promo.checkoutPriceInCentavos)}, then ${formatPhp(promo.regularPriceInCentavos)}/mo.`
-        : "Unlimited packages, larger galleries, discovery boost, and detailed analytics.";
+      ? "You're almost at the Basic publish limit. Upgrade to unlock more packages and larger galleries."
+      : paidPlans.length > 1
+        ? hasIntroOffer
+          ? `Compare ${planNamesSummary} plans — start from ${formatPhp(promo.checkoutPriceInCentavos)} in your first month.`
+          : `Compare ${planNamesSummary} plans to unlock higher limits, discovery boost, and analytics.`
+        : hasIntroOffer
+          ? `Try first month for only ${formatPhp(promo.checkoutPriceInCentavos)}, then ${formatPhp(promo.regularPriceInCentavos)}/mo.`
+          : "Higher package capacity, larger galleries, discovery boost, and detailed analytics.";
 
   return (
     <aside
@@ -94,7 +106,7 @@ export function ProviderPremiumPromoStrip({
             compact ? "text-lg leading-tight" : "text-xl leading-tight sm:text-[1.375rem]",
           )}
         >
-          {compact ? "FEASTA Premium" : "Unlimited growth"}
+          {compact ? "FEASTA Premium" : (featuredPlan?.tagline ?? "Grow your storefront")}
         </p>
 
         <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
@@ -105,7 +117,11 @@ export function ProviderPremiumPromoStrip({
           <ul className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[0.8125rem] font-medium text-foreground/90">
             <li className="inline-flex items-center gap-1.5">
               <InfinityIcon className="size-4 shrink-0 text-link" strokeWidth={1.75} aria-hidden />
-              <span>Unlimited packages</span>
+              <span>
+                {featuredPlan && featuredPlan.maxPublishedPackages !== null
+                  ? `Up to ${featuredPlan.maxPublishedPackages} packages`
+                  : "Expanded package capacity"}
+              </span>
             </li>
             <li className="inline-flex items-center gap-1.5">
               <ImageIcon className="size-4 shrink-0 text-link" strokeWidth={1.75} aria-hidden />

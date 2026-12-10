@@ -20,7 +20,7 @@ export default async function AdminReportsPage({
   const resolvedParams = searchParams ? await searchParams : undefined;
   const initialTab = parseAdminReportModuleTab(resolvedParams?.tab);
   const initialPayload =
-    initialTab === "service_fees"
+    initialTab === "total_revenue"
       ? await getInitialAdminReportsModule()
       : await getAdminReportModule(defaultAdminReportModuleRequest(initialTab));
 

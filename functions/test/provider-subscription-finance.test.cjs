@@ -354,3 +354,62 @@ test("planSubscriptionReconciliationTransition moves active -> grace -> lapsed a
   assert.equal(cancelAtEndLapse.transitionKind, "lapsed");
   assert.equal(cancelAtEndLapse.nextTier, "basic");
 });
+
+test("settleProviderSubscriptionPaymentInTransaction notifies active admins once without duplicates", async () => {
+  const paymentId = "psub_notify_admin_01";
+  const paymentData = {
+    providerId: "prov_1",
+    providerBusinessName: "Fiesta Kitchen",
+    planId: "premium",
+    planName: "Premium",
+    status: "pending",
+    amountInCentavos: 99_900,
+    catalogVersion: 2,
+    gatewayMode: "sandbox_mock",
+  };
+  const {db, transaction, store} = createInMemoryFirestore({
+    [`providerSubscriptionPayments/${paymentId}`]: paymentData,
+  });
+
+  const settled = await settleProviderSubscriptionPaymentInTransaction({
+    transaction,
+    db,
+    paymentId,
+    paymentRef: db.collection("providerSubscriptionPayments").doc(paymentId),
+    paymentData,
+    adminRecipientIds: ["admin_1", "admin_2", "admin_1"],
+    now: new Date("2026-12-10T05:30:00.000Z"),
+  });
+
+  assert.equal(settled.applied, true);
+
+  const notifications = [...store.entries()]
+    .filter(([key]) => key.startsWith("notifications/"))
+    .map(([, value]) => value);
+
+  assert.equal(notifications.length, 2);
+  assert.deepEqual(
+    notifications.map((n) => n.userId).sort(),
+    ["admin_1", "admin_2"],
+  );
+  assert.equal(notifications[0].type, "provider_subscription_paid");
+  assert.equal(notifications[0].relatedCollection, "providerSubscriptionPayments");
+  assert.equal(notifications[0].relatedId, paymentId);
+  assert.equal(notifications[0].title, "Provider subscribed to Premium");
+  assert.match(notifications[0].message, /Fiesta Kitchen paid ₱999 for Premium/u);
+
+  // Replaying after credit ledger exists creates zero extra notifications
+  const replay = await settleProviderSubscriptionPaymentInTransaction({
+    transaction,
+    db,
+    paymentId,
+    paymentRef: db.collection("providerSubscriptionPayments").doc(paymentId),
+    paymentData,
+    adminRecipientIds: ["admin_1", "admin_2"],
+  });
+  assert.equal(replay.duplicate, true);
+  assert.equal(
+    [...store.keys()].filter((key) => key.startsWith("notifications/")).length,
+    2,
+  );
+});

@@ -51,6 +51,10 @@ it("separates cancellation from refund completion and removes the manual refresh
   expect(cells[3]).toHaveTextContent("Cancelled");
   expect(cells[3]).not.toHaveTextContent(/refund/i);
   expect(cells[4]).toHaveTextContent("Refund confirmed");
+  expect(cells[4]).toHaveTextContent("₱••••••");
+  expect(cells[4]).not.toHaveTextContent("5,000.00");
+
+  fireEvent.click(screen.getByRole("button", {name: "Show amounts"}));
   expect(cells[4]).toHaveTextContent("5,000.00");
   expect(screen.getByRole("heading", {name: "Cancellations & refunds"})).toBeVisible();
   expect(screen.getByRole("button", {name: "View details of cancellation for Maria's Catering"})).toBeVisible();

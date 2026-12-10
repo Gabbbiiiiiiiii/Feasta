@@ -239,7 +239,7 @@ it("keeps the Issue column but hides No issues filler on clean payment rows", ()
   ).toBeGreaterThan(0);
 });
 
-it("distinguishes original payment amounts from completed refunds and labels FEASTA fee", () => {
+it("distinguishes original payment amounts from completed refunds and labels FEASTA fee", async () => {
   const refundedPayment: AdminPayment = {
     ...payment,
     status: "refunded",
@@ -264,6 +264,15 @@ it("distinguishes original payment amounts from completed refunds and labels FEA
       name: "Original amount",
     }),
   ).toBeInTheDocument();
+
+  expect(
+    within(table).getByText("FEASTA fee ₱••••••"),
+  ).toBeInTheDocument();
+  expect(
+    within(table).getByText("Refunded ₱••••••"),
+  ).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", {name: "Show amounts"}));
 
   expect(
     within(table).getByText("FEASTA fee ₱2,000.00"),
@@ -382,8 +391,11 @@ it("keeps platform revenue reports out of payment monitoring and keeps fee amoun
   expect(
     screen.getByRole("heading", {name: "FEASTA service fees"}),
   ).toBeVisible();
-  expect(within(screen.getByRole("tabpanel", {name: /FEASTA service fees/i})).getByText("₱1,250.00"))
-    .toBeInTheDocument();
+  const feesPanel = screen.getByRole("tabpanel", {name: /FEASTA service fees/i});
+  expect(within(feesPanel).queryByText("₱1,250.00")).not.toBeInTheDocument();
+  expect(within(feesPanel).getByText("₱••••••")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", {name: "Show amounts"}));
+  expect(within(feesPanel).getByText("₱1,250.00")).toBeInTheDocument();
 });
 it("has one overview, a labelled dialog, payment method, booking link, and collapsed technical history", async () => {
   const paymentWithMethod = {
@@ -397,6 +409,7 @@ it("has one overview, a labelled dialog, payment method, booking link, and colla
       details={{...details, payment: paymentWithMethod}}
       open
       loading={false}
+      amountsVisible
       onRetry={vi.fn()}
       onOpenChange={vi.fn()}
     />,

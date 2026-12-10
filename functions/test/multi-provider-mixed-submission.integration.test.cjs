@@ -151,12 +151,22 @@ for(const [label,mutate] of [
  ['duplicate provider',f=>f.input.submission.selections[1].providerId='provider_001'],
  ['mismatched schedule',f=>f.input.submission.selections[1].configuration.event.eventTime='11:00'],
  ['expired deadline',f=>{f.input.submission.event.eventDate='2020-01-01';for(const s of f.input.submission.selections)s.configuration.event.eventDate='2020-01-01';}],
- ['missing payment agreement',f=>delete f.input.agreementAcknowledgements],
- ['altered payment agreement',f=>f.input.agreementAcknowledgements[1].agreementKey='0'.repeat(64)],
  ['occupancy',f=>f.occupancy.push({status:'confirmed',eventTime:'10:00',eventEndTime:'18:00'})],
 ])test('mixed rejects '+label+' atomically',async()=>{
  const f=mixed(); await f.disclose(); mutate(f);
  await assert.rejects(submit(f.firestore,identity,f.input)); assert.equal(bookings(f).length,0);
+});
+
+test('mixed submits without client agreementAcknowledgements while freezing server payment evidence', async () => {
+  const f = mixed();
+  await f.disclose();
+  delete f.input.agreementAcknowledgements;
+  const result = await submit(f.firestore, identity, f.input);
+  assert.equal(result.created, true);
+  assert.equal(bookings(f).length, 3);
+  for (const id of result.providerRequestIds) {
+    assert.ok(f.records['providerRequests/' + id].bookingPaymentAgreement.grossAmountInCentavos > 0);
+  }
 });
 
 test('standalone photography package supports review, booking and replay', async () => {

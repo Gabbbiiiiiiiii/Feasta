@@ -141,13 +141,24 @@ for (const [label, mutate, expected] of [
   ["blocked customer", f => {f.records["users/customer_001"].isBlocked = true;}],
   ["occasion unavailable", f => {f.records["occasions/wedding"].active = false;}],
   ["maintenance", f => {f.records["maintenanceControls/intake"].intake = true;}],
-  ["missing agreement", f => {delete f.input.agreementAcknowledgements;}, /Review and acknowledge each Booking/],
-  ["changed agreement", f => {f.input.agreementAcknowledgements[1].agreementKey = "0".repeat(64);}, /Booking terms changed/],
   ["same-day occupancy", f => {f.occupancy.push({status: "confirmed", eventTime: "19:00", eventEndTime: "20:00"});}],
 ]) test(`negative: ${label} creates no event or provider request`, async () => {
   const f = fixture(); await f.disclose(); mutate(f);
   await assert.rejects(submit(f.firestore, identity, f.input), expected);
   assert.equal(bookings(f).length, 0);
+});
+
+test("positive: submits without client agreementAcknowledgements while freezing server payment evidence", async () => {
+  const f = fixture(2);
+  await f.disclose();
+  delete f.input.agreementAcknowledgements;
+  const result = await submit(f.firestore, identity, f.input);
+  assert.equal(result.created, true);
+  assert.equal(result.providerRequestIds.length, 2);
+  for (const id of result.providerRequestIds) {
+    const request = f.records[`providerRequests/${id}`];
+    assert.equal(request.bookingPaymentAgreement.grossAmountInCentavos, 1503000);
+  }
 });
 
 test("negative: atomic commit failure leaves no partial booking or notification", async () => {

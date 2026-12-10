@@ -411,7 +411,7 @@ packages:
     resolution: {integrity: sha512-m9FVDXU3GT2ITSe0UaMA5rU3QkfC/UXtCU8y0gSN/GugTqtVldOBWIB5V6V3sbmenVZUIpU6f+mPEO2+m5iTaA==}
 
   '@feasta/shared-types@file:functions/vendor/feasta-shared-types-0.1.0.tgz':
-    resolution: {integrity: sha512-6D8o9wjMR9wv/HBB0WHc4CbtkeZO6bGBePgNZgTfTdA0q+k1/BaxNRv0TAufVzJppDglJ5i1ASWeuSmHx3TL8w==, tarball: file:functions/vendor/feasta-shared-types-0.1.0.tgz}
+    resolution: {integrity: sha512-LEsSVWn1FRIfsIMyPs1rmNpTvWVsAxvr5eM1Yu2G9e4sgHYb9CivCQJXu9SHQra/2+8r/9shnVOngReMl/JWEw==, tarball: file:functions/vendor/feasta-shared-types-0.1.0.tgz}
     version: 0.1.0
 
   '@firebase/ai@2.13.1':

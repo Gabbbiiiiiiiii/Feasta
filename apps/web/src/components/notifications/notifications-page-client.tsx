@@ -5,6 +5,8 @@ import {
   CalendarDays,
   CheckCheck,
   CircleDollarSign,
+  Crown,
+  MessageSquareWarning,
   Info,
   MessageSquareText,
   ShieldCheck,
@@ -395,9 +397,11 @@ function adminNotificationToClient(
 function NotificationTypeIcon({type}: {type: string}) {
   const normalized = type.toLowerCase();
   const props = {"aria-hidden": true, className: "size-5"} as const;
-  if (normalized.includes("verification")) return <ShieldCheck {...props} />;
-  if (normalized.includes("booking") || normalized.includes("request")) return <CalendarDays {...props} />;
-  if (normalized.includes("payment") || normalized.includes("refund")) return <CircleDollarSign {...props} />;
+  if (normalized.includes("subscription")) return <Crown {...props} />;
+  if (normalized.includes("complaint")) return <MessageSquareWarning {...props} />;
+  if (normalized.includes("verification") || normalized.includes("tax_profile")) return <ShieldCheck {...props} />;
+  if (normalized.includes("booking") || normalized.includes("cancellation") || normalized.includes("occasion") || normalized.includes("request")) return <CalendarDays {...props} />;
+  if (normalized.includes("payment") || normalized.includes("refund") || normalized.includes("fund") || normalized.includes("payout")) return <CircleDollarSign {...props} />;
   if (normalized.includes("review") || normalized.includes("message")) return <MessageSquareText {...props} />;
   return <Info {...props} />;
 }

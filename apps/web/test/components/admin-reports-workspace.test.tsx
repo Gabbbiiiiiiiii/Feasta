@@ -11,17 +11,17 @@ import type {
 import {
   buildPrintableReportSpec,
   DEFAULT_BOOKINGS_REPORT_FILTERS,
-  DEFAULT_FEE_WITHDRAWALS_FILTERS,
   DEFAULT_PROVIDER_PERFORMANCE_FILTERS,
   DEFAULT_PROVIDER_SUBSCRIPTIONS_FILTERS,
   DEFAULT_SERVICE_FEES_FILTERS,
+  DEFAULT_TOTAL_REVENUE_FILTERS,
   DEFAULT_USERS_DIRECTORY_FILTERS,
   parseAdminReportModuleTab,
   type BookingsReportPayload,
-  type FeeWithdrawalsReportPayload,
   type ProviderPerformanceReportPayload,
   type ProviderSubscriptionsReportPayload,
   type ServiceFeesReportPayload,
+  type TotalRevenueReportPayload,
   type UsersDirectoryReportPayload,
 } from "@/lib/admin/reports/admin-report-modules-types";
 import {
@@ -108,39 +108,6 @@ const serviceFeesFixture: ServiceFeesReportPayload = {
   ],
 };
 
-const feeWithdrawalsFixture: FeeWithdrawalsReportPayload = {
-  module: "fee_withdrawals",
-  generatedAt: "2026-11-27T07:00:00.000Z",
-  periodLabel: "Oct 29, 2026 - Nov 27, 2026",
-  filters: DEFAULT_FEE_WITHDRAWALS_FILTERS,
-  availableMethods: ["gcash"],
-  availableSources: ["service_fees"],
-  summary: {
-    withdrawalCount: 1,
-    totalWithdrawnInCentavos: 25000,
-    totalWithdrawnFormatted: "₱250.00",
-    currentAvailableInCentavos: 43220,
-    currentAvailableFormatted: "₱432.20",
-    serviceFeesAvailableInCentavos: 43220,
-    serviceFeesAvailableFormatted: "₱432.20",
-    subscriptionsAvailableInCentavos: 0,
-    subscriptionsAvailableFormatted: "₱0.00",
-  },
-  rows: [
-    {
-      id: "wd_1",
-      dateLabel: "Nov 26, 2026, 2:00 PM",
-      reference: "company_commission_wd_1",
-      sourceLabel: "Service fees",
-      methodLabel: "GCash",
-      accountName: "FEASTA Admin",
-      destination: "09******21",
-      amountFormatted: "₱250.00",
-      statusLabel: "Completed",
-    },
-  ],
-};
-
 const subscriptionsFixture: ProviderSubscriptionsReportPayload = {
   module: "subscriptions",
   generatedAt: "2026-11-27T07:00:00.000Z",
@@ -152,8 +119,8 @@ const subscriptionsFixture: ProviderSubscriptionsReportPayload = {
     activePremiumCount: 1,
     subscriptionRevenueInCentavos: 99_900,
     subscriptionRevenueFormatted: "₱999.00",
-    availableToWithdrawInCentavos: 99_900,
-    availableToWithdrawFormatted: "₱999.00",
+    totalCollectedInCentavos: 99_900,
+    totalCollectedFormatted: "₱999.00",
   },
   rows: [
     {
@@ -168,6 +135,71 @@ const subscriptionsFixture: ProviderSubscriptionsReportPayload = {
       amountFormatted: "₱999.00",
       statusLabel: "Paid",
       walletSyncLabel: "Credited to wallet",
+    },
+  ],
+};
+
+const totalRevenueFixture: TotalRevenueReportPayload = {
+  module: "total_revenue",
+  generatedAt: "2026-11-27T07:00:00.000Z",
+  periodLabel: "Oct 29, 2026 - Nov 27, 2026",
+  filters: DEFAULT_TOTAL_REVENUE_FILTERS,
+  summary: {
+    recordCount: 3,
+    serviceFeeRecordCount: 2,
+    subscriptionRecordCount: 1,
+    netServiceFeesInCentavos: 13_000,
+    netServiceFeesFormatted: "₱130.00",
+    subscriptionRevenueInCentavos: 99_900,
+    subscriptionRevenueFormatted: "₱999.00",
+    totalRevenueInCentavos: 112_900,
+    totalRevenueFormatted: "₱1,129.00",
+  },
+  rows: [
+    {
+      id: "subscription:psub_001",
+      recordId: "psub_001",
+      source: "subscriptions",
+      sourceLabel: "Subscription",
+      dateLabel: "Nov 26, 2026, 10:00 AM",
+      reference: "psub_001",
+      partyLabel: "Emerald Catering",
+      detailLabel: "Regular rate · GCASH",
+      grossFormatted: "₱999.00",
+      refundedFormatted: "₱0.00",
+      netRevenueFormatted: "₱999.00",
+      statusLabel: "Paid",
+      subscriptionRow: subscriptionsFixture.rows[0],
+    },
+    {
+      id: "service_fee:pay_1",
+      recordId: "pay_1",
+      source: "service_fees",
+      sourceLabel: "Service fee",
+      dateLabel: "Nov 25, 2026",
+      reference: "pay_1",
+      partyLabel: "Emerald Catering",
+      detailLabel: "BK-1001 · Full payment",
+      grossFormatted: "₱100.00",
+      refundedFormatted: "₱0.00",
+      netRevenueFormatted: "₱100.00",
+      statusLabel: "Paid",
+      serviceFeeRow: serviceFeesFixture.rows[0],
+    },
+    {
+      id: "service_fee:pay_2",
+      recordId: "pay_2",
+      source: "service_fees",
+      sourceLabel: "Service fee",
+      dateLabel: "Nov 20, 2026",
+      reference: "pay_2",
+      partyLabel: "Bagong Business",
+      detailLabel: "BK-1002 · Down payment",
+      grossFormatted: "₱50.00",
+      refundedFormatted: "₱20.00",
+      netRevenueFormatted: "₱30.00",
+      statusLabel: "Partially refunded",
+      serviceFeeRow: serviceFeesFixture.rows[1],
     },
   ],
 };
@@ -410,10 +442,10 @@ describe("admin reports sub-module workspace", () => {
     mocks.loadBookingDetails.mockResolvedValue({booking: sampleBookingDetails});
     mocks.loadModule.mockImplementation(async (request) => {
       switch (request.module) {
+        case "total_revenue":
+          return totalRevenueFixture;
         case "service_fees":
           return serviceFeesFixture;
-        case "fee_withdrawals":
-          return feeWithdrawalsFixture;
         case "subscriptions":
           return subscriptionsFixture;
         case "bookings":
@@ -426,9 +458,13 @@ describe("admin reports sub-module workspace", () => {
     });
   });
 
-  it("renders the 6 core sub-module tabs with Export PDF and Print, without Export Excel or standalone Customer Directory", () => {
+  it("renders the 6 core sub-module tabs with Total Revenue, Show amounts toggle (hidden by default), Export PDF, and Print", async () => {
+    const user = userEvent.setup();
     render(
-      <AdminReportsWorkspaceClient initialServiceFees={serviceFeesFixture} />,
+      <AdminReportsWorkspaceClient
+        initialTab="total_revenue"
+        initialPayload={totalRevenueFixture}
+      />,
     );
 
     const tablist = screen.getByRole("tablist", {name: "Report sub-modules"});
@@ -437,14 +473,19 @@ describe("admin reports sub-module workspace", () => {
         .getAllByRole("tab")
         .map((tab) => tab.textContent?.trim()),
     ).toEqual([
+      "Total Revenue",
       "FEASTA Service Fees",
-      "Fee Withdrawals",
       "Provider Subscriptions",
       "Bookings & Cancellations",
       "Provider Performance",
       "Users Directory",
     ]);
 
+    expect(
+      within(tablist).queryByRole("tab", {name: /Fee Withdrawals/i}),
+    ).not.toBeInTheDocument();
+
+    expect(screen.getByRole("button", {name: /Show amounts/i})).toBeVisible();
     expect(screen.getByRole("button", {name: /Export PDF/i})).toBeVisible();
     expect(screen.getByRole("button", {name: /Print/i})).toBeVisible();
     expect(
@@ -454,18 +495,29 @@ describe("admin reports sub-module workspace", () => {
       screen.queryByRole("link", {name: /Customer Directory/i}),
     ).not.toBeInTheDocument();
 
-    const table = screen.getByRole("table", {
-      name: "FEASTA service fees report records",
-    });
-    expect(within(table).getByText("pay_1")).toBeVisible();
-    expect(within(table).getByText("Full payment")).toBeVisible();
-    expect(within(table).getByText("BK-1001")).toBeVisible();
-    expect(within(table).getByText("Emerald Catering")).toBeVisible();
-    expect(screen.getByText("Page 1 of 1")).toBeVisible();
+    const summary = screen.getByLabelText("Total Revenue summary");
+    expect(within(summary).getByText("Total FEASTA revenue")).toBeVisible();
+    expect(within(summary).getByText("Net service fees")).toBeVisible();
+    expect(within(summary).getByText("Subscription revenue")).toBeVisible();
+    expect(within(summary).getByText("Revenue records")).toBeVisible();
+    // Hidden by default
+    expect(within(summary).queryByText("₱1,129.00")).not.toBeInTheDocument();
+    expect(within(summary).getAllByText("₱••••••").length).toBeGreaterThan(0);
 
-    const summary = screen.getByLabelText("FEASTA Service Fees summary");
-    expect(within(summary).getByText("Fee payments")).toBeVisible();
-    expect(within(summary).queryByText("Transactions")).not.toBeInTheDocument();
+    // Reveal monetary amounts via Show amounts button
+    await user.click(screen.getByRole("button", {name: "Show amounts"}));
+    expect(within(summary).getByText("₱1,129.00")).toBeVisible();
+    expect(within(summary).getByText("₱130.00")).toBeVisible();
+    expect(within(summary).getByText("₱999.00")).toBeVisible();
+
+    const table = screen.getByRole("table", {
+      name: "FEASTA total revenue report records",
+    });
+    expect(within(table).getByText("psub_001")).toBeVisible();
+    expect(within(table).getByText("pay_1")).toBeVisible();
+    expect(within(table).getByText("Subscription")).toBeVisible();
+    expect(within(table).getAllByText("Service fee").length).toBe(2);
+    expect(screen.getByText("Page 1 of 1")).toBeVisible();
     expect(
       screen.getByRole("combobox", {name: "Date range"}),
     ).toHaveValue("last_30_days");
@@ -473,6 +525,37 @@ describe("admin reports sub-module workspace", () => {
       screen.queryByText(/reads at most 5,000 source records/i),
     ).not.toBeInTheDocument();
 
+    const sourceSelect = screen.getByRole("combobox", {
+      name: "Revenue source",
+    });
+    expect(
+      within(sourceSelect)
+        .getAllByRole("option")
+        .map((option) => option.textContent?.trim()),
+    ).toEqual([
+      "All revenue sources",
+      "Booking service fees",
+      "Provider subscriptions",
+    ]);
+  });
+
+  it("switches across sub-modules, loads their tables on demand, and applies Provider Performance sorting", async () => {
+    const user = userEvent.setup();
+    render(
+      <AdminReportsWorkspaceClient
+        initialTab="service_fees"
+        initialPayload={serviceFeesFixture}
+      />,
+    );
+
+    const feesTable = screen.getByRole("table", {
+      name: "FEASTA service fees report records",
+    });
+    expect(within(feesTable).getByText("pay_1")).toBeVisible();
+    expect(within(feesTable).getByText("Full payment")).toBeVisible();
+    const feesSummary = screen.getByLabelText("FEASTA Service Fees summary");
+    expect(within(feesSummary).getByText("Fee payments")).toBeVisible();
+    expect(within(feesSummary).queryByText("Transactions")).not.toBeInTheDocument();
     const feeStatusSelect = screen.getByRole("combobox", {
       name: "Payment status",
     });
@@ -481,29 +564,16 @@ describe("admin reports sub-module workspace", () => {
         .getAllByRole("option")
         .map((option) => option.textContent?.trim()),
     ).toEqual(["All statuses", "Paid", "Partially refunded"]);
-  });
 
-  it("switches across sub-modules, loads their tables on demand, and applies Provider Performance sorting", async () => {
-    const user = userEvent.setup();
-    render(
-      <AdminReportsWorkspaceClient initialServiceFees={serviceFeesFixture} />,
-    );
-
-    await user.click(screen.getByRole("tab", {name: /Fee Withdrawals/i}));
-    const withdrawalsTable = await screen.findByRole("table", {
-      name: "FEASTA fee withdrawals report records",
+    await user.click(screen.getByRole("tab", {name: /Total Revenue/i}));
+    const totalRevenueTable = await screen.findByRole("table", {
+      name: "FEASTA total revenue report records",
     });
-    expect(withdrawalsTable).toBeVisible();
-    expect(
-      within(withdrawalsTable).getByText("company_comm…n_wd_1"),
-    ).toBeVisible();
-    expect(within(withdrawalsTable).queryByText("Completed")).not.toBeInTheDocument();
-    const withdrawalsSummary = screen.getByLabelText("Fee Withdrawals summary");
-    expect(within(withdrawalsSummary).getByText("Available now · Service fees")).toBeVisible();
-    expect(within(withdrawalsSummary).getByText("Available now · Subscriptions")).toBeVisible();
-    expect(
-      within(withdrawalsSummary).queryByText("Current available balance"),
-    ).not.toBeInTheDocument();
+    expect(totalRevenueTable).toBeVisible();
+    const totalRevenueSummary = screen.getByLabelText("Total Revenue summary");
+    expect(within(totalRevenueSummary).getByText("Total FEASTA revenue")).toBeVisible();
+    expect(within(totalRevenueSummary).getByText("Net service fees")).toBeVisible();
+    expect(within(totalRevenueSummary).getByText("Subscription revenue")).toBeVisible();
 
     await user.click(screen.getByRole("tab", {name: /Provider Performance/i}));
     await waitFor(() => {
@@ -649,8 +719,9 @@ describe("admin reports sub-module workspace", () => {
   it("opens directly on the requested initialTab payload without an extra fetch", () => {
     expect(parseAdminReportModuleTab("bookings")).toBe("bookings");
     expect(parseAdminReportModuleTab(["providers", "users"])).toBe("providers");
-    expect(parseAdminReportModuleTab("invalid")).toBe("service_fees");
-    expect(parseAdminReportModuleTab(undefined)).toBe("service_fees");
+    expect(parseAdminReportModuleTab("total_revenue")).toBe("total_revenue");
+    expect(parseAdminReportModuleTab("invalid")).toBe("total_revenue");
+    expect(parseAdminReportModuleTab(undefined)).toBe("total_revenue");
 
     render(
       <AdminReportsWorkspaceClient
@@ -697,10 +768,13 @@ describe("admin reports sub-module workspace", () => {
     expect(mocks.loadModule).not.toHaveBeenCalled();
   });
 
-  it("provides consistent View details drawers across all 5 report sub-modules and supports retry on load failure", async () => {
+  it("provides consistent View details drawers across all report sub-modules and supports retry on load failure", async () => {
     const user = userEvent.setup();
     render(
-      <AdminReportsWorkspaceClient initialServiceFees={serviceFeesFixture} />,
+      <AdminReportsWorkspaceClient
+        initialTab="service_fees"
+        initialPayload={serviceFeesFixture}
+      />,
     );
 
     // 1. FEASTA Service Fees -> PaymentDetailsDrawer (error + retry + loaded)
@@ -730,25 +804,31 @@ describe("admin reports sub-module workspace", () => {
       within(paymentDialog).getByRole("button", {name: /^Close$/}),
     );
 
-    // 2. Fee Withdrawals -> ReportRecordDetailsDrawer
-    await user.click(screen.getByRole("tab", {name: /Fee Withdrawals/i}));
-    const withdrawalsTable = await screen.findByRole("table", {
-      name: "FEASTA fee withdrawals report records",
+    // 2. Total Revenue -> opens Subscription payment details for subscription row
+    await user.click(screen.getByRole("tab", {name: /Total Revenue/i}));
+    const revenueTable = await screen.findByRole("table", {
+      name: "FEASTA total revenue report records",
     });
     await user.click(
-      within(withdrawalsTable).getByRole("button", {
-        name: "View company_comm…n_wd_1",
+      within(revenueTable).getByRole("button", {
+        name: "View psub_001",
       }),
     );
-    const withdrawalDialog = await screen.findByRole("dialog", {
-      name: "Fee withdrawal details",
+    const revenueSubDialog = await screen.findByRole("dialog", {
+      name: "Subscription payment details",
     });
-    expect(within(withdrawalDialog).getByText("₱432.20")).toBeVisible();
-    expect(
-      within(withdrawalDialog).getByRole("link", {name: /Open in Payments/i}),
-    ).toHaveAttribute("href", "/admin/payments");
+    expect(within(revenueSubDialog).queryByText("₱999.00")).not.toBeInTheDocument();
     await user.click(
-      within(withdrawalDialog).getByRole("button", {name: /^Close$/}),
+      within(revenueSubDialog).getByRole("button", {name: "Show amounts"}),
+    );
+    expect(within(revenueSubDialog).getAllByText("₱999.00").length).toBeGreaterThan(0);
+    expect(
+      within(revenueSubDialog).getByRole("link", {
+        name: /Open in Subscriptions/i,
+      }),
+    ).toHaveAttribute("href", "/admin/payments?tab=subscriptions");
+    await user.click(
+      within(revenueSubDialog).getByRole("button", {name: /^Close$/}),
     );
 
     // 3. Bookings & Cancellations -> BookingDetailsDrawer (error + retry + loaded)
@@ -841,10 +921,11 @@ describe("admin reports sub-module workspace", () => {
 
     const summary = screen.getByLabelText("Provider Subscriptions summary");
     expect(within(summary).getByText("Subscription payments")).toBeVisible();
-    expect(within(summary).getByText("Active Premium now")).toBeVisible();
+    expect(within(summary).getByText("Active paid plans now")).toBeVisible();
     expect(within(summary).getByText("Subscription revenue")).toBeVisible();
-    expect(within(summary).getByText("Available now")).toBeVisible();
+    expect(within(summary).getByText("Total collected (all-time)")).toBeVisible();
     expect(within(summary).queryByText("Available to withdraw")).not.toBeInTheDocument();
+    expect(within(summary).queryByText("Available now")).not.toBeInTheDocument();
     expect(
       screen.getByRole("combobox", {name: "Date range"}),
     ).toHaveValue("last_30_days");
@@ -874,7 +955,7 @@ describe("admin reports sub-module workspace", () => {
       name: "Subscription payment details",
     });
     expect(within(dialog).getByText("Credited to wallet")).toBeVisible();
-    expect(within(dialog).getByText("Available now")).toBeVisible();
+    expect(within(dialog).getByText("Total collected (all-time)")).toBeVisible();
     expect(
       within(dialog).getByRole("link", {name: /Open in Subscriptions/i}),
     ).toHaveAttribute("href", "/admin/payments?tab=subscriptions");

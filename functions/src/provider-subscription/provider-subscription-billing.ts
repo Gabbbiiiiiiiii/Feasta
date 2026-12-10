@@ -7,6 +7,7 @@ import {
   isPendingSubscriptionCheckoutExpired,
 } from "@feasta/shared-types/provider-subscription";
 
+import {listActiveAdminUserIds} from "../shared/admin-recipients.js";
 import {requireAuth} from "../shared/auth.js";
 import {requireRole} from "../shared/authorization.js";
 import {USER_ROLES} from "../shared/constants.js";
@@ -149,7 +150,14 @@ export const createProviderSubscriptionCheckout = onCall(
     });
 
     const input = requireObject(request.data ?? {});
-    rejectUnknownFields(input, []);
+    rejectUnknownFields(input, ["planId"]);
+    const requestedPlanId =
+      input.planId !== undefined && input.planId !== null
+        ? requireString(input.planId, "planId", {
+          minLength: 2,
+          maxLength: 40,
+        })
+        : undefined;
 
     const {providerId} = await requireProviderContext(actor.uid);
     const [catalogSnap, entitlementSnap, providerSnap] = await Promise.all([
@@ -159,7 +167,11 @@ export const createProviderSubscriptionCheckout = onCall(
     ]);
     const catalog = mapCatalog(catalogSnap.data());
     const entitlement = mapEntitlement(providerId, entitlementSnap.data());
-    const quote = resolveCheckoutQuote({catalog, entitlement});
+    const quote = resolveCheckoutQuote({
+      catalog,
+      entitlement,
+      planId: requestedPlanId,
+    });
     const providerData = providerSnap.data() ?? {};
     const providerBusinessName =
       typeof providerData.businessName === "string" &&
@@ -170,7 +182,7 @@ export const createProviderSubscriptionCheckout = onCall(
     if (quote.amountInCentavos <= 0) {
       throw new HttpsError(
         "failed-precondition",
-        "Premium subscription price is not configured.",
+        `${quote.planName} subscription price is not configured.`,
       );
     }
 
@@ -180,6 +192,8 @@ export const createProviderSubscriptionCheckout = onCall(
       .digest("hex");
     const checkoutId = `${SANDBOX_CHECKOUT_ID_PREFIX}${digest.slice(0, 24)}`;
     const checkoutUrl = buildProviderSandboxCheckoutUrl(paymentId);
+    const billingPeriodDays =
+      catalog.billingPeriodDays || PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS;
 
     await expireOtherPendingCheckouts({
       providerId,
@@ -193,9 +207,14 @@ export const createProviderSubscriptionCheckout = onCall(
       providerBusinessName,
       ownerUid: actor.uid,
       tier: "premium",
+      planId: quote.planId,
+      planName: quote.planName,
       currency: "PHP",
       amountInCentavos: quote.amountInCentavos,
+      regularPriceInCentavos: quote.regularPriceInCentavos,
+      billingPeriodDays,
       usingIntro: quote.usingIntro,
+      isPlanSwitch: quote.isPlanSwitch,
       catalogVersion: catalog.catalogVersion,
       status: "pending",
       gatewayMode: "sandbox_mock",
@@ -209,10 +228,13 @@ export const createProviderSubscriptionCheckout = onCall(
       paymentId,
       checkoutId,
       checkoutUrl,
+      planId: quote.planId,
+      planName: quote.planName,
       amountInCentavos: quote.amountInCentavos,
       usingIntro: quote.usingIntro,
       alreadyPremium: quote.alreadyPremium,
-      billingPeriodDays: catalog.billingPeriodDays || PROVIDER_SUBSCRIPTION_BILLING_PERIOD_DAYS,
+      isPlanSwitch: quote.isPlanSwitch,
+      billingPeriodDays,
     };
   },
 );
@@ -259,6 +281,8 @@ export const completeProviderSubscriptionSandboxCheckout = onCall(
         : null;
 
     const {providerId} = await requireProviderContext(actor.uid);
+    const adminRecipientIds =
+      outcome === "paid" ? await listActiveAdminUserIds() : [];
     const paymentRef = db
       .collection("providerSubscriptionPayments")
       .doc(paymentId);
@@ -332,6 +356,7 @@ export const completeProviderSubscriptionSandboxCheckout = onCall(
         paymentRef,
         paymentData: payment,
         paymentMethod,
+        adminRecipientIds,
       });
 
       return {

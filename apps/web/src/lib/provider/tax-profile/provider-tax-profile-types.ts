@@ -7,6 +7,22 @@ export type ProviderTaxProfileVerificationStatus =
   | "verified"
   | "rejected";
 
+export type ProviderTaxProfilePendingUpdate = {
+  birRegisteredName: string;
+  tin: string;
+  taxType: TaxRegistrationStatus;
+  reason: string;
+  submittedAt: string | null;
+};
+
+export type ProviderTaxProfileUpdateRejection = {
+  birRegisteredName: string;
+  tin: string;
+  taxType: TaxRegistrationStatus;
+  reason: string;
+  rejectedAt: string | null;
+};
+
 export type ProviderTaxProfile = {
   providerId: string;
 
@@ -33,6 +49,12 @@ export type ProviderTaxProfile = {
 
   updatedAt:
     string | null;
+
+  pendingUpdate?:
+    ProviderTaxProfilePendingUpdate | null;
+
+  lastUpdateRejection?:
+    ProviderTaxProfileUpdateRejection | null;
 };
 
 export type SubmitProviderTaxProfileInput = {
@@ -49,5 +71,19 @@ export type SubmitProviderTaxProfileResult = {
     "pending" |
     "verified";
 
+  changed: boolean;
+};
+
+export type RequestProviderTaxProfileUpdateInput = {
+  birRegisteredName: string;
+  tin: string;
+  taxType: TaxRegistrationStatus;
+  reason: string;
+};
+
+export type RequestProviderTaxProfileUpdateResult = {
+  providerId: string;
+  verificationStatus: "verified";
+  pendingUpdate: boolean;
   changed: boolean;
 };

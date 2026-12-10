@@ -141,14 +141,8 @@ void main() {
 
       expect(packageDetails, contains("'Full Payment'"));
       expect(packageDetails, isNot(contains('% down payment')));
-      // The summary delegates authoritative payment copy to this widget.
-      expect(bookingSummary, contains('BookingPaymentRequirement('));
-      final paymentRequirement = File(
-        'lib/features/customer/booking_payment_requirement.dart',
-      ).readAsStringSync();
-      expect(paymentRequirement, contains('agreement.depositEligible'));
-      expect(paymentRequirement, contains("'Full payment required'"));
-      expect(paymentRequirement, contains('agreement.upfront / 100'));
+      expect(bookingSummary, isNot(contains('BookingPaymentRequirement(')));
+      expect(bookingSummary, isNot(contains('Booking & Payment Agreement')));
       expect(bookingSummary, isNot(contains('Down payment')));
       expect(
         bookingSummary,

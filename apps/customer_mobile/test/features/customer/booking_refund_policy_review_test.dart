@@ -11,9 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:feasta/features/customer/booking_refund_policy_review_screen.dart';
 import 'package:feasta/features/authentication/data/repositories/feasta_repository.dart';
-import 'package:feasta/shared/models/booking_agreement.dart';
 import 'package:feasta/shared/models/booking_refund_policy.dart';
-import 'booking_agreement_fixtures.dart';
+import 'booking_disclosure_fixtures.dart';
 import 'booking_refund_policy_test.dart' show refundResponse, refundFixture;
 import 'booking_preparation_flow_test.dart' show PreparationAuth;
 import 'provider_discovery_test.dart' show GuestAuth;
@@ -42,8 +41,8 @@ void main() {
       () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockDecodedMessageHandler<Object?>(channel, null),
     );
-    final request = BookingAgreementRequest(
-      agreementSelection(addons: [marketplaceFixture()]),
+    final request = BookingDisclosureRequest(
+      disclosureSelection(addons: [marketplaceFixture()]),
       'review_request',
     );
     await FeastaRepository().getBookingRefundPolicyDisclosures(request);
@@ -65,7 +64,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: BookingRefundPolicyReviewScreen(
-            selection: agreementSelection(addons: [marketplaceFixture()]),
+            selection: disclosureSelection(addons: [marketplaceFixture()]),
             resolveProviders: fixtureProviders,
             loader: (_) async {
               if (fail) {

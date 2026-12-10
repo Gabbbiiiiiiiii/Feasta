@@ -4,8 +4,10 @@ import {
   ArrowLeft,
   BadgeCheck,
   CircleAlert,
+  Clock,
   FileText,
   LockKeyhole,
+  Pencil,
   RefreshCcw,
   Save,
   ShieldCheck,
@@ -37,13 +39,27 @@ import {
   Button,
 } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Input,
 } from "@/components/ui/input";
 import {
+  Textarea,
+} from "@/components/ui/textarea";
+import {
+  requestProviderTaxProfileUpdate,
   submitProviderTaxProfile,
 } from "@/lib/provider/tax-profile/provider-tax-profile-client";
 import type {
   ProviderTaxProfile,
+  ProviderTaxProfilePendingUpdate,
+  ProviderTaxProfileUpdateRejection,
 } from "@/lib/provider/tax-profile/provider-tax-profile-types";
 
 type TaxForm = {
@@ -60,6 +76,16 @@ type TaxFormErrors =
       string
     >
   >;
+
+type TaxUpdateForm = TaxForm & {
+  reason: string;
+};
+
+type TaxUpdateFormErrors =
+  TaxFormErrors & {
+    reason?: string;
+    form?: string;
+  };
 
 export function ProviderTaxProfileClient({
   initialProfile,
@@ -132,6 +158,50 @@ export function ProviderTaxProfileClient({
     useState<
       string | null
     >(null);
+
+  const [
+    pendingUpdate,
+    setPendingUpdate,
+  ] = useState<ProviderTaxProfilePendingUpdate | null>(
+    initialProfile.pendingUpdate ?? null,
+  );
+
+  const [
+    lastUpdateRejection,
+    setLastUpdateRejection,
+  ] = useState<ProviderTaxProfileUpdateRejection | null>(
+    initialProfile.lastUpdateRejection ?? null,
+  );
+
+  const [
+    updateDialogOpen,
+    setUpdateDialogOpen,
+  ] = useState(false);
+
+  const [
+    updateForm,
+    setUpdateForm,
+  ] = useState<TaxUpdateForm>(() => ({
+    ...initialForm,
+    reason: "",
+  }));
+
+  const [
+    updateErrors,
+    setUpdateErrors,
+  ] = useState<TaxUpdateFormErrors>({});
+
+  const [
+    requestingUpdate,
+    setRequestingUpdate,
+  ] = useState(false);
+
+  const [
+    updateRequestError,
+    setUpdateRequestError,
+  ] = useState<string | null>(null);
+
+  const updateOperation = useRef(false);
 
   const locked =
     verificationStatus ===
@@ -283,6 +353,138 @@ export function ProviderTaxProfileClient({
     }
   }
 
+  function openUpdateDialog() {
+    if (
+      verificationStatus !== "verified" ||
+      pendingUpdate !== null ||
+      requestingUpdate
+    ) {
+      return;
+    }
+
+    setUpdateForm({
+      birRegisteredName: canonicalForm.birRegisteredName,
+      tin: canonicalForm.tin,
+      taxType: canonicalForm.taxType,
+      reason: "",
+    });
+    setUpdateErrors({});
+    setUpdateRequestError(null);
+    setUpdateDialogOpen(true);
+  }
+
+  function updateRequestField<K extends keyof TaxUpdateForm>(
+    field: K,
+    value: TaxUpdateForm[K],
+  ) {
+    setUpdateForm((current) => ({
+      ...current,
+      [field]: value,
+    }));
+    setUpdateErrors((current) => ({
+      ...current,
+      [field]: undefined,
+      form: undefined,
+    }));
+    setUpdateRequestError(null);
+  }
+
+  async function submitUpdateRequest() {
+    if (
+      updateOperation.current ||
+      requestingUpdate ||
+      verificationStatus !== "verified" ||
+      pendingUpdate !== null
+    ) {
+      return;
+    }
+
+    const validated = validateForm(updateForm);
+    const nextErrors: TaxUpdateFormErrors = {
+      ...validated.errors,
+    };
+
+    const trimmedReason = updateForm.reason.trim();
+    if (trimmedReason.length < 10) {
+      nextErrors.reason =
+        "Provide a reason for this tax update with at least 10 characters.";
+    } else if (trimmedReason.length > 500) {
+      nextErrors.reason =
+        "The update reason must not exceed 500 characters.";
+    }
+
+    const canonicalTinDigits = canonicalForm.tin.replace(/\D/gu, "");
+    const unchanged =
+      validated.value !== null &&
+      validated.value.birRegisteredName ===
+        canonicalForm.birRegisteredName.trim() &&
+      validated.value.tin === canonicalTinDigits &&
+      validated.value.taxType === canonicalForm.taxType;
+
+    if (unchanged) {
+      nextErrors.form =
+        "Change at least one tax field before requesting an update.";
+    }
+
+    setUpdateErrors(nextErrors);
+    setUpdateRequestError(null);
+
+    if (!validated.value || Object.keys(nextErrors).length > 0) {
+      setUpdateRequestError(
+        nextErrors.form ?? "Review the highlighted update information.",
+      );
+      return;
+    }
+
+    updateOperation.current = true;
+    setRequestingUpdate(true);
+
+    try {
+      const result = await requestProviderTaxProfileUpdate({
+        birRegisteredName: validated.value.birRegisteredName,
+        tin: validated.value.tin,
+        taxType: validated.value.taxType,
+        reason: trimmedReason,
+      });
+
+      setPendingUpdate({
+        birRegisteredName: validated.value.birRegisteredName,
+        tin: validated.value.tin,
+        taxType: validated.value.taxType,
+        reason: trimmedReason,
+        submittedAt: new Date().toISOString(),
+      });
+      setLastUpdateRejection(null);
+      setUpdateDialogOpen(false);
+      setUpdateErrors({});
+      setUpdateRequestError(null);
+      setErrorMessage(null);
+      setSuccessMessage(
+        result.changed
+          ? "Tax profile update requested. Your verified tax profile stays active until approved."
+          : "Your tax profile update request is already pending review.",
+      );
+
+      feastaToast.success(
+        result.changed
+          ? "Tax profile update requested."
+          : "Tax profile update is already pending review.",
+      );
+
+      router.refresh();
+    } catch (error) {
+      const message = safeErrorMessage(
+        error,
+        "The tax profile update could not be submitted. Please try again.",
+      );
+      setUpdateRequestError(message);
+      feastaToast.error(message);
+    } finally {
+      updateOperation.current = false;
+      setRequestingUpdate(false);
+    }
+  }
+
   const actionLabel =
     verificationStatus ===
       "rejected"
@@ -342,6 +544,39 @@ export function ProviderTaxProfileClient({
           }
         />
 
+        {verificationStatus === "verified" && pendingUpdate ? (
+          <PendingUpdateCard
+            current={canonicalForm}
+            pendingUpdate={pendingUpdate}
+          />
+        ) : null}
+
+        {verificationStatus === "verified" &&
+        !pendingUpdate &&
+        lastUpdateRejection ? (
+          <div className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive-subtle p-4">
+            <CircleAlert
+              aria-hidden="true"
+              className="mt-0.5 size-5 shrink-0 text-destructive"
+            />
+
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">
+                Previous update request was not approved
+              </p>
+
+              <p className="mt-1 text-sm text-muted-foreground">
+                {lastUpdateRejection.reason}
+              </p>
+
+              <p className="mt-1 text-xs text-muted-foreground">
+                Your currently verified tax profile remains active. You can
+                submit a corrected update request below.
+              </p>
+            </div>
+          </div>
+        ) : null}
+
         <div className="grid gap-3 rounded-lg border border-border bg-muted/30 p-4 text-sm leading-6 text-muted-foreground">
           <p>
             Having a TIN does not automatically mean a provider is
@@ -398,18 +633,34 @@ export function ProviderTaxProfileClient({
           </div>
 
           {locked ? (
-            <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/40 p-4">
-              <LockKeyhole
-                aria-hidden="true"
-                className="mt-0.5 size-5 shrink-0 text-muted-foreground"
-              />
+            <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <LockKeyhole
+                  aria-hidden="true"
+                  className="mt-0.5 size-5 shrink-0 text-muted-foreground"
+                />
 
-              <p className="text-sm leading-6 text-muted-foreground">
-                {verificationStatus ===
-                "verified"
-                  ? "This verified tax profile is locked. Contact FEASTA support if the registered tax information changes."
-                  : "This tax profile is locked while an administrator reviews the submitted information."}
-              </p>
+                <p className="text-sm leading-6 text-muted-foreground">
+                  {verificationStatus === "verified"
+                    ? pendingUpdate
+                      ? "This verified tax profile remains active for bookings while your requested update is under administrator review."
+                      : "This verified tax profile is locked while active for bookings. Request an update if your registered BIR information changes."
+                    : "This tax profile is locked while an administrator reviews the submitted information."}
+                </p>
+              </div>
+
+              {verificationStatus === "verified" && !pendingUpdate ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="compact"
+                  className="shrink-0"
+                  onClick={openUpdateDialog}
+                >
+                  <Pencil aria-hidden="true" className="size-4" />
+                  Request update
+                </Button>
+              ) : null}
             </div>
           ) : null}
 
@@ -709,8 +960,318 @@ export function ProviderTaxProfileClient({
           />
         ) : null}
       </form>
+
+      <Dialog
+        open={updateDialogOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !requestingUpdate) {
+            setUpdateDialogOpen(false);
+          }
+        }}
+      >
+        <DialogContent className="gap-0 overflow-y-auto rounded-card border border-border bg-card p-0 shadow-modal sm:max-w-xl">
+          <form
+            aria-label="Request tax profile update"
+            aria-busy={requestingUpdate || undefined}
+            className="grid"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitUpdateRequest();
+            }}
+            noValidate
+          >
+            <div className="grid gap-4 px-6 pb-5 pt-6 sm:px-7">
+              <DialogHeader className="gap-1 text-left">
+                <DialogTitle className="text-xl font-extrabold tracking-tight text-foreground">
+                  Request tax profile update
+                </DialogTitle>
+                <DialogDescription className="text-sm leading-6 text-muted-foreground">
+                  Submit updated BIR details for administrator review. Your
+                  currently verified tax profile stays active for bookings until
+                  approved.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="grid gap-4">
+                <div className="grid gap-1.5">
+                  <label
+                    htmlFor="provider-tax-update-registered-name"
+                    className="text-sm font-semibold text-foreground"
+                  >
+                    BIR registered name
+                  </label>
+                  <Input
+                    id="provider-tax-update-registered-name"
+                    value={updateForm.birRegisteredName}
+                    disabled={requestingUpdate}
+                    maxLength={160}
+                    autoComplete="organization"
+                    aria-invalid={
+                      updateErrors.birRegisteredName ? "true" : undefined
+                    }
+                    onChange={(event) =>
+                      updateRequestField(
+                        "birRegisteredName",
+                        event.currentTarget.value,
+                      )
+                    }
+                  />
+                  {updateErrors.birRegisteredName ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {updateErrors.birRegisteredName}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="grid gap-1.5">
+                  <label
+                    htmlFor="provider-tax-update-tin"
+                    className="text-sm font-semibold text-foreground"
+                  >
+                    TIN
+                  </label>
+                  <Input
+                    id="provider-tax-update-tin"
+                    value={updateForm.tin}
+                    disabled={requestingUpdate}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={24}
+                    aria-invalid={updateErrors.tin ? "true" : undefined}
+                    onChange={(event) =>
+                      updateRequestField("tin", event.currentTarget.value)
+                    }
+                  />
+                  {updateErrors.tin ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {updateErrors.tin}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Enter 9–15 digits. Spaces and hyphens are accepted while
+                      typing.
+                    </p>
+                  )}
+                </div>
+
+                <fieldset
+                  disabled={requestingUpdate}
+                  className="grid gap-2.5"
+                >
+                  <legend className="text-sm font-semibold text-foreground">
+                    Tax classification
+                  </legend>
+
+                  <label className="flex cursor-pointer gap-3 rounded-lg border border-border bg-background p-3.5">
+                    <input
+                      type="radio"
+                      name="providerTaxUpdateType"
+                      value="non_vat"
+                      checked={updateForm.taxType === "non_vat"}
+                      onChange={() => updateRequestField("taxType", "non_vat")}
+                      className="mt-1 size-4 shrink-0 accent-primary"
+                    />
+                    <span className="grid gap-0.5">
+                      <span className="text-sm font-semibold text-foreground">
+                        Non-VAT
+                      </span>
+                      <span className="text-xs leading-5 text-muted-foreground">
+                        Use only when this provider&apos;s tax registration is
+                        classified as non-VAT.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex cursor-pointer gap-3 rounded-lg border border-border bg-background p-3.5">
+                    <input
+                      type="radio"
+                      name="providerTaxUpdateType"
+                      value="vat_registered"
+                      checked={updateForm.taxType === "vat_registered"}
+                      onChange={() =>
+                        updateRequestField("taxType", "vat_registered")
+                      }
+                      className="mt-1 size-4 shrink-0 accent-primary"
+                    />
+                    <span className="grid gap-0.5">
+                      <span className="text-sm font-semibold text-foreground">
+                        VAT Registered
+                      </span>
+                      <span className="text-xs leading-5 text-muted-foreground">
+                        Use only when the provider is actually registered under
+                        a VAT classification.
+                      </span>
+                    </span>
+                  </label>
+
+                  {updateErrors.taxType ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {updateErrors.taxType}
+                    </p>
+                  ) : null}
+                </fieldset>
+
+                <div className="grid gap-1.5">
+                  <label
+                    htmlFor="provider-tax-update-reason"
+                    className="text-sm font-semibold text-foreground"
+                  >
+                    Reason for update
+                  </label>
+                  <Textarea
+                    id="provider-tax-update-reason"
+                    value={updateForm.reason}
+                    disabled={requestingUpdate}
+                    rows={3}
+                    maxLength={500}
+                    placeholder="e.g., Updated BIR Certificate of Registration from VAT-registered to Non-VAT."
+                    aria-invalid={updateErrors.reason ? "true" : undefined}
+                    onChange={(event) =>
+                      updateRequestField("reason", event.currentTarget.value)
+                    }
+                  />
+                  {updateErrors.reason ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {updateErrors.reason}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Explain what changed in your BIR records (at least 10
+                      characters).
+                    </p>
+                  )}
+                </div>
+
+                {updateRequestError ? (
+                  <p
+                    role="alert"
+                    className="text-sm font-semibold text-destructive"
+                  >
+                    {updateRequestError}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <DialogFooter className="border-t border-border bg-secondary/30 px-6 py-4 sm:px-7">
+              <Button
+                type="button"
+                variant="secondary"
+                size="compact"
+                disabled={requestingUpdate}
+                onClick={() => setUpdateDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="compact"
+                loading={requestingUpdate}
+                disabled={requestingUpdate}
+              >
+                <Save aria-hidden="true" className="size-4" />
+                Submit update request
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
+}
+
+function PendingUpdateCard({
+  current,
+  pendingUpdate,
+}: {
+  current: TaxForm;
+  pendingUpdate: ProviderTaxProfilePendingUpdate;
+}) {
+  const currentTinDigits = current.tin.replace(/\D/gu, "");
+  const nameChanged =
+    pendingUpdate.birRegisteredName.trim() !==
+    current.birRegisteredName.trim();
+  const tinChanged = pendingUpdate.tin !== currentTinDigits;
+  const typeChanged = pendingUpdate.taxType !== current.taxType;
+
+  return (
+    <div className="grid gap-3 rounded-lg border border-warning/30 bg-warning-subtle p-4">
+      <div className="flex items-start gap-3">
+        <Clock
+          aria-hidden="true"
+          className="mt-0.5 size-5 shrink-0 text-warning"
+        />
+        <div className="min-w-0">
+          <p className="font-semibold text-foreground">
+            Update request pending review
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Your currently verified tax profile remains active for bookings
+            until an administrator approves these requested changes.
+          </p>
+        </div>
+      </div>
+
+      <dl className="grid gap-2.5 rounded-lg border border-border/70 bg-card/80 p-3.5 text-sm sm:grid-cols-3">
+        <div>
+          <dt className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+            <span>Requested BIR name</span>
+            {nameChanged ? (
+              <span className="rounded-full bg-primary-tint px-1.5 py-0.5 text-[10px] font-bold text-link">
+                Changed
+              </span>
+            ) : null}
+          </dt>
+          <dd className="mt-0.5 font-semibold text-foreground">
+            {pendingUpdate.birRegisteredName}
+          </dd>
+        </div>
+
+        <div>
+          <dt className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+            <span>Requested TIN</span>
+            {tinChanged ? (
+              <span className="rounded-full bg-primary-tint px-1.5 py-0.5 text-[10px] font-bold text-link">
+                Changed
+              </span>
+            ) : null}
+          </dt>
+          <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
+            {pendingUpdate.tin}
+          </dd>
+        </div>
+
+        <div>
+          <dt className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+            <span>Requested classification</span>
+            {typeChanged ? (
+              <span className="rounded-full bg-primary-tint px-1.5 py-0.5 text-[10px] font-bold text-link">
+                Changed
+              </span>
+            ) : null}
+          </dt>
+          <dd className="mt-0.5 font-semibold text-foreground">
+            {formatTaxTypeLabel(pendingUpdate.taxType)}
+          </dd>
+        </div>
+
+        <div className="sm:col-span-3">
+          <dt className="text-xs font-semibold text-muted-foreground">
+            Reason provided
+          </dt>
+          <dd className="mt-0.5 text-sm text-foreground">
+            {pendingUpdate.reason}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+function formatTaxTypeLabel(
+  taxType: TaxRegistrationStatus,
+): string {
+  return taxType === "vat_registered" ? "VAT Registered" : "Non-VAT";
 }
 
 function StatusCard({

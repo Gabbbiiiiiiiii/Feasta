@@ -561,32 +561,6 @@ const submissionIdentityRef =
   const [acknowledgedPolicyKeys, setAcknowledgedPolicyKeys] =
     useState<Record<string, string>>({});
   const refundPolicyGenerationRef = useRef(0);
-  const [agreements, setAgreements] = useState<BookingAgreementDisclosure[]>([]);
-  const [agreementAcknowledged, setAgreementAcknowledged] = useState<Record<string, string>>({});
-  const [agreementError, setAgreementError] = useState<string | null>(null);
-  const [agreementReload, setAgreementReload] = useState(0);
-  const [loadedAgreementInput, setLoadedAgreementInput] = useState<string | null>(null);
-  let agreementInputJSON: string | null = null;
-  if (step === 3) {
-    try { agreementInputJSON = JSON.stringify(buildSubmissionInput("agreement-preview", [])); } catch { /* Event validation owns these errors. */ }
-  }
-  useEffect(() => {
-    let current = true;
-    void Promise.resolve().then(async () => {
-      if (!current) return;
-      setAgreements([]); setAgreementAcknowledged({}); setAgreementError(null); setLoadedAgreementInput(null);
-      if (!agreementInputJSON) return;
-      try {
-        const result = await getCustomerBookingPaymentAgreements(JSON.parse(agreementInputJSON));
-        if (current) { setAgreements(result); setLoadedAgreementInput(agreementInputJSON); }
-      } catch (error) {
-        if (current) setAgreementError(error instanceof Error ? error.message : "Booking agreement could not be loaded.");
-      }
-    });
-    return () => { current = false; };
-  }, [agreementInputJSON, agreementReload]);
-  const everyAgreementAcknowledged = loadedAgreementInput === agreementInputJSON && agreements.length > 0 && agreements.every(agreement =>
-    agreementAcknowledged[agreement.providerId] === agreement.agreementKey);
 
   const loadRefundPolicyDisclosures = useCallback(async (
     notice: string | null = null,
@@ -1384,8 +1358,6 @@ function navigateToSubmittedBooking(
 
 async function applyRejectedRecovery(notice: string) {
   setAcknowledgedPolicyKeys({});
-  setAgreementAcknowledged({});
-  setAgreementReload(value => value + 1);
   await loadRefundPolicyDisclosures();
   setUnresolvedRequest(false);
   setFreshAttempt(true);
@@ -1409,7 +1381,7 @@ async function checkPreviousRequest() {
       navigateToSubmittedBooking(result.booking);
     } else if (result.outcome === "confirmed_rejected") {
       await applyRejectedRecovery(
-        "Previous request was confirmed rejected. Review and acknowledge the current policies and agreement. Submit Booking will start a fresh attempt.",
+        "Previous request was confirmed rejected. Review and acknowledge the current refund policies. Submit Booking will start a fresh attempt.",
       );
     } else {
       setRecoveryNotice("Previous request is unresolved. Another submission is blocked. Keep this request and check again, or start a new attempt if you never received confirmation.");
@@ -1437,7 +1409,7 @@ async function startNewAttemptAfterUnresolved() {
       return;
     }
     await applyRejectedRecovery(
-      "Previous unresolved request was closed. Review and acknowledge the current policies and agreement. Submit Booking will start a fresh attempt.",
+      "Previous unresolved request was closed. Review and acknowledge the current refund policies. Submit Booking will start a fresh attempt.",
     );
   } catch (error) {
     setRecoveryNotice(error instanceof Error ? error.message : "Unable to start a new attempt. Check again.");
@@ -1464,10 +1436,6 @@ async function handleSubmitBooking() {
       setStep(1);
       return;
     }
-  }
-  if (!everyAgreementAcknowledged) {
-    setSubmissionError("Review and acknowledge each Booking & Payment Agreement before submitting.");
-    return;
   }
   if (planningOnly) return;
   if (
@@ -1546,7 +1514,6 @@ async function handleSubmitBooking() {
           refundPolicyResult.policies,
         ),
       );
-    input.agreementAcknowledgements = agreements.map(({providerId, agreementKey}) => ({providerId, agreementKey}));
 
     const selectedProviderIds = [
       provider.id,
@@ -1621,13 +1588,6 @@ async function handleSubmitBooking() {
       return;
     }
 
-    if ((error as {reason?: string})?.reason?.startsWith("BOOKING_PAYMENT_AGREEMENT_")) {
-      setAgreementAcknowledged({});
-      setAgreements([]);
-      setAgreementReload(value => value + 1);
-      setSubmissionError("Booking terms changed. Review the refreshed agreement and acknowledge it again.");
-      return;
-    }
     if (
       bookingSubmissionRequiresRefundPolicyRefresh(
         error,
@@ -3009,12 +2969,7 @@ function discardAndLeave() {
                 submissionResult
               }
               refundPolicyStatus={refundPolicyStatus}
-              agreementReady={everyAgreementAcknowledged && !canonicalEditRequiresCompatibleReview}
-              agreementReview={<BookingPaymentAgreementReview agreements={loadedAgreementInput === agreementInputJSON ? agreements : []} acknowledged={agreementAcknowledged}
-                error={agreementError} onReload={() => setAgreementReload(value => value + 1)}
-                onChange={(providerId, key) => setAgreementAcknowledged(current => {
-                  const next = {...current}; if (key) next[providerId] = key; else delete next[providerId]; return next;
-                })} />}
+              canonicalEditRequiresCompatibleReview={canonicalEditRequiresCompatibleReview}
               refundPolicyResult={refundPolicyResult}
               refundPolicyError={refundPolicyError}
               refundPolicyNotice={refundPolicyNotice}
@@ -3092,30 +3047,7 @@ function discardAndLeave() {
                   className="mt-1"
                 />
 
-                {step === 3 && !planningOnly ? (
-                  <div className="mt-3 rounded-xl border border-primary/15 bg-secondary p-3" aria-label="Current booking payment requirement">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-primary-strong">Payment requirement for this request</p>
-                    {loadedAgreementInput === agreementInputJSON && agreements.length > 0 ? (
-                      <div className="mt-2 grid gap-3">
-                        {agreements.map((agreement) => (
-                          <div key={agreement.providerId} className="grid gap-1 border-t border-primary/10 pt-2 first:border-t-0 first:pt-0">
-                            <p className="break-words text-xs font-semibold text-feasta-text-secondary">{agreement.providerName}</p>
-                            <p className="text-sm font-extrabold text-foreground">{agreement.depositEligible ? "Deposit currently available" : "Full payment required"}</p>
-                            <PriceDisplay amount={agreement.requiredUpfrontAmountInCentavos / 100} />
-                            {agreement.depositEligible ? (
-                              <p className="text-xs leading-5 text-feasta-text-secondary">Remaining balance: {new Intl.NumberFormat("en-PH", {style: "currency", currency: "PHP"}).format(agreement.remainingBalanceInCentavos / 100)}, due 24 hours before the event. Eligibility is finalized on submission.</p>
-                            ) : agreement.eligibilityReason === "short_notice" ? (
-                              <p className="text-xs leading-5 text-feasta-text-secondary">Full payment is required under this booking&apos;s saved payment policy.</p>
-                            ) : null}
-                          </div>
-                        ))}
-                        <p className="text-xs leading-5 text-feasta-text-secondary">The detailed agreement below shows all deadlines. Payment is not collected by submitting this request.</p>
-                      </div>
-                    ) : (
-                      <p className="mt-2 text-xs leading-5 text-feasta-text-secondary">{agreementError ? "Current payment terms could not be loaded. Use the agreement retry option below." : "Checking current booking-specific payment requirements..."}</p>
-                    )}
-                  </div>
-                ) : <div className="mt-3"><PackagePaymentTerms source={packageRecord} /></div>}
+                <div className="mt-3"><PackagePaymentTerms source={packageRecord} /></div>
               </div>
 
               <div className="mt-3 grid grid-cols-2 gap-3 border-t border-feasta-divider pt-4">
@@ -3576,8 +3508,7 @@ function BookingReview({
   submissionError,
   submissionResult,
   refundPolicyStatus,
-  agreementReady,
-  agreementReview,
+  canonicalEditRequiresCompatibleReview,
   refundPolicyResult,
   refundPolicyError,
   refundPolicyNotice,
@@ -3636,8 +3567,7 @@ function BookingReview({
     SubmitBookingRequestResult | null;
 
   refundPolicyStatus: RefundPolicyStatus;
-  agreementReady: boolean;
-  agreementReview: React.ReactNode;
+  canonicalEditRequiresCompatibleReview: boolean;
 
   refundPolicyResult: CustomerRefundPolicyDisclosureResult | null;
 
@@ -3962,7 +3892,6 @@ function BookingReview({
           )}
         </ReviewSection>
 
-        {agreementReview}
         <RefundPolicyReview
           status={refundPolicyStatus}
           result={refundPolicyResult}
@@ -4104,8 +4033,8 @@ function BookingReview({
           >
             {refundPolicyStatus !== "ready"
               ? "Current refund policies must be loaded before submission."
-              : !agreementReady
-                ? "Review and accept every Booking & Payment Agreement to continue."
+              : canonicalEditRequiresCompatibleReview
+                ? "Saved Mobile package choices require compatible booking review."
                 : !everyPolicyAcknowledged
                   ? "Acknowledge every displayed Provider refund policy to continue."
                   : ""}
@@ -4129,8 +4058,8 @@ function BookingReview({
             disabled={
               isSubmitting ||
               submissionResult !== null ||
-              !everyPolicyAcknowledged
-              || !agreementReady
+              !everyPolicyAcknowledged ||
+              canonicalEditRequiresCompatibleReview
             }
             aria-describedby="booking-refund-policy-submit-requirement"
             aria-busy={
@@ -4987,9 +4916,6 @@ function manilaDateParts(date: Date): {
     day: value("day"),
   };
 }
-import {getCustomerBookingPaymentAgreements, type BookingAgreementDisclosure} from "@/lib/customer/bookings/customer-booking-agreement";
-import {BookingPaymentAgreementReview} from "./booking-payment-agreement-review";
-
 // Reset editable and pending UI state when the authenticated session changes.
 export function EventCustomizationExperience(props: ComponentProps<typeof EventCustomizationExperienceSession>) {
   const session = useCustomerEventListSession();

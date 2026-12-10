@@ -1,5 +1,9 @@
 import {HttpsError, onCall} from "firebase-functions/v2/https";
 
+import {
+  listActiveAdminUserIdsInTransaction,
+  notifyActiveAdminsInTransaction,
+} from "../shared/admin-recipients.js";
 import {writeAuditLogInTransaction} from "../shared/audit.js";
 import {requireAuth} from "../shared/auth.js";
 import {db} from "../shared/firestore.js";
@@ -58,7 +62,10 @@ export const createComplaint = onCall(
       actorId: user.uid,
       handler: async () => db.runTransaction(async (transaction) => {
         const reference = db.collection("complaints").doc(complaintId);
-        const existing = await transaction.get(reference);
+        const [existing, adminIds] = await Promise.all([
+          transaction.get(reference),
+          listActiveAdminUserIdsInTransaction(transaction),
+        ]);
         if (existing.exists) return {complaintId, created: false};
 
         transaction.create(reference, {
@@ -100,6 +107,21 @@ export const createComplaint = onCall(
           after: {status: "submitted"},
           metadata: {providerId: providerId || null, category},
         });
+        if (adminIds.length > 0) {
+          const categoryLabel = category.replace(/_/gu, " ");
+          notifyActiveAdminsInTransaction(transaction, adminIds, {
+            scope: "complaint_submitted",
+            entityId: complaintId,
+            title: "New complaint submitted",
+            message:
+              `A user submitted a ${categoryLabel} complaint ` +
+              "for administrator review.",
+            type: "complaint_submitted",
+            relatedCollection: "complaints",
+            relatedId: complaintId,
+            metadata: {providerId: providerId || null, category},
+          });
+        }
         return {complaintId, created: true};
       }),
     });

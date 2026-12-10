@@ -348,14 +348,29 @@ export function assertPackageMatchesProviderCapabilities(
   }
 }
 
+export interface ParsePackageInputOptions {
+  allowEmptyDescription?: boolean;
+}
+
 /** Provider-supplied legacy deadlines never become authority on new writes. */
-export function parseCanonicalPackageWrite(value: Readonly<Record<string, unknown>>): PackageInput {
-  return parsePackageInput({...value, paymentTermsSchemaVersion: 2, balanceDueDaysBeforeEvent: null,
-    balanceDueHoursBeforeEvent: value.paymentPolicy === "deposit_then_balance" ? BALANCE_DUE_HOURS_BEFORE_EVENT : null});
+export function parseCanonicalPackageWrite(
+  value: Readonly<Record<string, unknown>>,
+  options?: ParsePackageInputOptions,
+): PackageInput {
+  return parsePackageInput(
+    {
+      ...value,
+      paymentTermsSchemaVersion: 2,
+      balanceDueDaysBeforeEvent: null,
+      balanceDueHoursBeforeEvent: value.paymentPolicy === "deposit_then_balance" ? BALANCE_DUE_HOURS_BEFORE_EVENT : null,
+    },
+    options,
+  );
 }
 
 export function parsePackageInput(
   value: unknown,
+  options?: ParsePackageInputOptions,
 ): PackageInput {
   const data = recordValue(value);
 
@@ -371,10 +386,15 @@ export function parsePackageInput(
     MAX_PACKAGE_NAME_LENGTH,
   );
 
+  const allowEmptyDescription =
+    options?.allowEmptyDescription === true &&
+    typeof data.description === "string" &&
+    data.description.trim() === "";
+
   const description = requiredString(
     data.description,
     "Package description",
-    typeof data.description === "string" && data.description.trim() === "" ? 0 : 10,
+    allowEmptyDescription ? 0 : 10,
     MAX_PACKAGE_DESCRIPTION_LENGTH,
   );
 

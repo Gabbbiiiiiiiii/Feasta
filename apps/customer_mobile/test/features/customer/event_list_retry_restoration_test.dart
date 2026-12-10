@@ -4,7 +4,7 @@ import 'package:feasta/features/customer/event_list/event_list_submission_contra
 import 'package:feasta/features/customer/event_list/event_list_submission_controller.dart';
 import 'package:feasta/shared/models/customer_event_list.dart';
 import 'package:feasta/shared/models/feasta_models.dart';
-import 'booking_agreement_fixtures.dart';
+import 'booking_disclosure_fixtures.dart';
 import 'booking_refund_policy_test.dart' show refundFixture;
 import 'event_list_submission_test.dart' show submissionEntry, SubmissionMemory;
 
@@ -133,11 +133,8 @@ void main() {
           if (name == 'getMultiProviderBookingDisclosures') {
             return {
               'agreements': [
-                agreementFixture(),
-                agreementFixture(
-                  provider: updated.providerId,
-                  keyCharacter: 'b',
-                ),
+                serverAmountDisclosure(),
+                serverAmountDisclosure(provider: updated.providerId),
               ],
               'refundPolicies': {
                 'rolloutMode': 'required',
@@ -155,13 +152,10 @@ void main() {
       );
       await controller.prepare([catering, updated]);
       expect(controller.requestId, isNot('original_request_123'));
-      expect(controller.agreements, hasLength(2));
+      expect(controller.policies, hasLength(2));
       expect(controller.ready, isFalse);
       await controller.submit();
       expect(dispatches, isEmpty);
-      for (final agreement in controller.agreements) {
-        controller.acceptAgreement(agreement, true);
-      }
       for (final policy in controller.policies) {
         controller.acceptPolicy(policy, true);
       }
@@ -177,12 +171,7 @@ void main() {
         )['expectedRevision'],
         5,
       );
-      expect(
-        (payload['agreementAcknowledgements'] as List)
-            .map((r) => r['providerId'])
-            .toSet(),
-        {catering.providerId, updated.providerId},
-      );
+      expect(payload.containsKey('agreementAcknowledgements'), isFalse);
       expect(
         (payload['policyAcknowledgements'] as List)
             .map((r) => r['providerId'])
@@ -206,7 +195,6 @@ void main() {
         expect(controller.pending, isTrue);
         expect(controller.ready, isFalse);
         expect(controller.result, isNull);
-        expect(controller.agreements, isEmpty);
         expect(controller.policies, isEmpty);
         expect(memory.values.values.single, raw);
         await controller.submit();

@@ -24,6 +24,11 @@ import {ProviderReportDateFilterBar} from "@/components/provider/reports/provide
 import {StatusBadge} from "@/components/shared/status-badge";
 import {Button} from "@/components/ui/button";
 import {Select} from "@/components/ui/select";
+import {
+  SensitiveAmount,
+  SensitiveAmountsToggleButton,
+  maskSensitiveAmount,
+} from "@/components/ui/sensitive-amount";
 import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
 import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
 import {computeTotalPages, formatPageLabel} from "@/lib/pagination";
@@ -58,6 +63,7 @@ export function ProviderPaymentsReport({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [amountsVisible, setAmountsVisible] = useState(false);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
@@ -257,29 +263,45 @@ export function ProviderPaymentsReport({
         header: "Customer paid",
         headerClassName: "text-right",
         cellClassName: "text-right",
-        cell: (payment) => (
-          <span className="font-semibold tabular-nums text-foreground">
-            {formatCentavos(payment.amountInCentavos)}
-          </span>
-        ),
+        cell: (payment) => {
+          const formatted = formatCentavos(payment.amountInCentavos);
+          return (
+            <span className="font-semibold tabular-nums text-foreground">
+              {amountsVisible ? formatted : maskSensitiveAmount(formatted)}
+            </span>
+          );
+        },
       },
       {
         id: "net",
         header: "Net earnings",
         headerClassName: "text-right",
         cellClassName: "text-right",
-        cell: (payment) => (
-          <div className="min-w-[7.5rem] text-right">
-            <span className="block font-semibold tabular-nums text-primary-strong">
-              {formatCentavos(payment.providerNetAfterReversalsInCentavos)}
-            </span>
-            {payment.providerReversedInCentavos > 0 ? (
-              <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">
-                Reversed {formatCentavos(payment.providerReversedInCentavos)}
+        cell: (payment) => {
+          const formattedNet = formatCentavos(
+            payment.providerNetAfterReversalsInCentavos,
+          );
+          const formattedReversed = formatCentavos(
+            payment.providerReversedInCentavos,
+          );
+          return (
+            <div className="min-w-[7.5rem] text-right">
+              <span className="block font-semibold tabular-nums text-primary-strong">
+                {amountsVisible
+                  ? formattedNet
+                  : maskSensitiveAmount(formattedNet)}
               </span>
-            ) : null}
-          </div>
-        ),
+              {payment.providerReversedInCentavos > 0 ? (
+                <span className="mt-0.5 block text-xs tabular-nums text-muted-foreground">
+                  Reversed{" "}
+                  {amountsVisible
+                    ? formattedReversed
+                    : maskSensitiveAmount(formattedReversed)}
+                </span>
+              ) : null}
+            </div>
+          );
+        },
       },
       {
         id: "status",
@@ -299,7 +321,7 @@ export function ProviderPaymentsReport({
         ),
       },
     ],
-    [],
+    [amountsVisible],
   );
 
   const hasActiveFilters =
@@ -323,6 +345,10 @@ export function ProviderPaymentsReport({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2" data-print-hidden>
+          <SensitiveAmountsToggleButton
+            visible={amountsVisible}
+            onToggle={() => setAmountsVisible((current) => !current)}
+          />
           <Button asChild variant="secondary" size="compact">
             <Link href="/provider/payments">
               Payments &amp; Payouts
@@ -444,7 +470,11 @@ export function ProviderPaymentsReport({
           historical or unlinked earning{" "}
           {payload.unmatchedEarningsCount === 1 ? "record" : "records"} (
           <span className="font-semibold tabular-nums text-foreground">
-            {formatCentavos(payload.unmatchedEarningsNetInCentavos ?? 0)}
+            {amountsVisible
+              ? formatCentavos(payload.unmatchedEarningsNetInCentavos ?? 0)
+              : maskSensitiveAmount(
+                  formatCentavos(payload.unmatchedEarningsNetInCentavos ?? 0),
+                )}
           </span>{" "}
           net) could not be matched to an active booking payment row and{" "}
           {payload.unmatchedEarningsCount === 1 ? "is" : "are"} excluded from
@@ -472,7 +502,16 @@ export function ProviderPaymentsReport({
                   {item.label}
                 </dt>
                 <dd className="mt-1 truncate text-xl font-black tabular-nums text-primary-strong">
-                  {item.value}
+                  {item.label === "Payments" ? (
+                    item.value
+                  ) : (
+                    <SensitiveAmount
+                      label={item.label}
+                      value={item.value}
+                      visible={amountsVisible}
+                      showToggle={false}
+                    />
+                  )}
                 </dd>
                 <p className="mt-1 text-xs text-muted-foreground">{helper}</p>
               </div>
@@ -545,7 +584,11 @@ export function ProviderPaymentsReport({
                     Customer paid
                   </dt>
                   <dd className="mt-0.5 font-semibold tabular-nums text-foreground">
-                    {formatCentavos(payment.amountInCentavos)}
+                    {amountsVisible
+                      ? formatCentavos(payment.amountInCentavos)
+                      : maskSensitiveAmount(
+                          formatCentavos(payment.amountInCentavos),
+                        )}
                   </dd>
                 </div>
                 <div>
@@ -553,7 +596,15 @@ export function ProviderPaymentsReport({
                     Net earnings
                   </dt>
                   <dd className="mt-0.5 font-semibold tabular-nums text-primary-strong">
-                    {formatCentavos(payment.providerNetAfterReversalsInCentavos)}
+                    {amountsVisible
+                      ? formatCentavos(
+                          payment.providerNetAfterReversalsInCentavos,
+                        )
+                      : maskSensitiveAmount(
+                          formatCentavos(
+                            payment.providerNetAfterReversalsInCentavos,
+                          ),
+                        )}
                   </dd>
                 </div>
               </dl>

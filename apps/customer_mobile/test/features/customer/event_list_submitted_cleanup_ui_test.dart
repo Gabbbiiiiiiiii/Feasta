@@ -1,11 +1,10 @@
-import 'package:feasta/features/customer/booking_agreement_terms.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:feasta/features/customer/event_list/event_list_controller.dart';
 import 'package:feasta/features/customer/event_list/event_list_scope.dart';
 import 'package:feasta/features/customer/event_list/event_list_store.dart';
 import 'package:feasta/features/customer/event_list/event_list_submission_screen.dart';
-import 'booking_agreement_fixtures.dart';
+import 'booking_disclosure_fixtures.dart';
 import 'customer_event_list_test.dart' show EventAuth, MemoryEventStorage;
 import 'event_list_submission_test.dart' show submissionEntry, SubmissionMemory;
 
@@ -51,11 +50,8 @@ void main() {
                   if (name == 'getMultiProviderBookingDisclosures') {
                     return {
                       'agreements': [
-                        agreementFixture(),
-                        agreementFixture(
-                          provider: 'provider_456',
-                          keyCharacter: 'b',
-                        ),
+                        serverAmountDisclosure(),
+                        serverAmountDisclosure(provider: 'provider_456'),
                       ],
                       'refundPolicies': {
                         'rolloutMode': 'off',
@@ -83,16 +79,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final terms = tester
-            .widgetList<BookingAgreementTerms>(
-              find.byType(BookingAgreementTerms),
-            )
-            .toList();
-        expect(terms, hasLength(2));
-        for (final term in terms) {
-          term.onChanged!(true);
-        }
-        await tester.pump();
+        expect(find.textContaining('Booking & Payment Agreement'), findsNothing);
         await tester.tap(
           find.widgetWithText(ElevatedButton, 'Submit event booking request'),
         );

@@ -21,7 +21,7 @@ export default async function ProviderPaymentsPage() {
       <PageHeading
         eyebrow="Provider finance"
         title="Payments & Payouts"
-        description="Manage your linked PayMongo payout account, review live direct-split earnings totals, and open earnings statements."
+        description="Manage your linked PayMongo payout account, review direct-split earnings totals, and open earnings statements."
         actions={
           <Button asChild variant="secondary" size="compact">
             <Link href="/provider/reports?tab=payments">

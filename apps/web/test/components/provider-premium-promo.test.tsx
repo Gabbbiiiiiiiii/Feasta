@@ -58,7 +58,7 @@ it("opens the spotlight for Basic providers with no dismiss record and matches t
   render(<ProviderPremiumPromoDialog promo={basicPromo} />);
   expect(screen.getByText("Premium")).toBeVisible();
   expect(screen.getByText("50% OFF FIRST MONTH")).toBeVisible();
-  expect(screen.getByRole("heading", {name: "Unlimited growth"})).toBeVisible();
+  expect(screen.getByRole("heading", {name: "Grow your storefront"})).toBeVisible();
   expect(
     screen.getByRole("link", {name: "Try first month for only ₱499"}),
   ).toHaveAttribute("href", "/provider/subscription");
@@ -102,7 +102,7 @@ it("skips the spotlight for Premium providers", () => {
   const {container} = render(<ProviderPremiumPromoDialog promo={premiumSkip} />);
   expect(container).toBeEmptyDOMElement();
   expect(
-    screen.queryByRole("heading", {name: "Unlimited growth"}),
+    screen.queryByRole("heading", {name: "Grow your storefront"}),
   ).not.toBeInTheDocument();
 });
 
@@ -148,7 +148,7 @@ it("persists dismiss from the dialog close button", () => {
     "prov_basic",
   );
   expect(
-    screen.queryByRole("heading", {name: "Unlimited growth"}),
+    screen.queryByRole("heading", {name: "Grow your storefront"}),
   ).not.toBeInTheDocument();
 });
 
@@ -162,4 +162,75 @@ it("renders the soft strip for Basic and hides it for Premium", () => {
 
   rerender(<ProviderPremiumPromoStrip promo={premiumSkip} />);
   expect(screen.queryByLabelText("Premium subscription offer")).not.toBeInTheDocument();
+});
+
+it("pops up all non-Basic active paid plans (e.g. Premium and Exclusive) using the same card UI", () => {
+  const multiPlanPromo: ProviderPremiumPromo = {
+    ...basicPromo,
+    paidPlans: [
+      {
+        planId: "premium",
+        name: "Premium",
+        tagline: "Grow your storefront",
+        description:
+          "Higher package capacity, larger galleries, priority discovery, and detailed analytics.",
+        isFeatured: true,
+        priceInCentavos: 99_900,
+        introPriceInCentavos: 49_900,
+        checkoutPriceInCentavos: 49_900,
+        usingIntroPrice: true,
+        maxPublishedPackages: null,
+        maxPackageGalleryImages: 10,
+        discoveryBoostWeight: 100,
+        analyticsLevel: "detailed",
+        showVerifiedBadge: true,
+        badgeLabel: "Premium",
+        customHighlights: [],
+      },
+      {
+        planId: "exclusive",
+        name: "Exclusive",
+        tagline: "Priority marketplace spotlight",
+        description: "Top placement across every event search.",
+        isFeatured: false,
+        priceInCentavos: 199_900,
+        introPriceInCentavos: 99_900,
+        checkoutPriceInCentavos: 99_900,
+        usingIntroPrice: true,
+        maxPublishedPackages: null,
+        maxPackageGalleryImages: 30,
+        discoveryBoostWeight: 250,
+        analyticsLevel: "detailed",
+        showVerifiedBadge: true,
+        badgeLabel: "Exclusive",
+        customHighlights: ["Dedicated onboarding"],
+      },
+    ],
+  };
+
+  render(<ProviderPremiumPromoDialog promo={multiPlanPromo} />);
+
+  expect(
+    screen.getByRole("heading", {name: "Upgrade your FEASTA plan"}),
+  ).toBeVisible();
+  expect(screen.getByText("Premium")).toBeVisible();
+  expect(screen.getByText("Exclusive")).toBeVisible();
+  expect(screen.queryByText("Basic")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", {name: "Grow your storefront"})).toBeVisible();
+  expect(
+    screen.getByRole("heading", {name: "Priority marketplace spotlight"}),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("link", {name: "Try first month for only ₱499"}),
+  ).toHaveAttribute("href", "/provider/subscription?plan=premium");
+  expect(
+    screen.getByRole("link", {name: "Try first month for only ₱999"}),
+  ).toHaveAttribute("href", "/provider/subscription?plan=exclusive");
+  expect(screen.getByText("Verified Exclusive provider badge")).toBeVisible();
+  expect(screen.getByText("Dedicated onboarding")).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", {name: "Close dialog"}));
+  expect(
+    screen.queryByRole("heading", {name: "Upgrade your FEASTA plan"}),
+  ).not.toBeInTheDocument();
 });

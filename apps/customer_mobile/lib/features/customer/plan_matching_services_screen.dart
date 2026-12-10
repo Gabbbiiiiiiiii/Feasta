@@ -768,7 +768,7 @@ class _PlanMatchingServicesScreenState
                 const SizedBox(height: 8),
                 if (bookingOffer != null) ...[
                   const Text(
-                    'Review your package details and accept the booking agreements before submitting.',
+                    'Review your package details and accept the refund policy before submitting.',
                   ),
                   const SizedBox(height: 8),
                   SavePackageToEventList(

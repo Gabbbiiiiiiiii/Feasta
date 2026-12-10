@@ -260,6 +260,32 @@ it(
       "Provider earnings summary",
     );
 
+    // Money values default to hidden with eye-closed icon and reveal on click.
+    expect(summary).not.toHaveTextContent("₱9,000.00");
+    expect(summary).toHaveTextContent("₱••••••");
+    expect(
+      screen.queryByText(/Withholding is deducted from your Provider earnings/i),
+    ).not.toBeInTheDocument();
+
+    // Tax information is collapsed by default inside a disclosure bar.
+    const taxSummary = screen.getByText("Tax information").closest("summary");
+    expect(taxSummary).not.toBeNull();
+    const taxDetails = taxSummary?.closest("details");
+    expect(taxDetails).not.toHaveAttribute("open");
+    fireEvent.click(taxSummary!);
+    expect(taxDetails).toHaveAttribute("open");
+
+    expect(
+      screen.queryByRole("button", {
+        name: "Show Original Provider earnings",
+      }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Show amounts",
+      }),
+    );
+
     expect(summary).toHaveTextContent("₱9,000.00");
     expect(summary).toHaveTextContent("₱8,000.00");
     expect(summary).not.toHaveTextContent("Customer gross collected");

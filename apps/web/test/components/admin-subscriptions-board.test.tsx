@@ -26,6 +26,12 @@ const mocks = vi.hoisted(() => ({
   reconcileUncredited: vi.fn(),
   withdrawSubscription: vi.fn(),
   updateCatalog: vi.fn(),
+  createPlan: vi.fn(),
+  updatePlan: vi.fn(),
+  archivePlan: vi.fn(),
+  reactivatePlan: vi.fn(),
+  deletePlan: vi.fn(),
+  updateBillingDefaults: vi.fn(),
 }));
 
 vi.mock("@/app/admin/payments/actions", () => ({
@@ -50,6 +56,12 @@ vi.mock("@/lib/admin/payments/admin-payment-client", () => ({
 
 vi.mock("@/app/admin/file-maintenance/actions", () => ({
   updateAdminProviderSubscriptionCatalogAction: mocks.updateCatalog,
+  createAdminSubscriptionPlanAction: mocks.createPlan,
+  updateAdminSubscriptionPlanAction: mocks.updatePlan,
+  archiveAdminSubscriptionPlanAction: mocks.archivePlan,
+  reactivateAdminSubscriptionPlanAction: mocks.reactivatePlan,
+  deleteAdminSubscriptionPlanAction: mocks.deletePlan,
+  updateAdminSubscriptionBillingDefaultsAction: mocks.updateBillingDefaults,
 }));
 
 const basePage: AdminPaymentPage = {
@@ -329,19 +341,29 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
     const subscriptionsPanel = screen.getByRole("tabpanel", {
       name: /Provider subscriptions/i,
     });
-    expect(within(subscriptionsPanel).getAllByText("₱2,298.00").length).toBeGreaterThan(0);
+    // Amounts default to hidden; Withdraw UI and Withdrawal history tab are removed
+    expect(within(subscriptionsPanel).queryByText("₱2,798.00")).not.toBeInTheDocument();
+    expect(within(subscriptionsPanel).queryByText("₱2,298.00")).not.toBeInTheDocument();
     expect(
-      within(subscriptionsPanel).getByRole("button", {
-        name: "Hide subscription available balance",
+      within(subscriptionsPanel).queryByRole("button", {
+        name: /Withdraw subscription funds/i,
       }),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
+    expect(
+      within(subscriptionsPanel).queryByRole("tab", {name: /Withdrawal history/i}),
+    ).not.toBeInTheDocument();
+
+    // Reveal amounts using header Show amounts toggle
+    await user.click(screen.getByRole("button", {name: "Show amounts"}));
+    expect(within(subscriptionsPanel).getByText("₱2,798.00")).toBeVisible();
+    expect(within(subscriptionsPanel).getByText("₱2,298.00")).toBeVisible();
 
     // Reads live admin-configured price & billing period (45 days, ₱1,499.00) with zero hardcoded defaults
     expect(screen.getByText(/₱1,499\.00/u)).toBeVisible();
     expect(screen.getByText(/per 45 days/u)).toBeVisible();
     expect(
       screen.getByRole("link", {name: /Manage plan settings/i}),
-    ).toHaveAttribute("href", "/admin/file-maintenance");
+    ).toHaveAttribute("href", "/admin/file-maintenance?tab=subscriptions");
     expect(
       screen.getByRole("link", {name: /Subscription reports/i}),
     ).toHaveAttribute("href", "/admin/reports?tab=subscriptions");
@@ -471,7 +493,7 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
     });
   });
 
-  it("syncs uncredited historical checkouts and submits subscription wallet withdrawals via dedicated callable", async () => {
+  it("syncs uncredited historical checkouts, masks subscription revenue by default, and omits admin withdrawal controls", async () => {
     const user = userEvent.setup();
     const onRefresh = vi.fn();
 
@@ -483,6 +505,18 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
       />,
     );
 
+    // Amounts are hidden by default and reveal on Show amounts click
+    expect(screen.queryByText("₱2,798.00")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {name: /Withdraw subscription funds/i}),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", {name: /Withdrawal history/i}),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", {name: "Show amounts"}));
+    expect(screen.getByText("₱2,798.00")).toBeVisible();
+
     // Sync uncredited checkout
     await user.click(
       screen.getByRole("button", {name: /Sync 1 uncredited checkout/i}),
@@ -491,39 +525,12 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
       expect(mocks.reconcileUncredited).toHaveBeenCalledTimes(1);
     });
     expect(onRefresh).toHaveBeenCalled();
-
-    // Open subscription withdrawal dialog
-    await user.click(
-      screen.getByRole("button", {name: "Withdraw subscription funds"}),
-    );
-    expect(
-      screen.getByRole("heading", {name: "Withdraw provider subscription funds"}),
-    ).toBeVisible();
-
-    await user.click(screen.getByRole("button", {name: "Continue"}));
-    await user.type(screen.getByLabelText("Account name"), "FEASTA Treasury");
-    await user.type(screen.getByLabelText("GCash mobile number"), "09171234511");
-    await user.click(screen.getByRole("button", {name: "Continue"}));
-    await user.type(screen.getByLabelText("Admin password"), "secret-admin-pw");
-    await user.click(screen.getByRole("button", {name: "Confirm withdrawal"}));
-
-    await waitFor(() => {
-      expect(mocks.withdrawSubscription).toHaveBeenCalledWith(
-        expect.objectContaining({
-          amountInCentavos: 229_800,
-          destinationType: "gcash",
-          accountName: "FEASTA Treasury",
-          mobileNumber: "09171234511",
-          password: "secret-admin-pw",
-        }),
-      );
-    });
   });
 
-  it("exposes Billing period (days) in File Maintenance catalog editor and saves it via server action", async () => {
+  it("exposes Billing period (days) in File Maintenance and lets admins add, archive, and protect in-use subscription plans", async () => {
     const user = userEvent.setup();
     const initialCatalog = {
-      schemaVersion: 1 as const,
+      schemaVersion: 2 as const,
       isPublic: true as const,
       currencyCode: "PHP" as const,
       billingPeriodDays: 30,
@@ -550,24 +557,159 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
         discoveryBoostWeight: 100,
         analyticsLevel: "detailed" as const,
       },
+      plans: [
+        {
+          planId: "basic",
+          name: "Basic",
+          tagline: "Essential storefront",
+          description: "Everything you need to start accepting bookings.",
+          kind: "free_base" as const,
+          status: "active" as const,
+          displayOrder: 0,
+          isFeatured: false,
+          priceInCentavos: 0,
+          introPriceInCentavos: null,
+          maxPublishedPackages: 5,
+          maxPublishedAddonServices: 5,
+          maxPackageGalleryImages: 8,
+          discoveryBoostWeight: 0,
+          analyticsLevel: "basic" as const,
+          showVerifiedBadge: false,
+          badgeLabel: null,
+          customHighlights: [],
+        },
+        {
+          planId: "premium",
+          name: "Premium",
+          tagline: "Grow your storefront",
+          description:
+            "Higher package capacity, larger galleries, priority discovery, and detailed analytics.",
+          kind: "paid" as const,
+          status: "active" as const,
+          displayOrder: 1,
+          isFeatured: true,
+          priceInCentavos: 99_900,
+          introPriceInCentavos: 49_900,
+          maxPublishedPackages: null,
+          maxPublishedAddonServices: null,
+          maxPackageGalleryImages: 30,
+          discoveryBoostWeight: 100,
+          analyticsLevel: "detailed" as const,
+          showVerifiedBadge: true,
+          badgeLabel: "Premium",
+          customHighlights: [],
+        },
+      ],
       updatedAt: "2026-11-01T00:00:00.000Z",
       updatedBy: "admin_1",
     };
 
-    mocks.updateCatalog.mockResolvedValue({
+    const exclusivePlan = {
+      planId: "exclusive",
+      name: "Exclusive",
+      tagline: "Priority marketplace spotlight",
+      description: "Top placement across every event search.",
+      kind: "paid" as const,
+      status: "active" as const,
+      displayOrder: 2,
+      isFeatured: false,
+      priceInCentavos: 199_900,
+      introPriceInCentavos: 99_900,
+      maxPublishedPackages: null,
+      maxPublishedAddonServices: null,
+      maxPackageGalleryImages: 50,
+      discoveryBoostWeight: 250,
+      analyticsLevel: "detailed" as const,
+      showVerifiedBadge: true,
+      badgeLabel: "Exclusive",
+      customHighlights: [],
+    };
+
+    const initialUsage = {
+      basic: {
+        activeSubscriberCount: 4,
+        totalSubscriberCount: 4,
+        paymentCount: 0,
+        canDelete: false,
+      },
+      premium: {
+        activeSubscriberCount: 2,
+        totalSubscriberCount: 2,
+        paymentCount: 3,
+        canDelete: false,
+      },
+    };
+
+    mocks.updateBillingDefaults.mockResolvedValue({
       catalog: {...initialCatalog, billingPeriodDays: 45, catalogVersion: 3},
+      planUsageById: initialUsage,
+      changed: true,
+    });
+    mocks.createPlan.mockResolvedValue({
+      catalog: {
+        ...initialCatalog,
+        billingPeriodDays: 45,
+        catalogVersion: 4,
+        plans: [...initialCatalog.plans, exclusivePlan],
+      },
+      planUsageById: {
+        ...initialUsage,
+        exclusive: {
+          activeSubscriberCount: 0,
+          totalSubscriberCount: 0,
+          paymentCount: 0,
+          canDelete: true,
+        },
+      },
       changed: true,
     });
 
     render(
-      <ProviderSubscriptionManagementClient initialCatalog={initialCatalog} />,
+      <ProviderSubscriptionManagementClient
+        initialCatalog={initialCatalog}
+        initialPlanUsageById={initialUsage}
+      />,
     );
 
+    const plansTable = screen.getByRole("table", {
+      name: "Provider subscription plans catalog",
+    });
+
+    // Dedicated Status column + Basic default verified-provider copy and "No analytics", with no raw Plan IDs
+    expect(
+      within(plansTable).getByRole("columnheader", {name: "Status"}),
+    ).toBeVisible();
+    expect(
+      within(plansTable).getByText("Default for registered & verified providers"),
+    ).toBeVisible();
+    expect(within(plansTable).getByText("No analytics")).toBeVisible();
+    expect(within(plansTable).getByText("Featured")).toBeVisible();
+    expect(screen.queryByText(/ID:\s*basic/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Order:\s*0/i)).not.toBeInTheDocument();
+
+    // Basic has Edit only (no overflow lifecycle menu)
+    expect(
+      within(plansTable).getByRole("button", {name: "Edit Basic"}),
+    ).toBeEnabled();
+    expect(
+      within(plansTable).queryByRole("button", {name: "More actions for Basic"}),
+    ).not.toBeInTheDocument();
+
+    // Premium has active subscribers/payments so Delete in its overflow menu must be disabled
+    await user.click(
+      within(plansTable).getByRole("button", {name: "More actions for Premium"}),
+    );
+    expect(screen.getByRole("menuitem", {name: "Archive"})).toBeVisible();
+    const deletePremiumItem = screen.getByRole("menuitem", {
+      name: /Delete/i,
+    });
+    expect(deletePremiumItem).toHaveAttribute("aria-disabled", "true");
+    expect(deletePremiumItem).toHaveTextContent("In use — archive instead");
+    await user.keyboard("{Escape}");
+
+    // Update shared billing defaults
     const billingInput = screen.getByLabelText("Billing period (days)");
     expect(billingInput).toHaveValue("30");
-    expect(
-      screen.queryByLabelText(/Basic published addon service limit/i),
-    ).not.toBeInTheDocument();
 
     await user.clear(billingInput);
     await user.type(billingInput, "45");
@@ -576,17 +718,95 @@ describe("Admin provider subscriptions tab, overrides, and catalog editor", () =
       "Extend promotional billing period to 45 days",
     );
     await user.click(
-      screen.getByRole("button", {name: "Save subscription catalog"}),
+      screen.getByRole("button", {name: "Save billing defaults"}),
     );
 
     await waitFor(() => {
-      expect(mocks.updateCatalog).toHaveBeenCalledWith(
+      expect(mocks.updateBillingDefaults).toHaveBeenCalledWith(
         expect.objectContaining({
-          basicMaxPublishedAddonServices: 5,
           billingPeriodDays: 45,
+          gracePeriodDays: 7,
           internalReason: "Extend promotional billing period to 45 days",
         }),
       );
     });
+
+    // Add a new Exclusive tier (Plan ID slug and Extra highlights are hidden; package limit is freely editable)
+    await user.click(screen.getByRole("button", {name: "Add plan"}));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).queryByLabelText(/Plan ID/i),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByLabelText(/Extra highlights/i),
+    ).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Plan name"), "Exclusive");
+    await user.type(
+      within(dialog).getByLabelText("Tagline"),
+      "Priority marketplace spotlight",
+    );
+    await user.type(within(dialog).getByLabelText("Monthly price (₱)"), "1999");
+    await user.type(
+      within(dialog).getByLabelText("First-month intro price (₱, optional)"),
+      "999",
+    );
+    // Package limit input starts enabled and editable, and checking Unlimited removes the cap
+    const packageLimitInput = within(dialog).getByLabelText(
+      "Published package limit",
+    );
+    expect(packageLimitInput).toBeEnabled();
+    await user.type(packageLimitInput, "25");
+    expect(packageLimitInput).toHaveValue("25");
+    await user.click(
+      within(dialog).getByLabelText("Unlimited published packages"),
+    );
+    expect(
+      within(dialog).queryByLabelText("Published package limit"),
+    ).not.toBeInTheDocument();
+
+    const galleryInput = within(dialog).getByLabelText(
+      "Gallery images per package",
+    );
+    await user.clear(galleryInput);
+    await user.type(galleryInput, "50");
+    const boostInput = within(dialog).getByLabelText("Discovery boost weight");
+    await user.clear(boostInput);
+    await user.type(boostInput, "250");
+    await user.type(
+      within(dialog).getByLabelText("Plan change reason (audit log)"),
+      "Launch Exclusive high-visibility tier for top caterers",
+    );
+    await user.click(
+      within(dialog).getByRole("button", {name: "Create plan"}),
+    );
+
+    await waitFor(() => {
+      expect(mocks.createPlan).toHaveBeenCalledWith(
+        expect.objectContaining({
+          planId: "exclusive",
+          name: "Exclusive",
+          tagline: "Priority marketplace spotlight",
+          priceInCentavos: 199_900,
+          introPriceInCentavos: 99_900,
+          maxPublishedPackages: null,
+          maxPackageGalleryImages: 50,
+          discoveryBoostWeight: 250,
+          analyticsLevel: "detailed",
+        }),
+      );
+    });
+
+    // Newly created unused Exclusive plan appears in table and can be deleted via its overflow menu
+    expect(await within(plansTable).findByText("Exclusive")).toBeVisible();
+    await user.click(
+      within(plansTable).getByRole("button", {
+        name: "More actions for Exclusive",
+      }),
+    );
+    const deleteExclusiveItem = screen.getByRole("menuitem", {
+      name: "Delete",
+    });
+    expect(deleteExclusiveItem).not.toHaveAttribute("aria-disabled", "true");
+    expect(deleteExclusiveItem).not.toHaveAttribute("data-disabled");
   });
 });

@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import '../../shared/models/booking_agreement.dart';
 import '../../shared/models/booking_contract.dart';
 import '../../shared/models/booking_refund_policy.dart';
-import 'booking_agreement_controller.dart';
 
 typedef RefundLoader =
-    Future<RefundDisclosures> Function(BookingAgreementRequest request);
+    Future<RefundDisclosures> Function(BookingDisclosureRequest request);
 
 enum RefundReviewStatus { idle, loading, ready, failed }
 
@@ -16,13 +14,13 @@ class BookingRefundPolicyController extends ChangeNotifier {
     required this.resolveProviders,
   });
   final RefundLoader loader;
-  final AgreementProviderResolver resolveProviders;
+  final RefundProviderResolver resolveProviders;
   RefundReviewStatus status = RefundReviewStatus.idle;
   RefundDisclosures? disclosures;
   DateTime? loadedAt;
   String? message;
   String? _signature;
-  BookingAgreementRequest? _request;
+  BookingDisclosureRequest? _request;
   final Map<String, String> _accepted = {};
   int _generation = 0;
   bool _disposed = false;
@@ -31,10 +29,10 @@ class BookingRefundPolicyController extends ChangeNotifier {
   bool select(BookingSelection selection, {String? ownerId}) {
     if (_disposed) return false;
     String? signature;
-    BookingAgreementRequest? request;
+    BookingDisclosureRequest? request;
     try {
-      signature = agreementSelectionSignature(selection, ownerId);
-      request = BookingAgreementRequest(selection, 'refund_review_snapshot');
+      signature = bookingSelectionSignature(selection, ownerId);
+      request = BookingDisclosureRequest(selection, 'refund_review_snapshot');
     } catch (_) {
       /* Invalid selections clear all previous evidence. */
     }
@@ -150,7 +148,7 @@ class BookingRefundPolicyController extends ChangeNotifier {
       status == RefundReviewStatus.ready &&
       disclosures!.policies.every(acknowledged);
   bool matchesSelection(BookingSelection selection, String uid) =>
-      !_disposed && _signature == agreementSelectionSignature(selection, uid);
+      !_disposed && _signature == bookingSelectionSignature(selection, uid);
   List<Map<String, String>> get acknowledgements {
     if (!allAcknowledged) {
       throw const RefundReviewFailure(

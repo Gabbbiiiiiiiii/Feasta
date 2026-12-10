@@ -5,7 +5,7 @@ import 'package:feasta/features/customer/booking_attempt_coordinator.dart';
 import 'package:feasta/features/customer/event_list/event_list_submission_contract.dart';
 import 'package:feasta/features/customer/event_list/event_list_submission_controller.dart';
 import 'package:feasta/shared/models/customer_event_list.dart';
-import 'booking_agreement_fixtures.dart';
+import 'booking_disclosure_fixtures.dart';
 import 'booking_refund_policy_test.dart' show refundFixture;
 
 CustomerEventListEntry submissionEntry(
@@ -84,12 +84,8 @@ void main() {
     calls = [];
     disclosures = {
       'agreements': [
-        agreementFixture(),
-        agreementFixture(
-          provider: 'provider_456',
-          keyCharacter: 'b',
-          deposit: false,
-        ),
+        serverAmountDisclosure(),
+        serverAmountDisclosure(provider: 'provider_456'),
       ],
       'refundPolicies': {
         'rolloutMode': 'required',
@@ -128,9 +124,6 @@ void main() {
   });
   tearDown(() => controller.dispose());
   void acknowledge() {
-    for (final a in controller.agreements) {
-      controller.acceptAgreement(a, true);
-    }
     for (final p in controller.policies) {
       controller.acceptPolicy(p, true);
     }
@@ -190,13 +183,13 @@ void main() {
     },
   );
   test(
-    'prepare is read-only and all provider acknowledgements gate one dispatch',
+    'prepare is read-only and all provider refund acknowledgements gate one dispatch',
     () async {
       await controller.prepare(entries);
       expect(calls.map((c) => c.$1), ['getMultiProviderBookingDisclosures']);
       expect(memory.values, isEmpty);
       expect(controller.ready, isFalse);
-      controller.acceptAgreement(controller.agreements.first, true);
+      controller.acceptPolicy(controller.policies.first, true);
       await controller.submit();
       expect(calls.length, 1);
       acknowledge();
@@ -208,7 +201,7 @@ void main() {
       );
       final payload = calls.last.$2;
       expect((payload['submission'] as Map)['selections'], hasLength(2));
-      expect(payload['agreementAcknowledgements'], hasLength(2));
+      expect(payload.containsKey('agreementAcknowledgements'), isFalse);
       expect(payload['policyAcknowledgements'], hasLength(2));
       expect(controller.result!.mainEventId, 'booking_123');
       expect(
@@ -313,21 +306,6 @@ void main() {
     },
   );
   test(
-    'missing, duplicate and foreign agreements never enable submission',
-    () async {
-      for (final rows in [
-        [],
-        [agreementFixture(), agreementFixture()],
-        [agreementFixture(), agreementFixture(provider: 'foreign_123')],
-      ]) {
-        disclosures['agreements'] = rows;
-        await controller.prepare(entries);
-        expect(controller.agreements, isEmpty);
-        expect(controller.ready, isFalse);
-      }
-    },
-  );
-  test(
     'refund package overrides must belong to the exact provider package',
     () async {
       disclosures['refundPolicies'] = {
@@ -340,7 +318,7 @@ void main() {
       };
       await controller.prepare(entries);
       expect(controller.ready, isFalse);
-      expect(controller.agreements, isEmpty);
+      expect(controller.policies, isEmpty);
     },
   );
   test(
@@ -400,43 +378,6 @@ void main() {
       expect(calls.last.$1, 'reconcileBookingSubmission');
     },
   );
-  test('event mismatched disclosures cannot enable submission', () async {
-    final rows = disclosures['agreements'] as List;
-    final wrong = Map<String, dynamic>.from(rows.last as Map);
-    for (final field in [
-      'eventStartAt',
-      'depositEligibilityCutoffAt',
-      'remainingBalanceDueAt',
-      'hardPaymentDeadlineAt',
-      'preparationStartsAt',
-    ]) {
-      wrong[field] = DateTime.parse(
-        wrong[field] as String,
-      ).add(const Duration(days: 1)).toIso8601String();
-    }
-    disclosures['agreements'] = [rows.first, wrong];
-    await controller.prepare(entries);
-    expect(controller.agreements, isEmpty);
-    expect(controller.ready, isFalse);
-  });
-  testWidgets('deposit cutoff clears consent and disables dispatch', (
-    tester,
-  ) async {
-    controller.dispose();
-    controller = EventListSubmissionController(
-      uid: 'customer_123',
-      isCurrent: () => true,
-      store: memory,
-      call: (name, data) async => disclosures,
-      now: () => DateTime.utc(2030, 1, 2, 5, 59, 59),
-    );
-    await controller.prepare(entries);
-    acknowledge();
-    expect(controller.ready, isTrue);
-    await tester.pump(const Duration(seconds: 2));
-    expect(controller.agreements, isEmpty);
-    expect(controller.ready, isFalse);
-  });
 
   test(
     'legacy display event labels and revision metadata normalize only in transport',

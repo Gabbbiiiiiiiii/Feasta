@@ -1,7 +1,6 @@
 import 'event_list/event_list_add_feedback.dart';
 import 'event_list/event_list_controller.dart';
 import 'event_list/event_list_scope.dart';
-import 'booking_payment_requirement.dart';
 import 'provider_vat_preview.dart';
 import 'widgets/package_option_cards.dart' show CustomizationProgress;
 import 'event_list/save_review_configuration.dart';
@@ -10,11 +9,9 @@ import 'dart:async';
 import 'customization_session.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'booking_attempt_coordinator.dart';
-import 'booking_agreement_controller.dart';
 import 'booking_refund_policy_controller.dart';
 import 'booking_refund_policy_review_screen.dart';
 import '../../shared/models/booking_contract.dart';
-import 'booking_agreement_review_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -46,14 +43,12 @@ class BookingSummaryScreen extends StatefulWidget {
     this.session,
     this.attempts,
     this.availability,
-    this.agreements,
     this.refunds,
     this.canReturnToBestFit = false,
     super.key,
   });
 
   final CustomerAvailability? availability;
-  final BookingAgreementController? agreements;
   final BookingRefundPolicyController? refunds;
   final bool preparationOnly;
   final bool canReturnToBestFit;
@@ -69,17 +64,11 @@ class BookingSummaryScreen extends StatefulWidget {
 
 class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
   final FeastaRepository repository = FeastaRepository();
-  late final _agreements =
-      widget.agreements ??
-      BookingAgreementController(
-        loader: repository.getBookingPaymentAgreementDisclosures,
-        resolveProviders: repository.resolveBookingAgreementProviders,
-      );
   late final _refunds =
       widget.refunds ??
       BookingRefundPolicyController(
         loader: repository.getBookingRefundPolicyDisclosures,
-        resolveProviders: repository.resolveBookingAgreementProviders,
+        resolveProviders: repository.resolveBookingDisclosureProviders,
       );
   BookingSelection get _selection => BookingSelection(
     providerId: widget.provider.id,
@@ -116,25 +105,11 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
     }
   }
 
-  bool _reviewingAgreements = false;
   bool _reviewingRefunds = false;
 
-  final Set<(String, String)> _reviewedAgreementKeys = {};
   final Set<(String, String)> _reviewedRefundKeys = {};
 
   void _rememberReviewedAcknowledgments() {
-    if (_reviewingAgreements &&
-        _agreements.status == AgreementReviewStatus.ready) {
-      for (final agreement in _agreements.agreements) {
-        if (_agreements.acknowledged(agreement)) {
-          _reviewedAgreementKeys.add((
-            agreement.providerId,
-            agreement.agreementKey,
-          ));
-        }
-      }
-    }
-
     final policies = _refunds.disclosures?.policies;
     if (_reviewingRefunds &&
         _refunds.status == RefundReviewStatus.ready &&
@@ -172,16 +147,13 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
 
   void _selectReviews() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
-    final agreementChanged = _agreements.select(_selection, ownerId: uid);
     final refundChanged = _refunds.select(_selection, ownerId: uid);
 
-    if (agreementChanged || refundChanged) {
-      _reviewedAgreementKeys.clear();
+    if (refundChanged) {
       _reviewedRefundKeys.clear();
     }
 
     if (!widget.preparationOnly && uid != null && _authorized) {
-      unawaited(_agreements.load(revalidate: true));
       unawaited(_refunds.load(revalidate: true));
     }
   }
@@ -241,7 +213,6 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       final rejected =
           reconciled.status == BookingAttemptStatus.rejectedBeforeCreation;
       if (rejected) {
-        _agreements.select(_selection, ownerId: null);
         _refunds.select(_selection, ownerId: null);
         _selectReviews();
       }
@@ -253,7 +224,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
             ? reconciled
             : null;
         _attemptMessage = rejected
-            ? 'Request ${attempt.clientRequestId} was confirmed rejected before creation. Review and explicitly acknowledge current agreements and refund policies before preparing another request.'
+            ? 'Request ${attempt.clientRequestId} was confirmed rejected before creation. Review and explicitly acknowledge current refund policies before preparing another request.'
             : reconciled.result != null &&
                   reconciled.status == BookingAttemptStatus.confirmedExisting
             ? 'Booking ${reconciled.result!.bookingId} is confirmed. Open booking history to view it. Request ${attempt.clientRequestId} has been retained.'
@@ -310,7 +281,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
           content: const Text(
             'Your existing booking will remain in booking history. A new request '
             'will be created separately. Review and acknowledge the current '
-            'agreements and refund policies again.',
+            'refund policies again.',
           ),
           actions: [
             TextButton(
@@ -341,9 +312,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       }
       await _attemptCoordinator.close(confirmed.clientRequestId);
       if (!_canRecover || FirebaseAuth.instance.currentUser?.uid != uid) return;
-      _agreements.select(_selection, ownerId: null);
       _refunds.select(_selection, ownerId: null);
-      _reviewedAgreementKeys.clear();
       _reviewedRefundKeys.clear();
       _selectReviews();
       setState(() {
@@ -352,7 +321,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
         _requestReference = null;
         _attemptMessage =
             'Previous request completed. Review and acknowledge '
-            'current agreements and refund policies to prepare a new request.';
+            'current refund policies to prepare a new request.';
       });
     } catch (error, stack) {
       debugPrint('Cannot complete booking recovery: $error\n$stack');
@@ -370,56 +339,15 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
     }
   }
 
-  Future<void> _toggleDisclosure({required bool refunds}) async {
+  Future<void> _toggleRefundPolicy() async {
     if (!_canAct || isSubmitting || _savingAttempt) return;
 
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null || !_authorized) return;
 
     try {
-      if (refunds) {
-        if (_refunds.status != RefundReviewStatus.ready) {
-          await _refunds.load(revalidate: true);
-        }
-
-        if (!_canAct ||
-            isSubmitting ||
-            _savingAttempt ||
-            FirebaseAuth.instance.currentUser?.uid != uid) {
-          return;
-        }
-
-        if (_refunds.status != RefundReviewStatus.ready ||
-            !_refunds.matchesSelection(_selection, uid)) {
-          _showDisclosureLoadError('Refund Policy');
-          return;
-        }
-
-        final policies = _refunds.disclosures?.policies;
-
-        if (policies == null || policies.isEmpty) {
-          _showDisclosureLoadError('Refund Policy');
-          return;
-        }
-
-        if (policies.length != 1) {
-          _openDisclosure(refunds: true);
-          return;
-        }
-
-        final policy = policies.single;
-
-        _refunds.acknowledge(
-          policy.providerId,
-          policy.effectivePolicyKey,
-          !_refunds.acknowledged(policy),
-        );
-
-        return;
-      }
-
-      if (_agreements.status != AgreementReviewStatus.ready) {
-        await _agreements.load(revalidate: true);
+      if (_refunds.status != RefundReviewStatus.ready) {
+        await _refunds.load(revalidate: true);
       }
 
       if (!_canAct ||
@@ -429,34 +357,34 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
         return;
       }
 
-      if (_agreements.status != AgreementReviewStatus.ready ||
-          !_agreements.matchesSelection(_selection, uid)) {
-        _showDisclosureLoadError('Booking & Payment Agreement');
+      if (_refunds.status != RefundReviewStatus.ready ||
+          !_refunds.matchesSelection(_selection, uid)) {
+        _showDisclosureLoadError('Refund Policy');
         return;
       }
 
-      if (_agreements.agreements.isEmpty) {
-        _showDisclosureLoadError('Booking & Payment Agreement');
+      final policies = _refunds.disclosures?.policies;
+
+      if (policies == null || policies.isEmpty) {
+        _showDisclosureLoadError('Refund Policy');
         return;
       }
 
-      if (_agreements.agreements.length != 1) {
-        _openDisclosure(refunds: false);
+      if (policies.length != 1) {
+        _openRefundPolicy();
         return;
       }
 
-      final agreement = _agreements.agreements.single;
+      final policy = policies.single;
 
-      _agreements.acknowledge(
-        agreement.providerId,
-        agreement.agreementKey,
-        !_agreements.acknowledged(agreement),
+      _refunds.acknowledge(
+        policy.providerId,
+        policy.effectivePolicyKey,
+        !_refunds.acknowledged(policy),
       );
     } catch (_) {
       if (_canAct) {
-        _showDisclosureLoadError(
-          refunds ? 'Refund Policy' : 'Booking & Payment Agreement',
-        );
+        _showDisclosureLoadError('Refund Policy');
       }
     }
   }
@@ -473,27 +401,15 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
     );
   }
 
-  Widget _acknowledgmentChecklist() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      _disclosureRow(
-        'Booking & Payment Agreement',
-        _agreements.allAcknowledged,
-        false,
-      ),
-      const Divider(height: 12),
-      _disclosureRow('Refund Policy', _refunds.allAcknowledged, true),
-    ],
-  );
+  Widget _acknowledgmentChecklist() =>
+      _disclosureRow('Refund Policy', _refunds.allAcknowledged);
 
-  Widget _disclosureRow(String title, bool acknowledged, bool refunds) => Row(
+  Widget _disclosureRow(String title, bool acknowledged) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       IconButton(
         tooltip: acknowledged ? 'Uncheck $title' : 'Acknowledge $title',
-        onPressed: isSubmitting
-            ? null
-            : () => _toggleDisclosure(refunds: refunds),
+        onPressed: isSubmitting ? null : _toggleRefundPolicy,
         icon: Icon(
           acknowledged
               ? Icons.check_box_outlined
@@ -522,9 +438,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 8),
         ),
-        onPressed: isSubmitting
-            ? null
-            : () => _openDisclosure(refunds: refunds),
+        onPressed: isSubmitting ? null : _openRefundPolicy,
         child: Text('Review', semanticsLabel: 'Review $title'),
       ),
     ],
@@ -638,7 +552,6 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
   @override
   void initState() {
     super.initState();
-    _agreements.addListener(_reviewChanged);
     _refunds.addListener(_reviewChanged);
     _selectReviews();
     if (!widget.preparationOnly) unawaited(_restoreSavedAttempt());
@@ -657,9 +570,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
 
   @override
   void dispose() {
-    _agreements.removeListener(_reviewChanged);
     _refunds.removeListener(_reviewChanged);
-    if (widget.agreements == null) _agreements.dispose();
     if (widget.refunds == null) _refunds.dispose();
     if (_session != null &&
         (_savingAttempt || isSubmitting) &&
@@ -688,7 +599,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
             ? 'This request already has a confirmed booking result. Review booking history.'
             : attempt.status == BookingAttemptStatus.requiresReconciliation
             ? 'Previous request outcome needs reconciliation. No new booking has been sent.'
-            : 'Request identity saved securely. No booking has been sent. Fresh agreement and refund-policy reviews are required before future submission.',
+            : 'Request identity saved securely. No booking has been sent. Fresh refund-policy review is required before future submission.',
       );
     } catch (_) {
       if (_canAct) {
@@ -702,14 +613,10 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
     }
   }
 
-  void _openDisclosure({required bool refunds}) {
+  void _openRefundPolicy() {
     if (!_canAct || isSubmitting) return;
 
-    if (refunds) {
-      _reviewingRefunds = true;
-    } else {
-      _reviewingAgreements = true;
-    }
+    _reviewingRefunds = true;
 
     final selection = BookingSelection(
       providerId: widget.provider.id,
@@ -720,42 +627,21 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
         .push<void>(
           CustomizationSessionRoute<void>(
             session: _session,
-            builder: (_) => refunds
-                ? BookingRefundPolicyReviewScreen(
-                    controller: _refunds,
-                    selection: selection,
-                    resolveProviders: (request) => _withSession(
-                      () =>
-                          repository.resolveBookingAgreementProviders(request),
-                    ),
-                    loader: (request) => _withSession(
-                      () =>
-                          repository.getBookingRefundPolicyDisclosures(request),
-                    ),
-                  )
-                : BookingAgreementReviewScreen(
-                    controller: _agreements,
-                    selection: selection,
-                    resolveProviders: (request) => _withSession(
-                      () =>
-                          repository.resolveBookingAgreementProviders(request),
-                    ),
-                    loader: (request) => _withSession(
-                      () => repository.getBookingPaymentAgreementDisclosures(
-                        request,
-                      ),
-                    ),
-                  ),
+            builder: (_) => BookingRefundPolicyReviewScreen(
+              controller: _refunds,
+              selection: selection,
+              resolveProviders: (request) => _withSession(
+                () => repository.resolveBookingDisclosureProviders(request),
+              ),
+              loader: (request) => _withSession(
+                () => repository.getBookingRefundPolicyDisclosures(request),
+              ),
+            ),
           ),
         )
         .whenComplete(() {
           _rememberReviewedAcknowledgments();
-
-          if (refunds) {
-            _reviewingRefunds = false;
-          } else {
-            _reviewingAgreements = false;
-          }
+          _reviewingRefunds = false;
         });
   }
 
@@ -843,7 +729,6 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
         !_canAct ||
         _checkingSavedAttempt ||
         _reconciliationRequired ||
-        !_agreements.allAcknowledged ||
         !_refunds.allAcknowledged ||
         isSubmitting) {
       return;
@@ -867,30 +752,25 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
         throw StateError('reconciliation');
       }
       _selectReviews();
-      await Future.wait([
-        _agreements.load(revalidate: true),
-        _refunds.load(revalidate: true),
-      ]);
+      await _refunds.load(revalidate: true);
       if (!_canAct) return;
       final ready = await _attemptCoordinator.reviewReadiness(
         requestId: prepared.clientRequestId,
         selection: selection,
-        agreements: _agreements,
         refunds: _refunds,
-        resolveProviders: repository.resolveBookingAgreementProviders,
+        resolveProviders: repository.resolveBookingDisclosureProviders,
       );
       if (!_canAct) return;
       if (ready.status != BookingAttemptStatus.ready) {
         setState(
           () => _attemptMessage =
-              'Review and acknowledge every current Booking & Payment Agreement and Refund Policy below. Changed terms require a new review.',
+              'Review and acknowledge every current Refund Policy below. Changed terms require a new review.',
         );
         return;
       }
       final customer = await repository.getCurrentCustomer();
       if (!_canAct) return;
       // No await between capturing current evidence and queuing dispatch.
-      final agreementAcknowledgements = _agreements.acknowledgements;
       final policyAcknowledgements = _refunds.acknowledgements;
       // Retain the identity even if persistence throws after writing pending.
       // From this point, every failure is conservatively reconciliation-only.
@@ -900,7 +780,6 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
         selection,
         (attempt) => repository.createBookingRequest(
           clientRequestId: attempt.clientRequestId,
-          agreementAcknowledgements: agreementAcknowledgements,
           policyAcknowledgements: policyAcknowledgements,
           expectedUid: expectedUid,
           customer: customer,
@@ -974,7 +853,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
 
       final message = dispatchedId != null || error is StateError
           ? 'A previous request needs reconciliation. Do not submit again. Check booking history and contact FEASTA support with your saved request ID; your request identity has been retained.'
-          : 'Booking could not be prepared. Check your connection, verification, and current agreements and refund policies, then retry.';
+          : 'Booking could not be prepared. Check your connection, verification, and current refund policies, then retry.';
       setState(() => _attemptMessage = message);
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -1000,9 +879,6 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
     }
     if (!_availabilityPermits) {
       return 'Check availability again before submitting.';
-    }
-    if (!_agreements.allAcknowledged) {
-      return 'Review and acknowledge Booking & Payment Agreement.';
     }
     if (!_refunds.allAcknowledged) {
       return 'Review and acknowledge Refund Policy.';
@@ -1213,20 +1089,9 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          if (submissionEnabled) ...[
-            BookingPaymentRequirement(
-              controller: _agreements,
-              onRetry: () {
-                if (_canAct && !isSubmitting) {
-                  unawaited(_agreements.load(revalidate: true));
-                }
-              },
-            ),
-            const SizedBox(height: 12),
-          ],
           _SummaryCard(
             icon: Icons.policy_outlined,
-            title: 'Agreements & refund policies',
+            title: 'Refund policy',
             children: [_acknowledgmentChecklist()],
           ),
           const SizedBox(height: 12),
@@ -1271,7 +1136,6 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
               onSubmit:
                   _checkingSavedAttempt ||
                       _reconciliationRequired ||
-                      !_agreements.allAcknowledged ||
                       !_refunds.allAcknowledged ||
                       !_canAct
                   ? null
@@ -1658,18 +1522,18 @@ class _BookingSubmitBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (onSubmit == null && !isSubmitting)
-                  if (blockedReason ==
-                          'Review and acknowledge Booking & Payment Agreement.' ||
-                      blockedReason == 'Review and acknowledge Refund Policy.')
+                  if (blockedReason == 'Review and acknowledge Refund Policy.')
                     Material(
                       color: AppColors.surface,
                       child: ExpansionTile(
-                        key: const PageStorageKey('booking-agreement-footer'),
+                        key: const PageStorageKey(
+                          'booking-refund-policy-footer',
+                        ),
                         initiallyExpanded: false,
                         tilePadding: EdgeInsets.zero,
                         childrenPadding: const EdgeInsets.only(bottom: 8),
                         leading: const Icon(Icons.fact_check_outlined),
-                        title: const Text('Agreements required'),
+                        title: const Text('Refund policy required'),
                         children: [
                           Align(
                             alignment: Alignment.centerLeft,

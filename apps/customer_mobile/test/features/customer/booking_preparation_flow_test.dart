@@ -10,7 +10,6 @@ import 'event_draft_persistence_test.dart' show DraftStore;
 import 'package:feasta/features/customer/event_draft_persistence.dart';
 import 'package:feasta/features/customer/booking_refund_policy_review_screen.dart';
 import 'package:flutter/services.dart';
-import 'package:feasta/features/customer/booking_agreement_review_screen.dart';
 // ignore: depend_on_referenced_packages, implementation_imports
 import 'package:cloud_firestore_platform_interface/src/pigeon/messages.pigeon.dart'
     as firestore_host;
@@ -1258,28 +1257,14 @@ void main() {
             .preparationOnly,
         isTrue,
       );
-      final link = find.byWidgetPredicate(
-        (widget) =>
-            widget is Text &&
-            widget.semanticsLabel == 'Review Booking & Payment Agreement',
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Text &&
+              widget.semanticsLabel == 'Review Booking & Payment Agreement',
+        ),
+        findsNothing,
       );
-      await tester.scrollUntilVisible(
-        link,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(link);
-      await tester.pumpAndSettle();
-      expect(find.byType(BookingAgreementReviewScreen), findsOneWidget);
-      expect(callableNames, ['getBookingPaymentAgreementDisclosures']);
-      expect(find.text('Submit booking request'), findsNothing);
-      expect(find.byType(CheckboxListTile), findsNothing);
-      expect(find.text('Reload current agreements'), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.byType(BookingSummaryScreen), findsOneWidget);
       final refundLink = find.byWidgetPredicate(
         (widget) =>
             widget is Text && widget.semanticsLabel == 'Review Refund Policy',
@@ -1293,10 +1278,10 @@ void main() {
       await tester.tap(refundLink);
       await tester.pumpAndSettle();
       expect(find.byType(BookingRefundPolicyReviewScreen), findsOneWidget);
-      expect(callableNames, [
-        'getBookingPaymentAgreementDisclosures',
-        'getBookingRefundPolicyDisclosures',
-      ]);
+      expect(
+        callableNames.where((name) => name != 'getCustomerProviderTaxPreview'),
+        ['getBookingRefundPolicyDisclosures'],
+      );
       expect(find.byType(CheckboxListTile), findsNothing);
       expect(find.text('Reload current refund policies'), findsOneWidget);
       expect(find.text('Submit booking request'), findsNothing);
