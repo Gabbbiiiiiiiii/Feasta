@@ -48,6 +48,7 @@ export type ProviderRequestListItem = {
   packageSnapshot?: import("./provider-request-package-snapshot").RequestPackageSnapshot;
   initialPaymentPresentation?: ProviderInitialPaymentPresentation;
   cancellationCutoff?: import("../cancellation-cutoff-view").BookingCancellationCutoffView | null;
+  activeChangeRequestId?: string | null;
   bookingReference?: string | null;
   responseUnavailableReason?: string | null;
   id: string;
@@ -115,6 +116,6 @@ export type ProviderRequestTypeFilter =
   | "all"
   | ProviderRequestType;
 
-export type ProviderRequestFilter = "all" | "new" | "accepted" | "rejected" | "cancelled";
+export type ProviderRequestFilter = "all" | "new" | "change_requests" | "accepted" | "rejected" | "cancelled";
 export type ProviderRequestFilters = {status: ProviderRequestFilter; search: string; cursor?: string | null};
 export type ProviderRequestPage = {requests: ProviderRequestListItem[]; nextCursor: string | null; hasMore: boolean; skippedMalformedCount: number; totalCount?: number | null; totalPages?: number | null};

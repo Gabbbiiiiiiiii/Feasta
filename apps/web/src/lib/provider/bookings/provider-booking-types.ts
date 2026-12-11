@@ -148,6 +148,9 @@ export type ProviderBooking = {
   cancellationReason: string | null;
   cancellationActor: string | null;
   cancellationCutoff?: import("../cancellation-cutoff-view").BookingCancellationCutoffView | null;
+  activeChangeRequestId?: string | null;
+  latestChangeRequestStatus?: import("@feasta/shared-types").BookingChangeRequestStatus | null;
+  rescheduleCount?: number;
   refundEligibility: ProviderRefundEligibilityView;
   timelineCount: number | null;
 };

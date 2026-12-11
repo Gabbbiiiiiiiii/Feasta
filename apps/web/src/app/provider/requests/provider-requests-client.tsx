@@ -25,6 +25,7 @@ type ProviderRequestsClientProps = {
 const statusFilters: {value: ProviderRequestFilter; label: string}[] = [
   {value: "all", label: "All"},
   {value: "new", label: "New"},
+  {value: "change_requests", label: "Change Requests"},
   /** Filter value stays `accepted` for API/cursor stability; covers post-accept live statuses. */
   {value: "accepted", label: "Active"},
   {value: "rejected", label: "Declined"},
@@ -238,15 +239,25 @@ export function ProviderRequestsClient({initialPage, initialFilters, initialDeta
       id: "action",
       header: "Action",
       cell: (request) => (
-        <Button
-          variant="ghost"
-          size="compact"
-          aria-label={`View ${request.customer.name}`}
-          onClick={() => void openRequest(request.id)}
-        >
-          <Eye aria-hidden="true" className="size-4" />
-          View
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {request.activeChangeRequestId ? (
+            <Button asChild variant="primary" size="compact">
+              <Link href={`/provider/bookings?request=${encodeURIComponent(request.id)}`}>
+                Review change
+              </Link>
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="compact"
+              aria-label={`View ${request.customer.name}`}
+              onClick={() => void openRequest(request.id)}
+            >
+              <Eye aria-hidden="true" className="size-4" />
+              View
+            </Button>
+          )}
+        </div>
       ),
     },
   ];
@@ -306,14 +317,27 @@ export function ProviderRequestsClient({initialPage, initialFilters, initialDeta
               {" · "}
               {timeLabel || "Time not provided"}
             </p>
-            <Button
-              variant="secondary"
-              size="compact"
-              aria-label={`View ${request.customer.name}`}
-              onClick={() => void openRequest(request.id)}
-            >
-              View
-            </Button>
+            {request.activeChangeRequestId ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex rounded-full border border-warning/40 bg-warning/10 px-2.5 py-0.5 text-xs font-bold text-warning">
+                  Change request pending
+                </span>
+                <Button asChild variant="primary" size="compact">
+                  <Link href={`/provider/bookings?request=${encodeURIComponent(request.id)}`}>
+                    Review change
+                  </Link>
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="secondary"
+                size="compact"
+                aria-label={`View ${request.customer.name}`}
+                onClick={() => void openRequest(request.id)}
+              >
+                View
+              </Button>
+            )}
           </article>
         );
       }}

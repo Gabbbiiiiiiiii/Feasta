@@ -83,6 +83,7 @@ export {
 export {
   updateProviderAvailabilitySettings,
   getProviderAvailabilityOccasions,
+  setProviderDateCapacityOverride,
 } from "./providers/update-provider-availability.js";
 export {
   updateProviderBusinessProfile,
@@ -183,6 +184,22 @@ export {
 export {
   getProviderRequestCancellationStatus,
 } from "./cancellations/get-provider-request-cancellation.js";
+export {
+  getProviderRequestChangeStatus,
+} from "./booking-changes/get-booking-change-status.js";
+export {
+  submitProviderRequestChangeRequest,
+} from "./booking-changes/submit-booking-change-request.js";
+export {
+  withdrawProviderRequestChangeRequest,
+} from "./booking-changes/withdraw-booking-change-request.js";
+export {
+  inspectProviderChangeRequestAvailability,
+} from "./booking-changes/inspect-provider-change-request-availability.js";
+export {
+  acceptProviderRequestChangeRequest,
+  declineProviderRequestChangeRequest,
+} from "./booking-changes/review-booking-change-request.js";
 export {
   markChatRoomRead,
 } from "./messaging/provider-request-chat.js";

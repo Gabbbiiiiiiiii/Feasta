@@ -14,7 +14,7 @@ export default function AdminReportsLoading() {
       <PageHeading
         eyebrow="Administration"
         title="Reports"
-        description="Generate, export to PDF, and print structured FEASTA administrative reports."
+        description="Generate, export to Excel, CSV, or PDF, print, and archive FEASTA administrative reports."
       />
 
       <div className="overflow-hidden rounded-card border border-border bg-card shadow-card">

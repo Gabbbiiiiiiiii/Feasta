@@ -26,13 +26,20 @@ export function trustedScheduledEventEnd(request: Readonly<Record<string, unknow
     throw new Error("Scheduled event start evidence disagrees.");
   }
   if (parent) {
-    const parentDate = (parent.eventDate as {toDate?: () => Date} | null)?.toDate?.();
-    const endMatches = dropOffPointTime
-      ? parent.eventEndTime == null || parent.eventEndTime === ""
-      : parent.eventEndTime === request.eventEndTime;
-    if (!(parentDate instanceof Date) || parentDate.getTime() !== date.getTime() ||
-      parent.eventTime !== request.eventTime || !endMatches) {
-      throw new Error("Scheduled event evidence disagrees with the main event.");
+    const isMultiProviderRescheduled =
+      Array.isArray(parent.providerRequestIds) &&
+      parent.providerRequestIds.length > 1 &&
+      typeof request.lastRescheduleRequestId === "string" &&
+      request.lastRescheduleRequestId.trim().length > 0;
+    if (!isMultiProviderRescheduled) {
+      const parentDate = (parent.eventDate as {toDate?: () => Date} | null)?.toDate?.();
+      const endMatches = dropOffPointTime
+        ? parent.eventEndTime == null || parent.eventEndTime === ""
+        : parent.eventEndTime === request.eventEndTime;
+      if (!(parentDate instanceof Date) || parentDate.getTime() !== date.getTime() ||
+        parent.eventTime !== request.eventTime || !endMatches) {
+        throw new Error("Scheduled event evidence disagrees with the main event.");
+      }
     }
   }
   return end;

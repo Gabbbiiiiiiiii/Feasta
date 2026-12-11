@@ -1,6 +1,11 @@
 "use server";
 
 import {updateAdminCancellationRollout} from "@/lib/admin/settings/admin-cancellation-rollout-service";
+import {updateAdminReportRetentionPolicy} from "@/lib/admin/settings/admin-report-retention-policy-service";
+import type {
+  UpdateAdminReportRetentionPolicyInput,
+  UpdateAdminReportRetentionPolicyResult,
+} from "@/lib/admin/settings/admin-report-retention-policy-types";
 
 import {
   updateAdminFinancialPolicy,
@@ -41,4 +46,11 @@ export async function updateAdminFinancialPolicyAction(
   return updateAdminFinancialPolicy(
     input,
   );
+}
+
+export async function updateAdminReportRetentionPolicyAction(
+  input: UpdateAdminReportRetentionPolicyInput,
+): Promise<UpdateAdminReportRetentionPolicyResult> {
+  await requireAdmin();
+  return updateAdminReportRetentionPolicy(input);
 }

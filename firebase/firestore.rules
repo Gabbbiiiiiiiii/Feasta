@@ -696,6 +696,7 @@ service cloud.firestore {
             'walkInReservedCounts',
             'specialOfferHolds',
             'availabilityCapacityReducedAt',
+            'dailyCapacityOverrides',
             'maxEventsPerDay',
             'acceptsMultipleEventsPerDay',
             'isDeleted',
@@ -1091,6 +1092,16 @@ service cloud.firestore {
     }
 
     // ============================================================
+    // providerRequestChangeRequests
+    // ============================================================
+
+    match /providerRequestChangeRequests/{changeRequestId} {
+      // Confirmed-booking change/reschedule requests and live availability
+      // verifications are exposed only through trusted participant callables.
+      allow read, create, update, delete: if false;
+    }
+
+    // ============================================================
     // payments
     // ============================================================
 
@@ -1467,6 +1478,15 @@ service cloud.firestore {
     match /reports/{reportId} {
       allow read: if isAdmin();
       allow create, update, delete: if false;
+    }
+
+    // Server-only immutable archived revenue reports (Admin SDK only).
+    match /adminReportArchives/{archiveId} {
+      allow read, create, update, delete: if false;
+
+      match /chunks/{chunkId} {
+        allow read, create, update, delete: if false;
+      }
     }
 
     // ============================================================

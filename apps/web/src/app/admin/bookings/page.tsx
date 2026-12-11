@@ -15,7 +15,7 @@ type AdminBookingsPageProps = {
 
 export default async function AdminBookingsPage({
   searchParams,
-}: AdminBookingsPageProps = {}) {
+}: AdminBookingsPageProps) {
   const resolvedParams = searchParams ? await searchParams : undefined;
   const rawSearch = Array.isArray(resolvedParams?.search)
     ? resolvedParams.search[0]

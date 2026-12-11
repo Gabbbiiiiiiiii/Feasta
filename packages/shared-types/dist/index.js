@@ -1,5 +1,6 @@
 export * from "./authentication.js";
 export * from "./booking.js";
+export * from "./booking-change.js";
 export * from "./cancellation.js";
 export * from "./cancellation-policy.js";
 export * from "./collections.js";

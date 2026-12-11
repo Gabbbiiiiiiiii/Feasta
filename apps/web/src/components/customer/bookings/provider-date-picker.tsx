@@ -27,14 +27,14 @@ function shiftMonth(month: string, offset: number) {
   return new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + offset, 1)).toISOString().slice(0, 7);
 }
 export type ProviderCalendarCache = Map<string, {promise: Promise<ProviderCalendarMonth>; expires: number}>;
-type Props = {providerId: string; value: string; onChange: (value: string) => void; planningOnly: boolean; invalid?: boolean; revision: string | number; sessionCache?: ProviderCalendarCache; portalContainer?: HTMLElement | null; onAvailability?: (date: string, blocked: boolean) => void};
+type Props = {providerId: string; value: string; onChange: (value: string) => void; planningOnly: boolean; invalid?: boolean; revision: string | number; sessionCache?: ProviderCalendarCache; portalContainer?: HTMLElement | null; allowUnavailableSelection?: boolean; onAvailability?: (date: string, blocked: boolean) => void};
 
 export function ProviderDatePicker(props: Props) {
   // Remount on provider changes to isolate each booking session's cache.
   return props.planningOnly ? <PhilippineDateInput aria-label="Event date" value={props.value} min={tomorrowKey()} onChange={(event) => props.onChange(event.target.value)} /> :
     <CalendarPicker key={props.providerId} {...props} />;
 }
-function CalendarPicker({providerId, value, onChange, invalid, revision, onAvailability, sessionCache, portalContainer}: Props) {
+function CalendarPicker({providerId, value, onChange, invalid, revision, allowUnavailableSelection = false, onAvailability, sessionCache, portalContainer}: Props) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(visibleMonth(value));
   const [attempt, setAttempt] = useState(0);
@@ -175,7 +175,7 @@ function CalendarPicker({providerId, value, onChange, invalid, revision, onAvail
     <button ref={trigger} type="button" aria-label={`Event date${value ? `: ${formatPhilippineDate(value)}` : ""}`}
       aria-expanded={open} aria-controls={open ? dialogId : undefined}
       aria-describedby={selectedState ? warningId : undefined} aria-haspopup="dialog"
-      className={cn(inputStyles, "items-center justify-between gap-3 text-left font-normal", (invalid || selectedState) && "border-destructive")}
+      className={cn(inputStyles, "items-center justify-between gap-3 text-left font-normal", (invalid || (selectedState && !allowUnavailableSelection)) && "border-destructive", selectedState && allowUnavailableSelection && "border-warning")}
       onClick={() => {setMonth(visibleMonth(value)); setAttempt((n) => n + 1); setOpen(!open);}}>
       <span className={cn("min-w-0 truncate", !value && "text-placeholder")}>{value ? formatPhilippineDate(value) : "Select event date"}</span>
       <CalendarDays aria-hidden="true" className="size-5 shrink-0 text-primary" />
@@ -231,13 +231,17 @@ function CalendarPicker({providerId, value, onChange, invalid, revision, onAvail
           {Array.from({length: days}, (_, i) => {
             const date = month + "-" + String(i + 1).padStart(2, "0");
             const label = dateStatus(date);
-            const disabled = label !== "Available";
             const past = date < todayKey();
+            const beforeMinimum = date < minimumDate;
+            const disabled = allowUnavailableSelection
+              ? (past || beforeMinimum || label === "Availability unknown")
+              : label !== "Available";
+            const advisoryOnly = allowUnavailableSelection && !disabled && label !== "Available";
             return <button key={date} data-day data-date={date} type="button" aria-disabled={disabled} aria-pressed={value === date}
               tabIndex={date === (focusedDate.startsWith(month) ? focusedDate : value.startsWith(month) ? value : month + "-01") ? 0 : -1}
               aria-label={formatPhilippineDate(date) + ", " + label}
               className={cn("flex h-10 min-w-0 flex-col items-center justify-center gap-1 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 sm:h-11",
-                disabled ? "cursor-not-allowed text-muted-foreground" : "text-primary-strong hover:bg-secondary",
+                disabled ? "cursor-not-allowed text-muted-foreground" : advisoryOnly ? "text-foreground hover:bg-warning-subtle/60" : "text-primary-strong hover:bg-secondary",
                 past && "opacity-40", value === date && "bg-secondary ring-1 ring-primary")}
               onFocus={() => setFocusedDate(date)}
               onClick={() => {if (!disabled) {onChange(date); close();}}}>
@@ -257,6 +261,19 @@ function CalendarPicker({providerId, value, onChange, invalid, revision, onAvail
         <p id={descriptionId} className="sr-only">Use arrow keys to browse dates, Home or End to move within a week, and Escape to close. Only available dates can be selected. Availability is checked again before booking.</p>
       </div>, portalContainer ?? document.body,
     ) : null}
-    {selectedState ? <p id={warningId} role="alert" className="mt-2 text-sm text-destructive">This date is {labels[selectedState].toLowerCase()}. Choose another available date.</p> : null}
+    {selectedState ? (
+      <p
+        id={warningId}
+        role={allowUnavailableSelection ? "status" : "alert"}
+        className={cn(
+          "mt-2 text-sm",
+          allowUnavailableSelection ? "rounded-lg border border-warning/35 bg-warning-subtle px-3 py-2 text-foreground" : "text-destructive",
+        )}
+      >
+        {allowUnavailableSelection
+          ? `This date is currently ${labels[selectedState].toLowerCase()}. You can still send this request so the provider can check their capacity, or pick an Available date.`
+          : `This date is ${labels[selectedState].toLowerCase()}. Choose another available date.`}
+      </p>
+    ) : null}
   </div>;
 }

@@ -28,6 +28,7 @@ import {
 import {Timestamp} from "firebase-admin/firestore";
 import {
   AVAILABILITY_COUNTED_REQUEST_STATUSES,
+  computeProviderDateOccupancy,
   dailyEventCapacity,
   hasWalkInReservation,
   manilaDateFromKey,
@@ -903,3 +904,179 @@ export const getProviderAvailabilityOccasions = onCall(
     });
   },
 );
+
+const MAX_DAILY_CAPACITY_OVERRIDES = 366;
+
+export const setProviderDateCapacityOverride = onCall(
+  {
+    ...appCheckCallableOptions,
+    maxInstances: 20,
+    memory: "256MiB",
+    concurrency: 80,
+    timeoutSeconds: 30,
+  },
+  async (request) => {
+    const actor = requireAuth(request);
+    await requireRole(actor.uid, [USER_ROLES.provider]);
+    await enforceCallableRateLimit(request, {
+      scope: "providerAvailability.dateCapacityOverride",
+      limit: 30,
+      windowSeconds: 10 * 60,
+    });
+
+    const input = requireObject(request.data);
+    rejectUnknownFields(input, ["date", "maxEvents"]);
+    const date = requireString(input.date, "date", {minLength: 10, maxLength: 10});
+    if (!isIsoDate(date)) {
+      throw new HttpsError("invalid-argument", "The calendar date must use YYYY-MM-DD.");
+    }
+
+    const parsedDate = manilaDateFromKey(date);
+    const dateRange = parsedDate ? manilaDateRange(parsedDate) : null;
+    const today = manilaDateKey(new Date());
+    if (!dateRange) {
+      throw new HttpsError("invalid-argument", "The selected calendar date is invalid.");
+    }
+    if (date < today) {
+      throw new HttpsError("failed-precondition", "Past calendar dates cannot be changed.");
+    }
+
+    const nextCapacity = input.maxEvents === null
+      ? null
+      : requireInteger(input.maxEvents, "maxEvents", 1, 100);
+
+    const providerReference = await ownedProviderReference(actor.uid);
+
+    return db.runTransaction(async (transaction) => {
+      const providerSnapshot = await transaction.get(providerReference);
+      if (!providerSnapshot.exists) {
+        throw new HttpsError("not-found", "Your provider account was not found.");
+      }
+
+      const providerData = providerSnapshot.data() ?? {};
+      if (providerData.ownerId !== actor.uid) {
+        throw new HttpsError("permission-denied", "You do not own this provider account.");
+      }
+      if (!isApprovedProviderForOperations(providerData) || providerData.isBlocked === true) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Your provider account is not available for operations.",
+        );
+      }
+
+      const activeRequests = await transaction.get(
+        db.collection("providerRequests")
+          .where("providerId", "==", providerReference.id)
+          .where("eventDate", ">=", Timestamp.fromDate(dateRange.start))
+          .where("eventDate", "<", Timestamp.fromDate(dateRange.end))
+          .where("status", "in", [...AVAILABILITY_COUNTED_REQUEST_STATUSES]),
+      );
+
+      const now = new Date();
+      const occupyingBookings = activeRequests.docs
+        .map((doc): Record<string, unknown> => ({
+          ...(doc.data() as Record<string, unknown>),
+          providerRequestId: doc.id,
+        }))
+        .filter((booking) =>
+          providerRequestOccupiesAvailability({
+            ...booking,
+            status: booking.status,
+            acceptedAt: booking.acceptedAt,
+            expiresAt: booking.expiresAt,
+            now,
+          }));
+
+      const occupancy = computeProviderDateOccupancy({
+        providerData,
+        dateKey: date,
+        occupyingBookings,
+        now,
+      });
+
+      const effectiveTargetCapacity = nextCapacity ?? occupancy.defaultDailyCapacity;
+      if (effectiveTargetCapacity < occupancy.occupiedSlots) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Capacity for ${date} cannot be lower than the ${occupancy.occupiedSlots} ` +
+          "already occupied slot(s).",
+        );
+      }
+
+      const existingOverrides = normalizeDailyCapacityOverrides(
+        providerData.dailyCapacityOverrides,
+        today,
+      );
+      const previousOverride = existingOverrides[date] ?? null;
+
+      const updatedOverrides: Record<string, number> = {...existingOverrides};
+      if (nextCapacity === null || nextCapacity === occupancy.defaultDailyCapacity) {
+        delete updatedOverrides[date];
+      } else {
+        updatedOverrides[date] = nextCapacity;
+      }
+
+      if (Object.keys(updatedOverrides).length > MAX_DAILY_CAPACITY_OVERRIDES) {
+        throw new HttpsError(
+          "failed-precondition",
+          "You can manage at most 366 date-specific capacity overrides.",
+        );
+      }
+
+      transaction.update(providerReference, {
+        dailyCapacityOverrides: updatedOverrides,
+        updatedAt: serverTimestamp(),
+      });
+
+      writeAuditLogInTransaction(transaction, {
+        actorId: actor.uid,
+        actorRole: "provider",
+        action: "provider.date_capacity_override_updated",
+        targetCollection: "providers",
+        targetId: providerReference.id,
+        before: {date, dateCapacityOverride: previousOverride},
+        after: {
+          date,
+          dateCapacityOverride: updatedOverrides[date] ?? null,
+          effectiveCapacity: effectiveTargetCapacity,
+        },
+        metadata: {
+          defaultDailyCapacity: occupancy.defaultDailyCapacity,
+          occupiedSlots: occupancy.occupiedSlots,
+        },
+      });
+
+      return {
+        providerId: providerReference.id,
+        date,
+        dateCapacityOverride: updatedOverrides[date] ?? null,
+        effectiveCapacity: effectiveTargetCapacity,
+        defaultDailyCapacity: occupancy.defaultDailyCapacity,
+        occupiedSlots: occupancy.occupiedSlots,
+      };
+    });
+  },
+);
+
+function normalizeDailyCapacityOverrides(
+  value: unknown,
+  minDateKey: string,
+): Record<string, number> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+  const result: Record<string, number> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (
+      isIsoDate(key) &&
+      key >= minDateKey &&
+      typeof entry === "number" &&
+      Number.isSafeInteger(entry) &&
+      entry >= 1 &&
+      entry <= 100
+    ) {
+      result[key] = entry;
+    }
+  }
+  return result;
+}

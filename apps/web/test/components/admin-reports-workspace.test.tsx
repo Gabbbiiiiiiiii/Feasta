@@ -17,6 +17,7 @@ import {
   DEFAULT_TOTAL_REVENUE_FILTERS,
   DEFAULT_USERS_DIRECTORY_FILTERS,
   parseAdminReportModuleTab,
+  parseAdminReportsWorkspaceTab,
   type BookingsReportPayload,
   type ProviderPerformanceReportPayload,
   type ProviderSubscriptionsReportPayload,
@@ -25,6 +26,10 @@ import {
   type UsersDirectoryReportPayload,
 } from "@/lib/admin/reports/admin-report-modules-types";
 import {
+  DEFAULT_ADMIN_REPORT_ARCHIVE_FILTERS,
+  type AdminReportArchiveListPayload,
+} from "@/lib/admin/reports/admin-report-archive-types";
+import {
   createSubModuleReportPdf,
   sanitizePdfText,
 } from "@/lib/admin/reports/admin-report-pdf";
@@ -32,18 +37,40 @@ import {buildPrintableReportHtml} from "@/lib/admin/reports/admin-report-print";
 
 const mocks = vi.hoisted(() => ({
   loadModule: vi.fn(),
+  loadArchives: vi.fn(),
+  createArchive: vi.fn(),
+  loadArchiveDetail: vi.fn(),
+  deleteArchive: vi.fn(),
   loadPaymentDetails: vi.fn(),
   loadBookingDetails: vi.fn(),
+  downloadExcel: vi.fn(),
+  downloadCsv: vi.fn(),
   downloadPdf: vi.fn(),
   printReport: vi.fn(),
 }));
 
 vi.mock("@/app/admin/reports/actions", () => ({
   loadAdminReportModuleAction: mocks.loadModule,
+  loadAdminReportArchivesAction: mocks.loadArchives,
+  createAdminReportArchiveAction: mocks.createArchive,
+  loadAdminReportArchiveDetailAction: mocks.loadArchiveDetail,
+  deleteAdminReportArchiveAction: mocks.deleteArchive,
   loadAdminReportAction: vi.fn(),
   loadAdminReportPaymentDetailsAction: mocks.loadPaymentDetails,
   loadAdminReportBookingDetailsAction: mocks.loadBookingDetails,
 }));
+
+vi.mock("@/lib/admin/reports/admin-report-spreadsheet", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/lib/admin/reports/admin-report-spreadsheet")
+    >();
+  return {
+    ...actual,
+    downloadSubModuleReportExcel: mocks.downloadExcel,
+    downloadSubModuleReportCsv: mocks.downloadCsv,
+  };
+});
 
 vi.mock("@/lib/admin/reports/admin-report-pdf", async (importOriginal) => {
   const actual =
@@ -458,7 +485,7 @@ describe("admin reports sub-module workspace", () => {
     });
   });
 
-  it("renders the 6 core sub-module tabs with Total Revenue, Show amounts toggle (hidden by default), Export PDF, and Print", async () => {
+  it("renders the 6 core sub-module tabs plus Archives with Total Revenue, Show amounts toggle (hidden by default), Export menu, Print, and Archive report", async () => {
     const user = userEvent.setup();
     render(
       <AdminReportsWorkspaceClient
@@ -479,6 +506,7 @@ describe("admin reports sub-module workspace", () => {
       "Bookings & Cancellations",
       "Provider Performance",
       "Users Directory",
+      "Archives",
     ]);
 
     expect(
@@ -486,11 +514,9 @@ describe("admin reports sub-module workspace", () => {
     ).not.toBeInTheDocument();
 
     expect(screen.getByRole("button", {name: /Show amounts/i})).toBeVisible();
-    expect(screen.getByRole("button", {name: /Export PDF/i})).toBeVisible();
+    expect(screen.getByRole("button", {name: /^Export$/i})).toBeVisible();
     expect(screen.getByRole("button", {name: /Print/i})).toBeVisible();
-    expect(
-      screen.queryByRole("button", {name: /Export Excel/i}),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name: /Archive report/i})).toBeVisible();
     expect(
       screen.queryByRole("link", {name: /Customer Directory/i}),
     ).not.toBeInTheDocument();
@@ -685,7 +711,7 @@ describe("admin reports sub-module workspace", () => {
       .toBe("pay_1");
   });
 
-  it("exports PDF and prints report values only (without calling window.print on the web page)", async () => {
+  it("exports Excel, CSV, and PDF from the Export menu and prints report values only", async () => {
     const user = userEvent.setup();
     const windowPrintSpy = vi
       .spyOn(window, "print")
@@ -695,7 +721,26 @@ describe("admin reports sub-module workspace", () => {
       <AdminReportsWorkspaceClient initialServiceFees={serviceFeesFixture} />,
     );
 
-    await user.click(screen.getByRole("button", {name: /Export PDF/i}));
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export Excel/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadExcel).toHaveBeenCalledWith(serviceFeesFixture);
+    });
+
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export CSV/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadCsv).toHaveBeenCalledWith(serviceFeesFixture);
+    });
+
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export PDF/i}),
+    );
     await waitFor(() => {
       expect(mocks.downloadPdf).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -714,6 +759,189 @@ describe("admin reports sub-module workspace", () => {
     );
     expect(windowPrintSpy).not.toHaveBeenCalled();
     windowPrintSpy.mockRestore();
+  });
+
+  it("shows Archive report only on the 3 revenue tabs and submits an archive with retention date", async () => {
+    const user = userEvent.setup();
+    mocks.createArchive.mockResolvedValue({
+      archiveId: "arc_1",
+      module: "total_revenue",
+      moduleLabel: "Total Revenue",
+      title: "Q4 2026 Total Revenue",
+      notes: "",
+      periodLabel: totalRevenueFixture.periodLabel,
+      filterSummary: "Source: All revenue sources",
+      headlineMetricLabel: "Total FEASTA revenue",
+      headlineMetricFormatted: "₱1,129.00",
+      headlineMetricInCentavos: 112900,
+      rowCount: 2,
+      chunkCount: 1,
+      snapshotGeneratedAt: totalRevenueFixture.generatedAt,
+      archivedAt: "2026-12-11T08:00:00.000Z",
+      archivedAtLabel: "Dec 11, 2026, 4:00 PM",
+      archivedByUid: "admin_1",
+      archivedByEmail: "admin@feasta.ph",
+      retentionMode: "preset_years",
+      retentionYears: 3,
+      retainUntil: "2029-12-10T16:00:00.000Z",
+      retainUntilDateKey: "2029-12-11",
+      retainUntilLabel: "Dec 11, 2029",
+      retentionStatus: "protected",
+      retentionStatusLabel: "Protected",
+      canDelete: false,
+      daysUntilEligible: 1096,
+    });
+
+    const {unmount} = render(
+      <AdminReportsWorkspaceClient
+        initialTab="bookings"
+        initialPayload={bookingsFixture}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", {name: /Archive report/i}),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <AdminReportsWorkspaceClient
+        initialTab="total_revenue"
+        initialPayload={totalRevenueFixture}
+        initialDefaultRetentionYears={3}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", {name: /Archive report/i}));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Eligible for deletion on/i)).toBeVisible();
+    await user.click(within(dialog).getByRole("button", {name: /Save archive/i}));
+
+    await waitFor(() => {
+      expect(mocks.createArchive).toHaveBeenCalledWith(
+        expect.objectContaining({
+          module: "total_revenue",
+          retention: {mode: "preset_years", years: 3},
+        }),
+      );
+    });
+  });
+
+  it("renders the Archives tab with retention locks and deletes eligible archives after confirmation", async () => {
+    const user = userEvent.setup();
+    expect(parseAdminReportsWorkspaceTab("archives")).toBe("archives");
+
+    const archivesFixture: AdminReportArchiveListPayload = {
+      generatedAt: "2026-12-11T08:00:00.000Z",
+      filters: DEFAULT_ADMIN_REPORT_ARCHIVE_FILTERS,
+      defaultRetentionYears: 3,
+      summary: {totalCount: 2, protectedCount: 1, eligibleCount: 1},
+      rows: [
+        {
+          archiveId: "arc_protected",
+          module: "total_revenue",
+          moduleLabel: "Total Revenue",
+          title: "2026 Revenue Closeout",
+          notes: "",
+          periodLabel: "Jan 1, 2026 – Dec 31, 2026",
+          filterSummary: "Source: All revenue sources",
+          headlineMetricLabel: "Total FEASTA revenue",
+          headlineMetricFormatted: "₱1,129.00",
+          headlineMetricInCentavos: 112900,
+          rowCount: 2,
+          chunkCount: 1,
+          snapshotGeneratedAt: "2026-12-11T08:00:00.000Z",
+          archivedAt: "2026-12-11T08:00:00.000Z",
+          archivedAtLabel: "Dec 11, 2026, 4:00 PM",
+          archivedByUid: "admin_1",
+          archivedByEmail: "admin@feasta.ph",
+          retentionMode: "preset_years",
+          retentionYears: 3,
+          retainUntil: "2029-12-10T16:00:00.000Z",
+          retainUntilDateKey: "2029-12-11",
+          retainUntilLabel: "Dec 11, 2029",
+          retentionStatus: "protected",
+          retentionStatusLabel: "Protected",
+          canDelete: false,
+          daysUntilEligible: 1096,
+        },
+        {
+          archiveId: "arc_expired",
+          module: "service_fees",
+          moduleLabel: "FEASTA Service Fees",
+          title: "2023 Service Fees Archive",
+          notes: "",
+          periodLabel: "Jan 1, 2023 – Dec 31, 2023",
+          filterSummary: "Status: All statuses",
+          headlineMetricLabel: "Net FEASTA fees",
+          headlineMetricFormatted: "₱130.00",
+          headlineMetricInCentavos: 13000,
+          rowCount: 2,
+          chunkCount: 1,
+          snapshotGeneratedAt: "2023-12-10T08:00:00.000Z",
+          archivedAt: "2023-12-10T08:00:00.000Z",
+          archivedAtLabel: "Dec 10, 2023, 4:00 PM",
+          archivedByUid: "admin_1",
+          archivedByEmail: "admin@feasta.ph",
+          retentionMode: "preset_years",
+          retentionYears: 3,
+          retainUntil: "2026-12-09T16:00:00.000Z",
+          retainUntilDateKey: "2026-12-10",
+          retainUntilLabel: "Dec 10, 2026",
+          retentionStatus: "eligible_for_deletion",
+          retentionStatusLabel: "Eligible for deletion",
+          canDelete: true,
+          daysUntilEligible: 0,
+        },
+      ],
+    };
+
+    mocks.deleteArchive.mockResolvedValue({deletedArchiveId: "arc_expired"});
+    mocks.loadArchives.mockResolvedValue({
+      ...archivesFixture,
+      summary: {totalCount: 1, protectedCount: 1, eligibleCount: 0},
+      rows: [archivesFixture.rows[0]],
+    });
+
+    render(
+      <AdminReportsWorkspaceClient
+        initialTab="archives"
+        initialArchives={archivesFixture}
+      />,
+    );
+
+    const table = screen.getByRole("table", {name: "Archived revenue reports"});
+    expect(within(table).getByText("2026 Revenue Closeout")).toBeVisible();
+    expect(within(table).getByText("2023 Service Fees Archive")).toBeVisible();
+
+    // Protected row shows locked delete item
+    await user.click(
+      screen.getByRole("button", {
+        name: "More actions for 2026 Revenue Closeout",
+      }),
+    );
+    const lockedItem = await screen.findByRole("menuitem", {
+      name: /Locked until Dec 11, 2029/i,
+    });
+    expect(lockedItem).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
+
+    // Eligible row allows delete with explicit confirmation
+    await user.click(
+      screen.getByRole("button", {
+        name: "More actions for 2023 Service Fees Archive",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Delete archive/i}),
+    );
+    const confirmDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(confirmDialog).getByRole("button", {name: /Delete archive/i}),
+    );
+
+    await waitFor(() => {
+      expect(mocks.deleteArchive).toHaveBeenCalledWith("arc_expired");
+    });
   });
 
   it("opens directly on the requested initialTab payload without an extra fetch", () => {

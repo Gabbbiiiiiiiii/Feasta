@@ -17,22 +17,51 @@ function catalogHarness(initial = {}) {
     ...initial,
   });
   const writes = [];
+  const auditLogs = [];
   const transaction = {
-    get: async (ref) => ref.id ? {
-      id: ref.id, exists: Boolean(records[ref.path]), data: () => records[ref.path],
-    } : {
-      docs: Object.entries(records)
-        .filter(([key]) => key.startsWith(`${ref.path}/`))
-        .map(([key, data]) => ({id: key.split("/")[1], ref: {path: key}, data: () => data})),
+    get: async (ref) => {
+      if (ref.__collectionGroup) {
+        const docs = Object.entries(records)
+          .filter(([key, data]) => {
+            const segments = key.split("/");
+            return segments.length >= 2 &&
+              segments[segments.length - 2] === ref.__collectionGroup &&
+              ref.op === "==" &&
+              data?.[ref.field] === ref.value;
+          })
+          .slice(0, ref.limit)
+          .map(([key, data]) => ({
+            id: key.split("/").at(-1),
+            ref: {path: key},
+            data: () => data,
+          }));
+        return {empty: docs.length === 0, docs};
+      }
+      return ref.id ? {
+        id: ref.id, exists: Boolean(records[ref.path]), data: () => records[ref.path],
+      } : {
+        docs: Object.entries(records)
+          .filter(([key]) => key.startsWith(`${ref.path}/`))
+          .map(([key, data]) => ({id: key.split("/")[1], ref: {path: key}, data: () => data})),
+      };
     },
     create: (ref, data) => { records[ref.path] = data; writes.push(ref.path); },
     update: (ref, data) => {
       records[ref.path] = {...records[ref.path], ...data};
       writes.push(ref.path);
     },
+    delete: (ref) => {
+      delete records[ref.path];
+      writes.push(ref.path);
+    },
   };
   const db = {
     collection: (name) => ({path: name, doc: (id) => ({id, path: `${name}/${id}`})}),
+    collectionGroup: (name) => ({
+      where: (field, op, value) => ({
+        limit: (limit) => ({__collectionGroup: name, field, op, value, limit}),
+      }),
+    }),
     runTransaction: (callback) => callback(transaction),
   };
   const filename = path.resolve(__dirname, "../lib/admin/document-catalog-management.js");
@@ -42,7 +71,7 @@ function catalogHarness(initial = {}) {
       ...realRequire("firebase-functions/v2/https"),
       onCall: (_options, handler) => handler,
     },
-    "../shared/audit.js": {writeAuditLogInTransaction() {}},
+    "../shared/audit.js": {writeAuditLogInTransaction(_tx, entry) { auditLogs.push(entry); }},
     "../shared/auth.js": {requireAuth: () => ({uid: "admin"})},
     "../shared/authorization.js": {requireRole: async () => {}},
     "../shared/document-catalog.js": realRequire("../shared/document-catalog-policy.js"),
@@ -55,7 +84,7 @@ function catalogHarness(initial = {}) {
   vm.runInNewContext(readFileSync(filename, "utf8"), {
     exports, require: (name) => stubs[name] ?? realRequire(name),
   }, {filename});
-  return {handlers: exports, records, writes};
+  return {handlers: exports, records, writes, auditLogs};
 }
 
 const agreement = {
@@ -137,5 +166,96 @@ test("category CRUD handlers are no longer exposed", () => {
   const {handlers} = catalogHarness();
   for (const action of ["create", "update", "delete", "discontinue", "reactivate"]) {
     assert.equal(handlers[`${action}DocumentCategory`], undefined);
+  }
+});
+
+test("deleteBusinessDocumentType removes an unused discontinued document and writes an audit log", async () => {
+  const harness = catalogHarness({
+    "businessDocumentTypes/bagong_document": {
+      ...businessDocument,
+      code: "bagong_document",
+      name: "bagong document",
+      categoryCode: "business_documents",
+      status: "discontinued",
+    },
+    "providerVerifications/ver_1/documents/valid_id": {
+      documentType: "valid_id",
+    },
+  });
+  const result = await harness.handlers.deleteBusinessDocumentType({
+    data: {code: "bagong_document"},
+  });
+  assert.equal(result.success, true);
+  assert.equal(harness.records["businessDocumentTypes/bagong_document"], undefined);
+  assert.deepEqual(harness.writes, ["businessDocumentTypes/bagong_document"]);
+  assert.equal(harness.auditLogs.length, 1);
+  assert.equal(harness.auditLogs[0].action, "business_document_type_deleted");
+  assert.equal(harness.auditLogs[0].targetId, "bagong_document");
+  assert.equal(harness.auditLogs[0].after, null);
+});
+
+test("deleteBusinessDocumentType rejects active, in-use, and missing business documents", async () => {
+  const activeHarness = catalogHarness({
+    "businessDocumentTypes/bagong_document": {
+      ...businessDocument,
+      code: "bagong_document",
+      status: "active",
+    },
+  });
+  await assert.rejects(
+    activeHarness.handlers.deleteBusinessDocumentType({data: {code: "bagong_document"}}),
+    (error) => {
+      assert.equal(error.code, "failed-precondition");
+      assert.match(error.message, /Discontinue the business document before deleting it/);
+      return true;
+    },
+  );
+  assert.deepEqual(activeHarness.writes, []);
+
+  const inUseHarness = catalogHarness({
+    "businessDocumentTypes/bagong_document": {
+      ...businessDocument,
+      code: "bagong_document",
+      status: "discontinued",
+    },
+    "providerVerifications/ver_1/documents/bagong_document": {
+      documentType: "bagong_document",
+    },
+  });
+  await assert.rejects(
+    inUseHarness.handlers.deleteBusinessDocumentType({data: {code: "bagong_document"}}),
+    (error) => {
+      assert.equal(error.code, "failed-precondition");
+      assert.match(error.message, /currently in use/);
+      return true;
+    },
+  );
+  assert.deepEqual(inUseHarness.writes, []);
+
+  const missingHarness = catalogHarness();
+  await assert.rejects(
+    missingHarness.handlers.deleteBusinessDocumentType({data: {code: "bagong_document"}}),
+    {code: "not-found"},
+  );
+});
+
+test("firestore.indexes.json configures COLLECTION_GROUP single-field index for documents.documentType", () => {
+  const indexConfig = JSON.parse(
+    readFileSync(path.resolve(__dirname, "../../firebase/firestore.indexes.json"), "utf8"),
+  );
+  const override = (indexConfig.fieldOverrides ?? []).find(
+    (entry) => entry.collectionGroup === "documents" && entry.fieldPath === "documentType",
+  );
+  assert.ok(override, "Missing fieldOverrides entry for documents.documentType");
+  const signatures = new Set(
+    (override.indexes ?? []).map((idx) => `${idx.queryScope}:${idx.order ?? idx.arrayConfig}`),
+  );
+  for (const required of [
+    "COLLECTION:ASCENDING",
+    "COLLECTION:DESCENDING",
+    "COLLECTION:CONTAINS",
+    "COLLECTION_GROUP:ASCENDING",
+  ]) {
+    assert.ok(signatures.has(required), `Missing documents.documentType index scope ${required}`);
   }
 });

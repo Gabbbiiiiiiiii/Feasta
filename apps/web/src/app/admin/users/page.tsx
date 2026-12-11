@@ -18,7 +18,7 @@ function resolveAccountStatus(
 
 export default async function AdminUsersPage({
   searchParams,
-}: AdminUsersPageProps = {}) {
+}: AdminUsersPageProps) {
   await requireAdmin();
 
   const resolvedParams = searchParams ? await searchParams : undefined;

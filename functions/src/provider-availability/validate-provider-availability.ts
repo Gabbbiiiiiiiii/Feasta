@@ -321,11 +321,14 @@ export function validateProviderAvailability(
   const eventAlreadyReserved = typeof input.request.mainEventId === "string" &&
     input.request.mainEventId !== "" &&
     occupyingBookings.some((booking) => booking.mainEventId === input.request.mainEventId);
-  const occupiedSlots = countOnlineEvents(occupyingBookings) +
-    walkInReservationCount(input.providerData, eventDateKey) +
-    countActiveSpecialOfferHolds(input.providerData, eventDateKey, now.getTime());
+  const occupancy = computeProviderDateOccupancy({
+    providerData: input.providerData,
+    dateKey: eventDateKey,
+    occupyingBookings,
+    now,
+  });
   const capacityReached = !input.preserveExistingReservation && !eventAlreadyReserved &&
-    occupiedSlots >= dailyEventCapacity(input.providerData);
+    occupancy.occupiedSlots >= occupancy.dailyCapacity;
   const dropOff = cateringScheduleMode(input.request.serviceTier) === "drop_off_time";
   const requestedRange = parseOccupancyWindow(
     input.request.eventTime,
@@ -345,7 +348,7 @@ export function validateProviderAvailability(
     // Drop-Off uses daily capacity only; do not invent delivery-window conflicts.
     !dropOff &&
     capacityReached &&
-    dailyEventCapacity(input.providerData) === 1 &&
+    occupancy.dailyCapacity === 1 &&
     occupyingBookings.some((booking) => {
     const existingDropOff =
       cateringScheduleMode(booking.serviceTier) === "drop_off_time" ||
@@ -388,8 +391,55 @@ export function hasWalkInReservation(
   return walkInReservationCount(provider, dateKey) > 0;
 }
 
-export function dailyEventCapacity(provider: Readonly<Record<string, unknown>>): number {
-  return boundedInteger(provider.maxEventsPerDay, 1, 100) ?? 1;
+export function dateCapacityOverride(
+  provider: Readonly<Record<string, unknown>>,
+  dateKey?: string,
+): number | null {
+  if (!dateKey || !isIsoDate(dateKey)) return null;
+  const overrides = provider.dailyCapacityOverrides;
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) {
+    return null;
+  }
+  return boundedInteger(
+    (overrides as Record<string, unknown>)[dateKey],
+    1,
+    100,
+  );
+}
+
+export function dailyEventCapacity(
+  provider: Readonly<Record<string, unknown>>,
+  dateKey?: string,
+): number {
+  return dateCapacityOverride(provider, dateKey) ??
+    (boundedInteger(provider.maxEventsPerDay, 1, 100) ?? 1);
+}
+
+export function computeProviderDateOccupancy(input: {
+  providerData: Readonly<Record<string, unknown>>;
+  dateKey: string;
+  occupyingBookings: readonly Record<string, unknown>[];
+  now: Date;
+}) {
+  const onlineEventCount = countOnlineEvents(input.occupyingBookings);
+  const walkInCount = walkInReservationCount(input.providerData, input.dateKey);
+  const specialOfferHoldCount = countActiveSpecialOfferHolds(
+    input.providerData,
+    input.dateKey,
+    input.now.getTime(),
+  );
+  const defaultDailyCapacity = boundedInteger(input.providerData.maxEventsPerDay, 1, 100) ?? 1;
+  const override = dateCapacityOverride(input.providerData, input.dateKey);
+  const dailyCapacity = override ?? defaultDailyCapacity;
+  return {
+    onlineEventCount,
+    walkInCount,
+    specialOfferHoldCount,
+    occupiedSlots: onlineEventCount + walkInCount + specialOfferHoldCount,
+    dailyCapacity,
+    defaultDailyCapacity,
+    dateCapacityOverride: override,
+  };
 }
 
 export function walkInReservationCount(

@@ -93,6 +93,16 @@ export function resolveNotificationDestination(
 
   if (
     role === "provider" &&
+    (type === "booking_change_requested" ||
+      type === "booking_change_withdrawn")
+  ) {
+    return relatedId
+      ? `/provider/bookings?request=${encodeURIComponent(relatedId)}`
+      : "/provider/bookings";
+  }
+
+  if (
+    role === "provider" &&
     (type === "provider_immediate_fund_rejected" ||
       type === "provider_immediate_fund_approved")
   ) {

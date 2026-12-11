@@ -56,7 +56,7 @@ export function buildCalendarDates(month: string, providerData: Record<string, u
       ["PROVIDER_NOT_OPERATIONAL", "PROVIDER_SCHEDULE_INVALID", "OUTSIDE_OPERATING_DAY",
         "BLOCKED_DATE", "LEAD_TIME_NOT_MET"].includes(issue.code));
     const walkIns = walkInReservationCount(providerData, key);
-    const capacity = dailyEventCapacity(providerData);
+    const capacity = dailyEventCapacity(providerData, key);
     const committed = occupied.filter((record) =>
       ["confirmed", "in_progress", "completed"].includes(String(record.status)));
     const state: CalendarState | null = countOnlineEvents(committed) + walkIns >= capacity ? "booked" :

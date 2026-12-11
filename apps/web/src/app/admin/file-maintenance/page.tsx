@@ -35,7 +35,7 @@ function parseFileMaintenanceTab(
 
 export default async function AdminFileMaintenancePage({
   searchParams,
-}: AdminFileMaintenancePageProps = {}) {
+}: AdminFileMaintenancePageProps) {
   await requireAdmin();
   await ensureDocumentCatalog();
   const resolvedParams = searchParams ? await searchParams : undefined;

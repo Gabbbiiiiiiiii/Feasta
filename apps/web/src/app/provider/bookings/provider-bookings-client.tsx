@@ -167,8 +167,13 @@ export function ProviderBookingsClient({
       headerClassName: "min-w-[9rem]",
       cellClassName: "min-w-[9rem] max-w-[14rem] align-top overflow-hidden",
       cell: (booking) => (
-        <div className="relative isolate max-w-full">
+        <div className="relative isolate grid max-w-full gap-1">
           <ProviderBookingStatus booking={booking} />
+          {booking.activeChangeRequestId ? (
+            <span className="inline-flex w-fit max-w-full rounded-full border border-warning/40 bg-warning/10 px-2.5 py-0.5 text-[11px] font-bold text-warning">
+              Change request pending
+            </span>
+          ) : null}
         </div>
       ),
     },
@@ -452,6 +457,12 @@ export function ProviderBookingsClient({
           setResolutionNote("");
           setLifecycleAction("cancel_overdue");
         }}
+        onBookingChangeResolved={async () => {
+          await Promise.all([
+            loadPage(filters, cursorHistory, pageNumber),
+            refreshSelectedBooking(),
+          ]);
+        }}
       />
 
       <ConfirmationDialog
@@ -610,7 +621,14 @@ function BookingMobileCard({
           <h3 className="truncate font-bold">{booking.customerDisplayName}</h3>
           <p className="mt-1 text-sm text-muted-foreground">{formatLabel(booking.eventType)} · Online Booking</p>
         </div>
-        <ProviderBookingStatus booking={booking} />
+        <div className="grid justify-items-end gap-1">
+          <ProviderBookingStatus booking={booking} />
+          {booking.activeChangeRequestId ? (
+            <span className="inline-flex rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-[11px] font-bold text-warning">
+              Change request pending
+            </span>
+          ) : null}
+        </div>
       </div>
       <dl className="grid grid-cols-2 gap-3 text-sm">
         <div>

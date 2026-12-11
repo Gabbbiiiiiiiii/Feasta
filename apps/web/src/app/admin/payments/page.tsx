@@ -26,7 +26,7 @@ function parsePaymentsTab(
 
 export default async function AdminPaymentsPage({
   searchParams,
-}: AdminPaymentsPageProps = {}) {
+}: AdminPaymentsPageProps) {
   await requireRole(["admin"]);
   const resolvedParams = searchParams ? await searchParams : undefined;
   const initialTab = parsePaymentsTab(resolvedParams?.tab);

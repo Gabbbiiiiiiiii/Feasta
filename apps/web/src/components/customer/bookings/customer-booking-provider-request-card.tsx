@@ -42,6 +42,7 @@ type CustomerBookingProviderRequestCardProps = {
   messageAction?: ReactNode;
   providerAction?: ReactNode;
   reviewAction?: ReactNode;
+  changeRequestPanel?: ReactNode;
   cancellationStatus?: ReactNode;
   cancellationAction?: ReactNode;
   complaintAction?: ReactNode;
@@ -59,6 +60,7 @@ function CustomerBookingProviderRequestCard({
   messageAction,
   providerAction,
   reviewAction,
+  changeRequestPanel,
   cancellationStatus,
   cancellationAction,
   complaintAction,
@@ -361,6 +363,7 @@ function CustomerBookingProviderRequestCard({
         </div>
       ) : null}
       {reviewAction}
+      {changeRequestPanel}
       {cancellationStatus}
       {!initialPaymentReview && request.status !== "expired" ? cancellationAction : null}
       {complaintAction}

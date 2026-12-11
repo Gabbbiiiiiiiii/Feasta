@@ -19,6 +19,8 @@ export const FIRESTORE_COLLECTIONS = {
   providerRequests: "providerRequests",
   providerRequestCancellationRequests:
     "providerRequestCancellationRequests",
+  providerRequestChangeRequests:
+    "providerRequestChangeRequests",
   payments: "payments",
 
   chatRooms: "chatRooms",
@@ -28,6 +30,7 @@ export const FIRESTORE_COLLECTIONS = {
 
   complaints: "complaints",
   reports: "reports",
+  adminReportArchives: "adminReportArchives",
   adminLogs: "adminLogs",
   announcements: "announcements",
 

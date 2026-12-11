@@ -1,6 +1,6 @@
 "use client";
 
-import type {CustomerPaymentChoice} from "@feasta/shared-types";
+import type {BookingChangeStatusResponse, CustomerPaymentChoice} from "@feasta/shared-types";
 
 import {
   Building2,
@@ -30,6 +30,8 @@ import {CustomerBookingPaymentAction} from "./customer-booking-payment-action";
 import {CustomerCancellationAction} from "./customer-cancellation-action";
 import {CustomerBookingCancellationDialog} from "@/components/customer/bookings/customer-booking-cancellation-dialog";
 import {CustomerBookingCancellationStatus} from "@/components/customer/bookings/customer-booking-cancellation-status";
+import {CustomerBookingChangeDialog} from "@/components/customer/bookings/customer-booking-change-dialog";
+import {CustomerBookingChangeStatus} from "@/components/customer/bookings/customer-booking-change-status";
 import {CustomerBookingProviderRequestCard} from "@/components/customer/bookings/customer-booking-provider-request-card";
 import {CustomerBookingReviewDialog} from "@/components/customer/bookings/customer-booking-review-dialog";
 import {CustomerBookingComplaintAction} from "./customer-booking-complaint-action";
@@ -69,9 +71,15 @@ function CustomerBookingDetailContent({
     useState<string | null>(null);
   const [selectedCancellationTriggerId, setSelectedCancellationTriggerId] =
     useState<string | null>(null);
+  const [selectedChangeStatusData, setSelectedChangeStatusData] =
+    useState<BookingChangeStatusResponse | null>(null);
+  const [selectedChangeTriggerId, setSelectedChangeTriggerId] =
+    useState<string | null>(null);
+  const [changeRefreshTokens, setChangeRefreshTokens] =
+    useState<Readonly<Record<string, number>>>({});
   const realtime = useBookingChanges([booking], async () => {
     startRefresh(() => router.refresh());
-  }, refreshPending || paymentRequestId !== null || selectedReviewRequestId !== null || selectedCancellationRequestId !== null);
+  }, refreshPending || paymentRequestId !== null || selectedReviewRequestId !== null || selectedCancellationRequestId !== null || selectedChangeStatusData !== null);
   const [cancellationRefreshTokens, setCancellationRefreshTokens] =
     useState<Readonly<Record<string, number>>>({});
   const cancellationTriggerPrefix = useId();
@@ -231,6 +239,31 @@ function CustomerBookingDetailContent({
                   reviewed: reviewedRequestIds.has(request.providerRequestId),
                   onReview: setSelectedReviewRequestId,
                 })}
+                changeRequestPanel={
+                  SAFE_DOCUMENT_ID.test(request.providerRequestId) &&
+                  request.id === request.providerRequestId &&
+                  request.mainEventId === booking.id ? (
+                    <CustomerBookingChangeStatus
+                      providerRequestId={request.providerRequestId}
+                      requestStatus={request.status}
+                      refreshToken={changeRefreshTokens[request.providerRequestId] ?? 0}
+                      triggerId={`${cancellationTriggerPrefix}-change-${index}`}
+                      canMessageProvider={canMessageProviderRequest(request, booking)}
+                      onOpenDialog={(data) => {
+                        setSelectedChangeTriggerId(`${cancellationTriggerPrefix}-change-${index}`);
+                        setSelectedChangeStatusData(data);
+                      }}
+                      onMessageProvider={() => openMessaging(request.providerRequestId)}
+                      onStatusChanged={() => {
+                        setChangeRefreshTokens((current) => ({
+                          ...current,
+                          [request.providerRequestId]: (current[request.providerRequestId] ?? 0) + 1,
+                        }));
+                        startRefresh(() => router.refresh());
+                      }}
+                    />
+                  ) : undefined
+                }
                 cancellationStatus={canonicalCancellationStatusForRequest({
                   request,
                   bookingId: booking.id,
@@ -291,6 +324,23 @@ function CustomerBookingDetailContent({
             }));
           }}
           restoreFocusId={selectedCancellationTriggerId ?? undefined}
+        />
+      ) : null}
+
+      {selectedChangeStatusData ? (
+        <CustomerBookingChangeDialog
+          key={selectedChangeStatusData.providerRequestId}
+          statusData={selectedChangeStatusData}
+          onClose={() => setSelectedChangeStatusData(null)}
+          onSubmitted={() => {
+            const reqId = selectedChangeStatusData.providerRequestId;
+            setChangeRefreshTokens((current) => ({
+              ...current,
+              [reqId]: (current[reqId] ?? 0) + 1,
+            }));
+            startRefresh(() => router.refresh());
+          }}
+          restoreFocusId={selectedChangeTriggerId ?? undefined}
         />
       ) : null}
     </div>

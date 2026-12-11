@@ -20,6 +20,20 @@ import type {
   AdminReportModuleRequest,
 } from "@/lib/admin/reports/admin-report-modules-types";
 import {
+  createAdminReportArchive,
+  deleteAdminReportArchive,
+  getAdminReportArchiveDetail,
+  listAdminReportArchives,
+} from "@/lib/admin/reports/admin-report-archive-service";
+import type {
+  AdminReportArchiveDetail,
+  AdminReportArchiveListFilters,
+  AdminReportArchiveListItem,
+  AdminReportArchiveListPayload,
+  CreateAdminReportArchiveInput,
+  DeleteAdminReportArchiveResult,
+} from "@/lib/admin/reports/admin-report-archive-types";
+import {
   getAdminReport,
 } from "@/lib/admin/reports/admin-report-service";
 import type {
@@ -31,6 +45,30 @@ export async function loadAdminReportModuleAction(
   request: AdminReportModuleRequest,
 ): Promise<AdminReportModulePayload> {
   return getAdminReportModule(request);
+}
+
+export async function loadAdminReportArchivesAction(
+  filters: Partial<AdminReportArchiveListFilters> = {},
+): Promise<AdminReportArchiveListPayload> {
+  return listAdminReportArchives(filters);
+}
+
+export async function createAdminReportArchiveAction(
+  input: CreateAdminReportArchiveInput,
+): Promise<AdminReportArchiveListItem> {
+  return createAdminReportArchive(input);
+}
+
+export async function loadAdminReportArchiveDetailAction(
+  archiveId: string,
+): Promise<AdminReportArchiveDetail> {
+  return getAdminReportArchiveDetail(archiveId);
+}
+
+export async function deleteAdminReportArchiveAction(
+  archiveId: string,
+): Promise<DeleteAdminReportArchiveResult> {
+  return deleteAdminReportArchive(archiveId);
 }
 
 export async function loadAdminReportAction(

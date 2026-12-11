@@ -17,6 +17,7 @@ class ProviderCalendar extends StatefulWidget {
     this.selectedDate,
     this.today,
     this.planningOnly = false,
+    this.allowUnavailableSelection = false,
   });
 
   final String providerId;
@@ -24,6 +25,7 @@ class ProviderCalendar extends StatefulWidget {
   final DateTime? selectedDate;
   final DateTime? today;
   final bool planningOnly;
+  final bool allowUnavailableSelection;
 
   @override
   State<ProviderCalendar> createState() => _ProviderCalendarState();
@@ -106,10 +108,15 @@ class _ProviderCalendarState extends State<ProviderCalendar> {
     return data?.status(date, today: today) ?? CalendarAvailability.unknown;
   }
 
-  bool selectable(DateTime date) =>
-      status(date) == CalendarAvailability.available ||
-      widget.planningOnly &&
-          calendarDateKey(date).compareTo(calendarDateKey(today)) > 0;
+  bool selectable(DateTime date) {
+    final isFuture = calendarDateKey(date).compareTo(calendarDateKey(today)) > 0;
+    if (!isFuture) return false;
+    final current = status(date);
+    if (current == CalendarAvailability.available) return true;
+    if (widget.planningOnly) return true;
+    return widget.allowUnavailableSelection &&
+        current != CalendarAvailability.unknown;
+  }
 
   Color color(CalendarAvailability state) => switch (state) {
     CalendarAvailability.available => AppColors.success,
@@ -329,6 +336,32 @@ class _ProviderCalendarState extends State<ProviderCalendar> {
                 ],
               ),
               const SizedBox(height: 12),
+              if (widget.allowUnavailableSelection &&
+                  selected != null &&
+                  status(selected!) != CalendarAvailability.available &&
+                  status(selected!) != CalendarAvailability.unknown)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.warningBorder.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppColors.warningBorder.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Text(
+                      'This date is currently ${status(selected!).label.toLowerCase()}. '
+                      'You can still send this request so the provider can check their capacity, or pick an Available date.',
+                      textAlign: TextAlign.center,
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.mainText,
+                      ),
+                    ),
+                  ),
+                ),
               const Text(
                 'Availability is checked again before booking.',
                 textAlign: TextAlign.center,

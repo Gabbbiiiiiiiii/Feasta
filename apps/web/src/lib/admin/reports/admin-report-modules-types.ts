@@ -20,6 +20,25 @@ export const ADMIN_REPORT_MODULE_IDS = [
 
 export type AdminReportModuleId = (typeof ADMIN_REPORT_MODULE_IDS)[number];
 
+export const ADMIN_REPORTS_WORKSPACE_TAB_IDS = [
+  ...ADMIN_REPORT_MODULE_IDS,
+  "archives",
+] as const;
+
+export type AdminReportsWorkspaceTabId =
+  (typeof ADMIN_REPORTS_WORKSPACE_TAB_IDS)[number];
+
+export type AdminReportArchiveExportMetadata = {
+  archiveId: string;
+  title: string;
+  archivedAt: string;
+  archivedByEmail: string;
+  retainUntilDateKey: string;
+  retainUntilLabel: string;
+  retentionStatusLabel: string;
+  notes?: string;
+};
+
 export const ADMIN_REPORT_MODULE_DATE_PRESETS = [
   "all_time",
   "today",
@@ -106,6 +125,9 @@ export type TotalRevenueReportRow = {
   reference: string;
   partyLabel: string;
   detailLabel: string;
+  grossInCentavos?: number;
+  refundedInCentavos?: number;
+  netRevenueInCentavos?: number;
   grossFormatted: string;
   refundedFormatted: string;
   netRevenueFormatted: string;
@@ -140,6 +162,10 @@ export type ServiceFeeReportRow = {
   customerName: string;
   providerName: string;
   paymentTypeLabel: string;
+  customerPaidInCentavos?: number;
+  feeEarnedInCentavos?: number;
+  feeRefundedInCentavos?: number;
+  netFeeInCentavos?: number;
   customerPaidFormatted: string;
   feeEarnedFormatted: string;
   feeRefundedFormatted: string;
@@ -174,6 +200,7 @@ export type ProviderSubscriptionReportRow = {
   rateLabel: string;
   methodLabel: string;
   periodLabel: string;
+  amountInCentavos?: number;
   amountFormatted: string;
   statusLabel: string;
   walletSyncLabel: string;
@@ -205,6 +232,8 @@ export type BookingReportRow = {
   providerNames: string;
   bookingStatusLabel: string;
   paymentStatusLabel: string;
+  paidInCentavos?: number;
+  refundedInCentavos?: number;
   paidFormatted: string;
   refundedFormatted: string;
 };
@@ -234,6 +263,7 @@ export type ProviderPerformanceReportRow = {
   totalBookings: number;
   completedEvents: number;
   cancelledBookings: number;
+  acceptanceRate?: number;
   acceptanceRateFormatted: string;
   ratingLabel: string;
   ratingAverage: number;
@@ -370,6 +400,19 @@ export function parseAdminReportModuleTab(
   return "total_revenue";
 }
 
+export function parseAdminReportsWorkspaceTab(
+  raw: string | string[] | undefined,
+): AdminReportsWorkspaceTabId {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (
+    typeof value === "string" &&
+    (ADMIN_REPORTS_WORKSPACE_TAB_IDS as readonly string[]).includes(value)
+  ) {
+    return value as AdminReportsWorkspaceTabId;
+  }
+  return "total_revenue";
+}
+
 export function defaultAdminReportModuleRequest(
   moduleId: AdminReportModuleId,
 ): AdminReportModuleRequest {
@@ -445,7 +488,41 @@ export function shortenAdminReportReference(value: string): string {
     : reference;
 }
 
+function applyArchiveMetadataToPrintableSpec(
+  spec: PrintableReportSpec,
+  archiveMetadata?: AdminReportArchiveExportMetadata,
+): PrintableReportSpec {
+  if (!archiveMetadata) return spec;
+  const archivedDateLabel = (() => {
+    const parsed = new Date(archiveMetadata.archivedAt);
+    if (Number.isNaN(parsed.getTime())) return archiveMetadata.archivedAt;
+    return new Intl.DateTimeFormat("en-PH", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "Asia/Manila",
+    }).format(parsed);
+  })();
+  return {
+    ...spec,
+    fileSlug: `${spec.fileSlug}-archive-${archiveMetadata.archiveId.slice(0, 8)}`,
+    title: `${spec.title} (Archived Snapshot)`,
+    filterSummary: `${spec.filterSummary} | Archived: ${archivedDateLabel} | Retain until: ${archiveMetadata.retainUntilLabel}`,
+    footerLabel: `FEASTA Archived Revenue Report (${archiveMetadata.archiveId}) - Retain until ${archiveMetadata.retainUntilLabel}`,
+  };
+}
+
 export function buildPrintableReportSpec(
+  payload: AdminReportModulePayload,
+  archiveMetadata?: AdminReportArchiveExportMetadata,
+): PrintableReportSpec {
+  return applyArchiveMetadataToPrintableSpec(
+    buildBasePrintableReportSpec(payload),
+    archiveMetadata,
+  );
+}
+
+function buildBasePrintableReportSpec(
   payload: AdminReportModulePayload,
 ): PrintableReportSpec {
   switch (payload.module) {

@@ -16,6 +16,7 @@ export declare const FIRESTORE_COLLECTIONS: {
     readonly mainEvents: "mainEvents";
     readonly providerRequests: "providerRequests";
     readonly providerRequestCancellationRequests: "providerRequestCancellationRequests";
+    readonly providerRequestChangeRequests: "providerRequestChangeRequests";
     readonly payments: "payments";
     readonly chatRooms: "chatRooms";
     readonly reviews: "reviews";
@@ -23,6 +24,7 @@ export declare const FIRESTORE_COLLECTIONS: {
     readonly notifications: "notifications";
     readonly complaints: "complaints";
     readonly reports: "reports";
+    readonly adminReportArchives: "adminReportArchives";
     readonly adminLogs: "adminLogs";
     readonly announcements: "announcements";
     readonly bookingRecoveryOffers: "bookingRecoveryOffers";

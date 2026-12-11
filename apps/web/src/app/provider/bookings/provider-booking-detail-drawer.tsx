@@ -19,6 +19,7 @@ import {
 
 import {DetailDrawer} from "@/components/data";
 import {DetailReviewLoadingSkeleton} from "@/components/feedback/detail-review-loading-skeleton";
+import {ProviderBookingChangeReviewPanel} from "@/components/provider/bookings/provider-booking-change-review-panel";
 import {CopyTextButton} from "@/components/shared/copy-text-button";
 import {PriceDisplay} from "@/components/shared/price-display";
 import {StatusBadge} from "@/components/shared/status-badge";
@@ -45,6 +46,7 @@ type ProviderBookingDetailDrawerProps = {
   onPreparationStarted?: () => void;
   onConfirmDirectBalance?: () => void;
   onCancelOverdue?: () => void;
+  onBookingChangeResolved?: () => void | Promise<void>;
 };
 
 const noop = () => {};
@@ -64,6 +66,7 @@ export function ProviderBookingDetailDrawer({
   onPreparationStarted = noop,
   onConfirmDirectBalance,
   onCancelOverdue,
+  onBookingChangeResolved,
 }: ProviderBookingDetailDrawerProps) {
   const booking = useProviderBookingPresentation(canonicalBooking);
   const headerEvidence = booking
@@ -327,6 +330,16 @@ export function ProviderBookingDetailDrawer({
         </div>
       ) : booking ? (
         <div className="grid gap-5">
+          <div data-print-hidden="" className="print:hidden">
+            <ProviderBookingChangeReviewPanel
+              key={booking.providerRequestId}
+              providerRequestId={booking.providerRequestId}
+              bookingStatus={booking.providerRequestStatus}
+              activeChangeRequestId={booking.activeChangeRequestId}
+              latestChangeRequestStatus={booking.latestChangeRequestStatus}
+              onChangeResolved={onBookingChangeResolved ?? noop}
+            />
+          </div>
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] print:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
             <div className="grid gap-5">
               <section className="grid gap-5 rounded-2xl border border-border bg-card p-5 shadow-card">

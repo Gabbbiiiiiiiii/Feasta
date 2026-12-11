@@ -23,6 +23,7 @@ import 'payment_required_screen.dart';
 import 'recovery_offers_screen.dart';
 import 'review_screen.dart';
 import 'booking_complaint_action.dart';
+import 'customer_booking_change_status_card.dart';
 import 'independent_booking_display.dart';
 import 'customer_cancellation_dialog.dart';
 import 'customer_payment_receipt_screen.dart';
@@ -2129,6 +2130,28 @@ class ActionButtons extends StatelessWidget {
         ),
 
         const SizedBox(height: AppSpacing.md),
+
+        if (booking.status == BookingStatus.confirmed &&
+            booking.providerRequestIds.isNotEmpty) ...[
+          CustomerBookingChangeStatusCard(
+            key: ValueKey('booking-change-${booking.providerRequestIds.first}'),
+            providerRequestId: booking.providerRequestIds.first,
+            isConfirmed: true,
+            onMessageProvider: (_) async {
+              if (!context.mounted) return;
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ChatScreen(
+                    booking: booking,
+                    currentRole: UserRoles.customer,
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
 
         FeastaSecondaryButton(
           label: 'Chat with Provider',

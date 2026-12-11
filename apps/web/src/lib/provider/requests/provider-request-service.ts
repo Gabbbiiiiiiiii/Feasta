@@ -49,7 +49,7 @@ const COLLECTIONS = {
 const PAGE_SIZE = 10;
 const SCAN_BATCH_SIZE = 30;
 const MAX_FILTER_SCAN = 150;
-const FILTERS = ["all", "new", "accepted", "rejected", "cancelled"];
+const FILTERS = ["all", "new", "change_requests", "accepted", "rejected", "cancelled"];
 
 /** Post-accept live request statuses shown under the Active (`accepted`) filter. */
 const ACTIVE_REQUEST_STATUSES = new Set<ProviderRequestStatus>([
@@ -77,6 +77,9 @@ function matchesRequestStatusFilter(
   if (filters.status === "new") {
     return current && dashboardMatches("new", data, parent, now);
   }
+  if (filters.status === "change_requests") {
+    return Boolean(request.activeChangeRequestId) || data.latestChangeRequestStatus === "pending";
+  }
   if (filters.status === "accepted") {
     return ACTIVE_REQUEST_STATUSES.has(request.status);
   }
@@ -93,11 +96,14 @@ export async function getProviderRequestPage(input: Partial<ProviderRequestFilte
   const needsScan =
     Boolean(filters.search) ||
     filters.status === "new" ||
+    filters.status === "change_requests" ||
     filters.status === "accepted";
   const batchSize = needsScan ? SCAN_BATCH_SIZE : PAGE_SIZE + 1;
   let base = adminDb.collection(COLLECTIONS.providerRequests).where("providerId", "==", providerId);
   if (filters.status === "new") {
     base = base.where("status", "==", "pending");
+  } else if (filters.status === "change_requests") {
+    base = base.where("status", "==", "confirmed");
   } else if (filters.status !== "all" && filters.status !== "accepted") {
     base = base.where("status", "==", filters.status);
   }
@@ -334,6 +340,11 @@ function mapProviderRequest(
       data.activeCancellationRequestId == null && data.approvedCancellationRequestId == null &&
       data.refundExecutionLock == null && data.reconciliationRequired !== true,
     id: document.id,
+    activeChangeRequestId:
+      typeof data.activeChangeRequestId === "string" &&
+      data.activeChangeRequestId.trim().length > 0
+        ? data.activeChangeRequestId.trim()
+        : null,
 
     mainEventId,
 

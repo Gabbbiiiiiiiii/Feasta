@@ -581,6 +581,19 @@ function mapProviderBooking(
     cancellationReason: optionalText(request.cancellationReason, 500),
     cancellationActor: optionalText(request.cancellationActor, 80),
     cancellationCutoff: parseBookingCancellationCutoffView(request.cancellationPolicySnapshot),
+    activeChangeRequestId: optionalDocumentId(request.activeChangeRequestId),
+    latestChangeRequestStatus:
+      ["pending", "approved", "declined", "withdrawn", "expired"].includes(
+        String(request.latestChangeRequestStatus ?? ""),
+      )
+        ? (request.latestChangeRequestStatus as ProviderBooking["latestChangeRequestStatus"])
+        : null,
+    rescheduleCount:
+      typeof request.rescheduleCount === "number" &&
+      Number.isSafeInteger(request.rescheduleCount) &&
+      request.rescheduleCount >= 0
+        ? request.rescheduleCount
+        : 0,
     refundEligibility: {...mapRefundEligibility(request, requestStatus, payment),
       reconciliationLocked: mapRefundEligibility(request, requestStatus, payment).reconciliationLocked || lifecycleEvidence(mainEvent).reconciliation,
       activeCancellationLocked: mapRefundEligibility(request, requestStatus, payment).activeCancellationLocked || lifecycleEvidence(mainEvent).cancellation,

@@ -1,11 +1,11 @@
 "use client";
 
 import {
+  Archive,
   Award,
   CalendarDays,
   CircleDollarSign,
   Crown,
-  FileDown,
   Printer,
   ReceiptText,
   RotateCcw,
@@ -22,6 +22,10 @@ import {
 import type {MainEventStatus} from "@feasta/shared-types";
 
 import {
+  createAdminReportArchiveAction,
+  deleteAdminReportArchiveAction,
+  loadAdminReportArchiveDetailAction,
+  loadAdminReportArchivesAction,
   loadAdminReportBookingDetailsAction,
   loadAdminReportModuleAction,
   loadAdminReportPaymentDetailsAction,
@@ -29,6 +33,10 @@ import {
 import {BookingDetailsDrawer} from "@/components/admin/bookings/booking-details-drawer";
 import {PaymentDetailsDrawer} from "@/components/admin/payments/payment-details-drawer";
 import {paymentReferenceLabel} from "@/components/admin/payments/payment-formatters";
+import {AdminReportArchiveDetailsDrawer} from "@/components/admin/reports/admin-report-archive-details-drawer";
+import {AdminReportArchivesPanel} from "@/components/admin/reports/admin-report-archives-panel";
+import {AdminReportExportMenu} from "@/components/admin/reports/admin-report-export-menu";
+import {ArchiveRevenueReportDialog} from "@/components/admin/reports/archive-revenue-report-dialog";
 import {
   ReportRecordDetailsDrawer,
   type SelectedReportRecordDetail,
@@ -36,8 +44,10 @@ import {
 import {CursorPagination} from "@/components/data/cursor-pagination";
 import {DataTable, type DataTableColumn} from "@/components/data/data-table";
 import {TableLoadingSkeleton} from "@/components/feedback/application-states";
+import {feastaToast} from "@/components/feedback/toast";
 import {PhilippineDateInput} from "@/components/forms/philippine-date-input";
 import {PageHeading} from "@/components/layout/page-heading";
+import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {filledRatingStarClassName} from "@/components/ui/rating-styles";
@@ -67,6 +77,7 @@ import {
   type AdminReportModuleId,
   type AdminReportModulePayload,
   type AdminReportModuleRequest,
+  type AdminReportsWorkspaceTabId,
   type BookingReportRow,
   type BookingsReportFilters,
   type BookingsReportPayload,
@@ -91,15 +102,32 @@ import {
   type UsersDirectoryReportRow,
   type UsersDirectoryRoleFilter,
 } from "@/lib/admin/reports/admin-report-modules-types";
+import {
+  archiveExportMetadataFromItem,
+  DEFAULT_ADMIN_REPORT_ARCHIVE_FILTERS,
+  isArchivableAdminReportModule,
+  type AdminReportArchiveDetail,
+  type AdminReportArchiveListFilters,
+  type AdminReportArchiveListItem,
+  type AdminReportArchiveListPayload,
+  type AdminReportArchiveRetentionInput,
+  type ArchivableAdminReportPayload,
+  type CreateAdminReportArchiveInput,
+} from "@/lib/admin/reports/admin-report-archive-types";
 import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
 import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
+import {
+  downloadSubModuleReportCsv,
+  downloadSubModuleReportExcel,
+} from "@/lib/admin/reports/admin-report-spreadsheet";
+import {DEFAULT_REVENUE_REPORT_RETENTION_YEARS} from "@/lib/admin/settings/admin-report-retention-policy-types";
 import {computeTotalPages, formatPageLabel} from "@/lib/pagination";
 import {cn} from "@/lib/utils";
 
 const PAGE_SIZE = 10;
 
 type ReportTabMeta = {
-  id: AdminReportModuleId;
+  id: AdminReportsWorkspaceTabId;
   label: string;
   description: string;
   Icon: typeof ReceiptText;
@@ -147,6 +175,13 @@ const REPORT_TABS: readonly ReportTabMeta[] = [
     description:
       "Registered FEASTA customer and provider accounts. Bookings / requests counts customer bookings and provider requests.",
     Icon: Users,
+  },
+  {
+    id: "archives",
+    label: "Archives",
+    description:
+      "Immutable archived revenue report snapshots with retention locks. Export snapshots at any time, or permanently delete them once their retention date passes.",
+    Icon: Archive,
   },
 ];
 
@@ -218,25 +253,43 @@ type ModulePayloadMap = {
 
 type AdminReportsWorkspaceClientProps = {
   initialServiceFees?: ServiceFeesReportPayload;
-  initialTab?: AdminReportModuleId;
+  initialTab?: AdminReportsWorkspaceTabId;
   initialPayload?: AdminReportModulePayload;
+  initialArchives?: AdminReportArchiveListPayload;
+  initialDefaultRetentionYears?: number;
 };
 
 export function AdminReportsWorkspaceClient({
   initialServiceFees,
   initialTab,
   initialPayload,
+  initialArchives,
+  initialDefaultRetentionYears = DEFAULT_REVENUE_REPORT_RETENTION_YEARS,
 }: AdminReportsWorkspaceClientProps) {
   const seedPayload = initialPayload ?? initialServiceFees;
-  const resolvedInitialTab: AdminReportModuleId =
+  const resolvedInitialTab: AdminReportsWorkspaceTabId =
     initialTab ?? seedPayload?.module ?? "total_revenue";
 
   const [activeTab, setActiveTab] =
-    useState<AdminReportModuleId>(resolvedInitialTab);
+    useState<AdminReportsWorkspaceTabId>(resolvedInitialTab);
   const [amountsVisible, setAmountsVisible] = useState(false);
   const [payloads, setPayloads] = useState<ModulePayloadMap>(() =>
     seedPayload ? {[seedPayload.module]: seedPayload} : {},
   );
+  const [defaultRetentionYears, setDefaultRetentionYears] = useState<number>(
+    initialArchives?.defaultRetentionYears ?? initialDefaultRetentionYears,
+  );
+  const [archivesPayload, setArchivesPayload] =
+    useState<AdminReportArchiveListPayload | null>(initialArchives ?? null);
+  const [archivesFilters, setArchivesFilters] =
+    useState<AdminReportArchiveListFilters>(
+      initialArchives?.filters ?? DEFAULT_ADMIN_REPORT_ARCHIVE_FILTERS,
+    );
+  const [archivesLoading, setArchivesLoading] = useState(false);
+  const [archivesError, setArchivesError] = useState<string | undefined>(
+    undefined,
+  );
+  const [archivesPageIndex, setArchivesPageIndex] = useState(0);
 
   const [totalRevenueFilters, setTotalRevenueFilters] =
     useState<TotalRevenueReportFilters>(
@@ -290,11 +343,33 @@ export function AdminReportsWorkspaceClient({
     Partial<Record<AdminReportModuleId, string>>
   >({});
   const [actionError, setActionError] = useState<string | null>(null);
-  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<
+    "excel" | "pdf" | null
+  >(null);
   const [loadingTab, setLoadingTab] = useState<AdminReportModuleId | null>(
     null,
   );
-  const isPending = loadingTab === activeTab;
+  const isPending =
+    activeTab === "archives" ? archivesLoading : loadingTab === activeTab;
+
+  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const [archiveSubmitting, setArchiveSubmitting] = useState(false);
+  const [archiveSubmitError, setArchiveSubmitError] = useState<string | null>(
+    null,
+  );
+  const [selectedArchiveForDrawer, setSelectedArchiveForDrawer] =
+    useState<AdminReportArchiveListItem | null>(null);
+  const [archiveDrawerOpen, setArchiveDrawerOpen] = useState(false);
+  const [archiveDetail, setArchiveDetail] =
+    useState<AdminReportArchiveDetail | null>(null);
+  const [archiveDetailLoading, setArchiveDetailLoading] = useState(false);
+  const [archiveDetailError, setArchiveDetailError] = useState<string | null>(
+    null,
+  );
+  const [busyArchiveId, setBusyArchiveId] = useState<string | null>(null);
+  const [pendingDeleteArchive, setPendingDeleteArchive] =
+    useState<AdminReportArchiveListItem | null>(null);
+  const [deleteArchiveSubmitting, setDeleteArchiveSubmitting] = useState(false);
 
   const [selectedFeeRow, setSelectedFeeRow] =
     useState<ServiceFeeReportRow | null>(null);
@@ -323,6 +398,8 @@ export function AdminReportsWorkspaceClient({
 
   const paymentDetailRequestId = useRef(0);
   const bookingDetailRequestId = useRef(0);
+  const archivesRequestId = useRef(0);
+  const archiveDetailRequestId = useRef(0);
 
   const requestCounter = useRef<Record<AdminReportModuleId, number>>({
     total_revenue: 0,
@@ -333,7 +410,7 @@ export function AdminReportsWorkspaceClient({
     users: 0,
   });
   const tabRefs = useRef<
-    Record<AdminReportModuleId, HTMLButtonElement | null>
+    Record<AdminReportsWorkspaceTabId, HTMLButtonElement | null>
   >({
     total_revenue: null,
     service_fees: null,
@@ -341,7 +418,39 @@ export function AdminReportsWorkspaceClient({
     bookings: null,
     providers: null,
     users: null,
+    archives: null,
   });
+
+  const fetchArchives = useCallback(
+    (filters: AdminReportArchiveListFilters) => {
+      const reqId = ++archivesRequestId.current;
+      setArchivesError(undefined);
+      setActionError(null);
+      setArchivesLoading(true);
+
+      void loadAdminReportArchivesAction(filters)
+        .then((result) => {
+          if (archivesRequestId.current !== reqId) return;
+          setArchivesPayload(result);
+          setDefaultRetentionYears(result.defaultRetentionYears);
+          setArchivesPageIndex(0);
+        })
+        .catch((err: unknown) => {
+          if (archivesRequestId.current !== reqId) return;
+          setArchivesError(
+            err instanceof Error && err.message.trim()
+              ? err.message
+              : "Archived reports could not be loaded. Please try again.",
+          );
+        })
+        .finally(() => {
+          if (archivesRequestId.current === reqId) {
+            setArchivesLoading(false);
+          }
+        });
+    },
+    [],
+  );
 
   const fetchModule = useCallback((request: AdminReportModuleRequest) => {
     const tab = request.module;
@@ -407,11 +516,14 @@ export function AdminReportsWorkspaceClient({
   const closeAllDetailDrawers = useCallback(() => {
     paymentDetailRequestId.current += 1;
     bookingDetailRequestId.current += 1;
+    archiveDetailRequestId.current += 1;
     setPaymentDrawerOpen(false);
     setPaymentDetailsLoading(false);
     setBookingDrawerOpen(false);
     setBookingDetailsLoading(false);
     setReportRecordDrawerOpen(false);
+    setArchiveDrawerOpen(false);
+    setArchiveDetailLoading(false);
   }, []);
 
   const openPaymentDetails = useCallback((row: ServiceFeeReportRow) => {
@@ -494,16 +606,69 @@ export function AdminReportsWorkspaceClient({
     [],
   );
 
+  const openArchiveDetails = useCallback(
+    (archive: AdminReportArchiveListItem) => {
+      const reqId = ++archiveDetailRequestId.current;
+      setSelectedArchiveForDrawer(archive);
+      setArchiveDetail(null);
+      setArchiveDetailError(null);
+      setArchiveDetailLoading(true);
+      setArchiveDrawerOpen(true);
+
+      void loadAdminReportArchiveDetailAction(archive.archiveId)
+        .then((result) => {
+          if (archiveDetailRequestId.current !== reqId) return;
+          setArchiveDetail(result);
+        })
+        .catch((err: unknown) => {
+          if (archiveDetailRequestId.current !== reqId) return;
+          setArchiveDetailError(
+            err instanceof Error && err.message.trim()
+              ? err.message
+              : "Archived snapshot details could not be loaded. Please try again.",
+          );
+        })
+        .finally(() => {
+          if (archiveDetailRequestId.current === reqId) {
+            setArchiveDetailLoading(false);
+          }
+        });
+    },
+    [],
+  );
+
+  const handleArchiveDrawerOpenChange = useCallback((open: boolean) => {
+    setArchiveDrawerOpen(open);
+    if (!open) {
+      archiveDetailRequestId.current += 1;
+      setArchiveDetailLoading(false);
+    }
+  }, []);
+
   const selectTab = useCallback(
-    (tab: AdminReportModuleId) => {
+    (tab: AdminReportsWorkspaceTabId) => {
       closeAllDetailDrawers();
       setActiveTab(tab);
       setActionError(null);
+      if (tab === "archives") {
+        if (!archivesPayload) {
+          fetchArchives(archivesFilters);
+        }
+        return;
+      }
       if (!payloads[tab]) {
         fetchModule(currentRequestForTab(tab));
       }
     },
-    [closeAllDetailDrawers, currentRequestForTab, fetchModule, payloads],
+    [
+      archivesFilters,
+      archivesPayload,
+      closeAllDetailDrawers,
+      currentRequestForTab,
+      fetchArchives,
+      fetchModule,
+      payloads,
+    ],
   );
 
   const handleTabKeyDown = (
@@ -529,6 +694,10 @@ export function AdminReportsWorkspaceClient({
   };
 
   const applyActiveFilters = () => {
+    if (activeTab === "archives") {
+      fetchArchives(archivesFilters);
+      return;
+    }
     const request = currentRequestForTab(activeTab);
     if (
       request.module !== "users" &&
@@ -546,6 +715,11 @@ export function AdminReportsWorkspaceClient({
   };
 
   const resetActiveFilters = () => {
+    if (activeTab === "archives") {
+      setArchivesFilters(DEFAULT_ADMIN_REPORT_ARCHIVE_FILTERS);
+      fetchArchives(DEFAULT_ADMIN_REPORT_ARCHIVE_FILTERS);
+      return;
+    }
     switch (activeTab) {
       case "total_revenue":
         setTotalRevenueFilters(DEFAULT_TOTAL_REVENUE_FILTERS);
@@ -595,25 +769,68 @@ export function AdminReportsWorkspaceClient({
   const activeMeta =
     REPORT_TABS.find((tab) => tab.id === activeTab) ?? REPORT_TABS[0];
   const activePayload: AdminReportModulePayload | undefined =
-    payloads[activeTab];
-  const activeError = errorByTab[activeTab];
-  const activePageIndex = pageIndexByTab[activeTab];
+    activeTab === "archives" ? undefined : payloads[activeTab];
+  const activeError =
+    activeTab === "archives" ? undefined : errorByTab[activeTab];
+  const activePageIndex =
+    activeTab === "archives" ? archivesPageIndex : pageIndexByTab[activeTab];
+  const canArchiveActiveTab =
+    isArchivableAdminReportModule(activeTab) && Boolean(activePayload);
 
   const printableSpec = useMemo(
     () => (activePayload ? buildPrintableReportSpec(activePayload) : null),
     [activePayload],
   );
 
+  const hasUnappliedFilterChanges = useMemo(() => {
+    if (!activePayload || activeTab === "archives") return false;
+    const currentReq = currentRequestForTab(activeTab);
+    return (
+      JSON.stringify(currentReq.filters) !==
+      JSON.stringify(activePayload.filters)
+    );
+  }, [activePayload, activeTab, currentRequestForTab]);
+
+  const exportingLabel =
+    exportingFormat === "excel"
+      ? "Exporting Excel..."
+      : exportingFormat === "pdf"
+        ? "Exporting PDF..."
+        : null;
+
+  const handleExportExcel = async () => {
+    if (!activePayload) return;
+    setActionError(null);
+    setExportingFormat("excel");
+    try {
+      await downloadSubModuleReportExcel(activePayload);
+    } catch {
+      setActionError("The Excel report could not be generated. Please try again.");
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!activePayload) return;
+    setActionError(null);
+    try {
+      downloadSubModuleReportCsv(activePayload);
+    } catch {
+      setActionError("The CSV report could not be generated. Please try again.");
+    }
+  };
+
   const handleExportPdf = async () => {
     if (!printableSpec) return;
     setActionError(null);
-    setIsExportingPdf(true);
+    setExportingFormat("pdf");
     try {
       await downloadSubModuleReportPdf(printableSpec);
     } catch {
       setActionError("The PDF report could not be generated. Please try again.");
     } finally {
-      setIsExportingPdf(false);
+      setExportingFormat(null);
     }
   };
 
@@ -627,7 +844,143 @@ export function AdminReportsWorkspaceClient({
     }
   };
 
+  const handleSubmitArchive = async (values: {
+    title: string;
+    notes: string;
+    retention: AdminReportArchiveRetentionInput;
+  }) => {
+    if (!activePayload || !isArchivableAdminReportModule(activePayload.module)) {
+      return;
+    }
+    setArchiveSubmitError(null);
+    setArchiveSubmitting(true);
+    try {
+      const input = {
+        module: activePayload.module,
+        filters: activePayload.filters,
+        title: values.title,
+        notes: values.notes,
+        retention: values.retention,
+      } as CreateAdminReportArchiveInput;
+      const created = await createAdminReportArchiveAction(input);
+      setArchiveDialogOpen(false);
+      feastaToast.success(
+        `Archived "${created.title}" until ${created.retainUntilLabel}. View it in the Archives tab.`,
+      );
+      if (archivesPayload) {
+        fetchArchives(archivesFilters);
+      }
+    } catch (err: unknown) {
+      setArchiveSubmitError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : "This revenue report could not be archived. Please try again.",
+      );
+    } finally {
+      setArchiveSubmitting(false);
+    }
+  };
+
+  const runArchiveExport = async (
+    detail: AdminReportArchiveDetail,
+    format: "excel" | "csv" | "pdf" | "print",
+  ) => {
+    const metadata = archiveExportMetadataFromItem(detail.archive);
+    setActionError(null);
+    if (format === "excel") {
+      setExportingFormat("excel");
+      try {
+        await downloadSubModuleReportExcel(detail.payload, metadata);
+      } catch {
+        setActionError(
+          "The archived Excel report could not be generated. Please try again.",
+        );
+      } finally {
+        setExportingFormat(null);
+      }
+      return;
+    }
+    if (format === "csv") {
+      try {
+        downloadSubModuleReportCsv(detail.payload, metadata);
+      } catch {
+        setActionError(
+          "The archived CSV report could not be generated. Please try again.",
+        );
+      }
+      return;
+    }
+    const spec = buildPrintableReportSpec(detail.payload, metadata);
+    if (format === "pdf") {
+      setExportingFormat("pdf");
+      try {
+        await downloadSubModuleReportPdf(spec);
+      } catch {
+        setActionError(
+          "The archived PDF report could not be generated. Please try again.",
+        );
+      } finally {
+        setExportingFormat(null);
+      }
+      return;
+    }
+    try {
+      printSubModuleReport(spec);
+    } catch {
+      setActionError("Print preview could not be opened. Please try again.");
+    }
+  };
+
+  const handleExportArchiveRow = async (
+    archive: AdminReportArchiveListItem,
+    format: "excel" | "csv" | "pdf" | "print",
+  ) => {
+    setActionError(null);
+    setBusyArchiveId(archive.archiveId);
+    try {
+      const detail = await loadAdminReportArchiveDetailAction(archive.archiveId);
+      await runArchiveExport(detail, format);
+    } catch (err: unknown) {
+      setActionError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : "The archived report could not be loaded for export. Please try again.",
+      );
+    } finally {
+      setBusyArchiveId(null);
+    }
+  };
+
+  const handleConfirmDeleteArchive = async () => {
+    if (!pendingDeleteArchive || deleteArchiveSubmitting) return;
+    setDeleteArchiveSubmitting(true);
+    try {
+      const target = pendingDeleteArchive;
+      await deleteAdminReportArchiveAction(target.archiveId);
+      setPendingDeleteArchive(null);
+      if (selectedArchiveForDrawer?.archiveId === target.archiveId) {
+        setArchiveDrawerOpen(false);
+        setSelectedArchiveForDrawer(null);
+        setArchiveDetail(null);
+      }
+      feastaToast.success(`Deleted archived report "${target.title}".`);
+      fetchArchives(archivesFilters);
+    } catch (err: unknown) {
+      feastaToast.error(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : "This archived report could not be deleted.",
+      );
+    } finally {
+      setDeleteArchiveSubmitting(false);
+    }
+  };
+
   const setActivePageIndex = (nextIndex: number) => {
+    if (activeTab === "archives") {
+      setArchivesPageIndex(nextIndex);
+      return;
+    }
     setPageIndexByTab((current) => ({...current, [activeTab]: nextIndex}));
   };
 
@@ -636,7 +989,7 @@ export function AdminReportsWorkspaceClient({
       <PageHeading
         eyebrow="Administration"
         title="Reports"
-        description="Generate, export to PDF, and print structured FEASTA administrative reports."
+        description="Generate, export to Excel, CSV, or PDF, print, and archive FEASTA administrative reports."
       />
 
       <section
@@ -715,34 +1068,87 @@ export function AdminReportsWorkspaceClient({
                   onToggle={() => setAmountsVisible((current) => !current)}
                 />
               ) : null}
-              <Button
-                type="button"
-                size="compact"
-                disabled={!printableSpec || isPending || isExportingPdf}
-                onClick={() => {
-                  void handleExportPdf();
-                }}
-              >
-                <FileDown aria-hidden="true" className="size-4" />
-                {isExportingPdf ? "Exporting PDF..." : "Export PDF"}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="compact"
-                disabled={!printableSpec || isPending}
-                onClick={handlePrintValues}
-              >
-                <Printer aria-hidden="true" className="size-4" />
-                Print
-              </Button>
+              {activeTab !== "archives" ? (
+                <>
+                  <AdminReportExportMenu
+                    disabled={!printableSpec || isPending}
+                    exportingLabel={exportingLabel}
+                    onExportExcel={() => {
+                      void handleExportExcel();
+                    }}
+                    onExportCsv={handleExportCsv}
+                    onExportPdf={() => {
+                      void handleExportPdf();
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="compact"
+                    disabled={!printableSpec || isPending}
+                    onClick={handlePrintValues}
+                  >
+                    <Printer aria-hidden="true" className="size-4" />
+                    Print
+                  </Button>
+                  {isArchivableAdminReportModule(activeTab) ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="compact"
+                      disabled={!canArchiveActiveTab || isPending}
+                      onClick={() => {
+                        setArchiveSubmitError(null);
+                        setArchiveDialogOpen(true);
+                      }}
+                    >
+                      <Archive aria-hidden="true" className="size-4" />
+                      Archive report
+                    </Button>
+                  ) : null}
+                </>
+              ) : null}
             </div>
           </div>
 
-          <section
-            aria-label={`${activeMeta.label} filters`}
-            className="grid gap-4 rounded-xl border border-border/80 bg-secondary/35 p-4"
-          >
+          {activeTab === "archives" ? (
+            <>
+              {actionError ? (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-destructive/30 bg-destructive-subtle px-4 py-3 text-sm font-semibold text-destructive"
+                >
+                  {actionError}
+                </div>
+              ) : null}
+              <AdminReportArchivesPanel
+                payload={archivesPayload}
+                filters={archivesFilters}
+                loading={archivesLoading}
+                error={archivesError}
+                pageIndex={archivesPageIndex}
+                amountsVisible={amountsVisible}
+                busyArchiveId={busyArchiveId}
+                onFiltersChange={setArchivesFilters}
+                onApplyFilters={() => fetchArchives(archivesFilters)}
+                onResetFilters={() => {
+                  setArchivesFilters(DEFAULT_ADMIN_REPORT_ARCHIVE_FILTERS);
+                  fetchArchives(DEFAULT_ADMIN_REPORT_ARCHIVE_FILTERS);
+                }}
+                onPageChange={setArchivesPageIndex}
+                onViewArchive={openArchiveDetails}
+                onExportArchive={(archive, format) => {
+                  void handleExportArchiveRow(archive, format);
+                }}
+                onRequestDeleteArchive={setPendingDeleteArchive}
+              />
+            </>
+          ) : (
+            <>
+              <section
+                aria-label={`${activeMeta.label} filters`}
+                className="grid gap-4 rounded-xl border border-border/80 bg-secondary/35 p-4"
+              >
             {activeTab === "service_fees" ? (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <DatePresetSelect
@@ -1269,8 +1675,78 @@ export function AdminReportsWorkspaceClient({
               />
             </>
           )}
+            </>
+          )}
         </div>
       </section>
+
+      {activePayload && isArchivableAdminReportModule(activePayload.module) ? (
+        <ArchiveRevenueReportDialog
+          open={archiveDialogOpen}
+          payload={activePayload as ArchivableAdminReportPayload}
+          filterSummary={printableSpec?.filterSummary ?? ""}
+          defaultRetentionYears={defaultRetentionYears}
+          amountsVisible={amountsVisible}
+          hasUnappliedFilterChanges={hasUnappliedFilterChanges}
+          submitting={archiveSubmitting}
+          error={archiveSubmitError}
+          onOpenChange={setArchiveDialogOpen}
+          onSubmit={(values) => {
+            void handleSubmitArchive(values);
+          }}
+        />
+      ) : null}
+
+      <AdminReportArchiveDetailsDrawer
+        archive={selectedArchiveForDrawer}
+        detail={archiveDetail}
+        open={archiveDrawerOpen}
+        loading={archiveDetailLoading}
+        error={archiveDetailError}
+        exportingLabel={exportingLabel}
+        amountsVisible={amountsVisible}
+        onToggleAmountsVisible={() =>
+          setAmountsVisible((current) => !current)
+        }
+        onOpenChange={handleArchiveDrawerOpenChange}
+        onRetry={() => {
+          if (selectedArchiveForDrawer) {
+            openArchiveDetails(selectedArchiveForDrawer);
+          }
+        }}
+        onExportExcel={(detail) => {
+          void runArchiveExport(detail, "excel");
+        }}
+        onExportCsv={(detail) => {
+          void runArchiveExport(detail, "csv");
+        }}
+        onExportPdf={(detail) => {
+          void runArchiveExport(detail, "pdf");
+        }}
+        onPrint={(detail) => {
+          void runArchiveExport(detail, "print");
+        }}
+        onRequestDelete={(archive) => setPendingDeleteArchive(archive)}
+      />
+
+      {pendingDeleteArchive ? (
+        <ConfirmationDialog
+          open
+          title={`Delete "${pendingDeleteArchive.title}"?`}
+          description={`Retention ended on ${pendingDeleteArchive.retainUntilLabel}. This permanently deletes the archived snapshot. Live payment and ledger records in FEASTA are not affected. Export a copy first if you still need it.`}
+          confirmLabel="Delete archive"
+          destructive
+          loading={deleteArchiveSubmitting}
+          onConfirm={() => {
+            void handleConfirmDeleteArchive();
+          }}
+          onOpenChange={(open) => {
+            if (!open && !deleteArchiveSubmitting) {
+              setPendingDeleteArchive(null);
+            }
+          }}
+        />
+      ) : null}
 
       <PaymentDetailsDrawer
         payment={null}
