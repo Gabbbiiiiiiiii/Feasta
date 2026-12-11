@@ -405,6 +405,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
         onExploreProviders: (screen) =>
             setState(() => _exploreProviders = screen),
         onCloseExplore: _closeExplore,
+        onOpenBookings: () => _onNavigationTapped(3),
       ),
     };
   }

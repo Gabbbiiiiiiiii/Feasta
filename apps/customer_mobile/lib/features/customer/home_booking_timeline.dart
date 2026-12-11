@@ -7,6 +7,7 @@ import '../authentication/data/repositories/feasta_repository.dart';
 import 'booking_details_screen.dart';
 import 'booking_lifecycle_presentation.dart';
 import 'customer_booking_presentation.dart';
+import 'customer_bookings_controller.dart';
 import 'customer_bookings_screen.dart';
 
 /// Max upcoming-event cards shown on the home preview.
@@ -56,8 +57,15 @@ List<BookingModel> homeUpcomingPreview(List<BookingModel> bookings) =>
     bookings.take(homeUpcomingPreviewLimit).toList();
 
 class HomeBookingTimeline extends StatefulWidget {
-  const HomeBookingTimeline({required this.repository, super.key});
+  const HomeBookingTimeline({
+    required this.repository,
+    this.onSeeAll,
+    this.bookingsSource,
+    super.key,
+  });
   final FeastaRepository repository;
+  final VoidCallback? onSeeAll;
+  final CustomerBookingsSource? bookingsSource;
   @override
   State<HomeBookingTimeline> createState() => _HomeBookingTimelineState();
 }
@@ -85,9 +93,24 @@ class _HomeBookingTimelineState extends State<HomeBookingTimeline> {
   }
 
   void _openAllBookings() {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const CustomerBookingsScreen()));
+    final onSeeAll = widget.onSeeAll;
+    if (onSeeAll != null) {
+      onSeeAll();
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            backgroundColor: AppColors.background,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+          ),
+          body: CustomerBookingsScreen(source: widget.bookingsSource),
+        ),
+      ),
+    );
   }
 
   @override

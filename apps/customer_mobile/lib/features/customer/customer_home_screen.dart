@@ -39,10 +39,12 @@ class CustomerHomeScreen extends StatefulWidget {
     this.occasionLoader,
     this.onExploreProviders,
     this.onCloseExplore,
+    this.onOpenBookings,
   });
 
   final ValueChanged<Widget>? onExploreProviders;
   final VoidCallback? onCloseExplore;
+  final VoidCallback? onOpenBookings;
   final FeastaRepository? repository;
   final CustomerAddressStorageService? addressStorage;
   final Stream<List<PromotionModel>>? promotions;
@@ -180,6 +182,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       : HomeBookingTimeline(
                           key: ValueKey(snapshot.data!.uid),
                           repository: _repository,
+                          onSeeAll: widget.onOpenBookings,
                         ),
                 ),
               ),

@@ -1,4 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:feasta/features/authentication/data/repositories/feasta_repository.dart';
+import 'package:feasta/features/customer/customer_bookings_controller.dart';
+import 'package:feasta/features/customer/customer_bookings_screen.dart';
 import 'package:feasta/features/customer/home_booking_timeline.dart';
 import 'package:feasta/shared/models/feasta_models.dart';
 import 'package:flutter/material.dart';
@@ -148,4 +151,76 @@ void main() {
     expect(find.text('Event journey'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('See all invokes onSeeAll callback when provided', (
+    tester,
+  ) async {
+    var opened = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomeBookingTimeline(
+            repository: _FakeTimelineRepository([
+              booking('active', 'confirmed'),
+            ]),
+            onSeeAll: () => opened += 1,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Upcoming events'), findsOneWidget);
+    await tester.tap(find.text('See all'));
+    await tester.pump();
+    expect(opened, 1);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'See all fallback route wraps CustomerBookingsScreen in a Scaffold without missing Material error',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomeBookingTimeline(
+              repository: _FakeTimelineRepository([
+                booking('active', 'confirmed'),
+              ]),
+              bookingsSource: _FakeBookingsSource(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('See all'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CustomerBookingsScreen), findsOneWidget);
+      expect(find.text('My Bookings'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _FakeTimelineRepository implements FeastaRepository {
+  _FakeTimelineRepository(this._bookings);
+  final List<BookingModel> _bookings;
+
+  @override
+  Stream<List<BookingModel>> customerActiveBookings() =>
+      Stream.value(_bookings);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeBookingsSource implements CustomerBookingsSource {
+  @override
+  String? get currentUid => 'cust_1';
+
+  @override
+  Stream<String?> get accounts => const Stream.empty();
+
+  @override
+  Stream<CustomerBookingsPage> watch(String uid, Object? cursor) =>
+      Stream.value(const CustomerBookingsPage([], null, false));
 }
