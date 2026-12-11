@@ -22,6 +22,7 @@ import {
 import {useRouter} from "next/navigation";
 import {useMemo, useState} from "react";
 
+import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {
@@ -36,6 +37,10 @@ import type {
 import {ProviderDiscountFormDialog} from "./provider-discount-form-dialog";
 
 type FilterTab = "all" | "active" | "scheduled" | "paused" | "ended";
+
+type DiscountConfirmAction =
+  | {kind: "delete"; discount: ProviderDiscountRecord}
+  | {kind: "end"; discount: ProviderDiscountRecord};
 
 const STATUS_META: Record<
   ProviderDiscountDisplayStatus,
@@ -101,6 +106,9 @@ export function ProviderDiscountsClient({
   const [searchQuery, setSearchQuery] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<ProviderDiscountRecord | null>(null);
+  const [confirmAction, setConfirmAction] =
+    useState<DiscountConfirmAction | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     kind: "success" | "error";
@@ -160,27 +168,14 @@ export function ProviderDiscountsClient({
 
   const handleStatusAction = async (
     discount: ProviderDiscountRecord,
-    action: "pause" | "resume" | "end",
+    action: "pause" | "resume",
   ) => {
     if (busyId) return;
-    if (
-      action === "end" &&
-      !window.confirm(
-        `End "${discount.title}" permanently? Existing bookings keep their locked discounted price, but new bookings will return to regular pricing.`,
-      )
-    ) {
-      return;
-    }
     setBusyId(discount.id);
     setFeedback(null);
     try {
       await setProviderDiscountStatus({discountId: discount.id, action});
-      const verb =
-        action === "pause"
-          ? "Paused"
-          : action === "resume"
-            ? "Resumed"
-            : "Ended";
+      const verb = action === "pause" ? "Paused" : "Resumed";
       setFeedback({kind: "success", text: `${verb} "${discount.title}".`});
       router.refresh();
     } catch (error) {
@@ -193,26 +188,51 @@ export function ProviderDiscountsClient({
     }
   };
 
-  const handleDelete = async (discount: ProviderDiscountRecord) => {
+  const requestEndConfirmation = (discount: ProviderDiscountRecord) => {
     if (busyId) return;
-    if (
-      !window.confirm(
-        `Delete "${discount.title}"? This promo has no bookings yet and will be permanently removed.`,
-      )
-    ) {
-      return;
-    }
+    setConfirmError(null);
+    setConfirmAction({kind: "end", discount});
+  };
+
+  const requestDeleteConfirmation = (discount: ProviderDiscountRecord) => {
+    if (busyId) return;
+    setConfirmError(null);
+    setConfirmAction({kind: "delete", discount});
+  };
+
+  const executeConfirmedAction = async () => {
+    if (!confirmAction || busyId) return;
+    const {kind, discount} = confirmAction;
     setBusyId(discount.id);
+    setConfirmError(null);
     setFeedback(null);
     try {
-      await deleteProviderDiscount(discount.id);
-      setFeedback({kind: "success", text: `Deleted "${discount.title}".`});
+      if (kind === "delete") {
+        await deleteProviderDiscount(discount.id);
+        setConfirmAction(null);
+        if (editing?.id === discount.id) {
+          setEditing(null);
+          setDialogOpen(false);
+        }
+        setFeedback({kind: "success", text: `Deleted "${discount.title}".`});
+      } else {
+        await setProviderDiscountStatus({
+          discountId: discount.id,
+          action: "end",
+        });
+        setConfirmAction(null);
+        setFeedback({kind: "success", text: `Ended "${discount.title}".`});
+      }
       router.refresh();
     } catch (error) {
-      setFeedback({
-        kind: "error",
-        text: safeErrorMessage(error, "Could not delete this discount."),
-      });
+      setConfirmError(
+        safeErrorMessage(
+          error,
+          kind === "delete"
+            ? "Could not delete this discount."
+            : "Could not end this discount.",
+        ),
+      );
     } finally {
       setBusyId(null);
     }
@@ -496,7 +516,7 @@ export function ProviderDiscountsClient({
                           variant="secondary"
                           size="compact"
                           disabled={isBusy}
-                          onClick={() => handleStatusAction(discount, "end")}
+                          onClick={() => requestEndConfirmation(discount)}
                         >
                           <Square aria-hidden="true" className="size-3.5" />
                           End
@@ -510,7 +530,7 @@ export function ProviderDiscountsClient({
                           size="compact"
                           disabled={isBusy}
                           className="text-destructive hover:bg-destructive-subtle hover:text-destructive"
-                          onClick={() => handleDelete(discount)}
+                          onClick={() => requestDeleteConfirmation(discount)}
                         >
                           <Trash2 aria-hidden="true" className="size-3.5" />
                           Delete
@@ -556,6 +576,38 @@ export function ProviderDiscountsClient({
           setFeedback({kind: "success", text: message});
           router.refresh();
         }}
+      />
+
+      <ConfirmationDialog
+        open={confirmAction !== null}
+        onOpenChange={(open) => {
+          if (!open && !busyId) {
+            setConfirmAction(null);
+            setConfirmError(null);
+          }
+        }}
+        title={
+          confirmAction?.kind === "delete"
+            ? "Delete discount?"
+            : "End discount permanently?"
+        }
+        description={
+          confirmAction?.kind === "delete"
+            ? `"${confirmAction.discount.title}" has no bookings yet and will be permanently removed. This cannot be undone.`
+            : confirmAction?.kind === "end"
+              ? `"${confirmAction.discount.title}" will be permanently ended. Existing bookings keep their locked discounted price, and new bookings will return to regular pricing.`
+              : "Confirm this discount action."
+        }
+        confirmLabel={
+          confirmAction?.kind === "delete" ? "Delete discount" : "End discount"
+        }
+        loadingLabel={confirmAction?.kind === "delete" ? "Deleting" : "Ending"}
+        destructive
+        loading={
+          confirmAction !== null && busyId === confirmAction.discount.id
+        }
+        error={confirmError}
+        onConfirm={executeConfirmedAction}
       />
     </div>
   );

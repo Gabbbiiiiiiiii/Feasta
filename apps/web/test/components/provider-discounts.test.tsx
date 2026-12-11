@@ -197,6 +197,111 @@ describe("ProviderDiscountsClient", () => {
       targetAddonIds: ["addon-1"],
     });
   });
+
+  it("uses FEASTA ConfirmationDialog for Delete instead of window.confirm", async () => {
+    const windowConfirmSpy = vi.spyOn(window, "confirm");
+    mocks.deleteDiscount.mockResolvedValueOnce({deleted: true});
+
+    const fixture = workspaceFixture();
+    fixture.discounts = [
+      {
+        ...fixture.discounts[0],
+        id: "disc-summer",
+        title: "Summer Sale",
+        usedBookings: 0,
+      },
+    ];
+
+    render(<ProviderDiscountsClient workspace={fixture} />);
+
+    fireEvent.click(screen.getByRole("button", {name: /^delete$/iu}));
+
+    expect(windowConfirmSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(screen.getByText("Delete discount?")).toBeVisible();
+    expect(
+      screen.getByText(
+        /"Summer Sale" has no bookings yet and will be permanently removed\./u,
+      ),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", {name: /^cancel$/iu}));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(mocks.deleteDiscount).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", {name: /^delete$/iu}));
+    fireEvent.click(screen.getByRole("button", {name: /^delete discount$/iu}));
+
+    await waitFor(() =>
+      expect(mocks.deleteDiscount).toHaveBeenCalledWith("disc-summer"),
+    );
+    expect(mocks.refresh).toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent('Deleted "Summer Sale".');
+    windowConfirmSpy.mockRestore();
+  });
+
+  it("uses FEASTA ConfirmationDialog for End instead of window.confirm", async () => {
+    const windowConfirmSpy = vi.spyOn(window, "confirm");
+    mocks.setStatus.mockResolvedValueOnce({
+      discountId: "disc-xmas",
+      status: "ended",
+    });
+
+    render(<ProviderDiscountsClient workspace={workspaceFixture()} />);
+
+    fireEvent.click(screen.getByRole("button", {name: /^end$/iu}));
+
+    expect(windowConfirmSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(screen.getByText("End discount permanently?")).toBeVisible();
+    expect(
+      screen.getByText(
+        /"Christmas Feast Promo" will be permanently ended\./u,
+      ),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", {name: /^end discount$/iu}));
+
+    await waitFor(() =>
+      expect(mocks.setStatus).toHaveBeenCalledWith({
+        discountId: "disc-xmas",
+        action: "end",
+      }),
+    );
+    expect(mocks.refresh).toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      'Ended "Christmas Feast Promo".',
+    );
+    windowConfirmSpy.mockRestore();
+  });
+
+  it("surfaces delete errors inside FEASTA ConfirmationDialog without losing context", async () => {
+    mocks.deleteDiscount.mockRejectedValueOnce(
+      new Error("This discount already has bookings and cannot be deleted."),
+    );
+
+    const fixture = workspaceFixture();
+    fixture.discounts = [
+      {
+        ...fixture.discounts[0],
+        id: "disc-summer",
+        title: "Summer Sale",
+        usedBookings: 0,
+      },
+    ];
+
+    render(<ProviderDiscountsClient workspace={fixture} />);
+
+    fireEvent.click(screen.getByRole("button", {name: /^delete$/iu}));
+    fireEvent.click(screen.getByRole("button", {name: /^delete discount$/iu}));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This discount already has bookings and cannot be deleted.",
+    );
+    expect(screen.getByRole("dialog")).toBeVisible();
+  });
 });
 
 describe("Customer discount presentation & booking summary", () => {

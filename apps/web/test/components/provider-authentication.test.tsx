@@ -1066,7 +1066,7 @@ describe("provider authentication and onboarding", () => {
 
   it("warns before discarding an unsaved step", async () => {
     const user = userEvent.setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const confirm = vi.spyOn(window, "confirm");
     render(
       <ProviderOnboardingStepForm
         step={PROVIDER_ONBOARDING_STEPS[0]}
@@ -1083,8 +1083,15 @@ describe("provider authentication and onboarding", () => {
     );
     await user.type(screen.getByLabelText(/owner first name/i), " Updated");
     await user.click(screen.getByRole("button", {name: "Back"}));
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", {name: "Discard unsaved changes?"})).toBeVisible();
+    await user.click(screen.getByRole("button", {name: "Keep editing"}));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mocks.push).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", {name: "Back"}));
+    await user.click(screen.getByRole("button", {name: "Discard changes"}));
+    expect(mocks.push).toHaveBeenCalledWith("/provider");
+    confirm.mockRestore();
   });
 
   it("normalizes owner contact data before saving", async () => {

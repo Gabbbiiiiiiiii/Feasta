@@ -408,3 +408,16 @@ it("warns before leaving with unsaved settings", () => {
   window.dispatchEvent(leaving);
   expect(leaving.defaultPrevented).toBe(true);
 });
+
+it("uses FEASTA ConfirmationDialog instead of window.confirm when leaving with unsaved changes", async () => {
+  const user = userEvent.setup();
+  const windowConfirm = vi.spyOn(window, "confirm");
+  render(<ProviderAvailabilityClient initialSettings={settings()} />);
+  await user.click(screen.getByRole("checkbox", {name: "Friday"}));
+  await user.click(screen.getByRole("button", {name: /Back to Calendar/i}));
+  expect(windowConfirm).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", {name: "Leave without saving?"})).toBeVisible();
+  await user.click(screen.getByRole("button", {name: "Stay here"}));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  windowConfirm.mockRestore();
+});

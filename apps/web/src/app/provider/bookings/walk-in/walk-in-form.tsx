@@ -13,6 +13,7 @@ import {
   EVENT_START_TIME_LABEL,
   cateringScheduleMode,
 } from "@/lib/catering/catering-schedule";
+import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {Button} from "@/components/ui/button";
 import type {WalkInOffer} from "@/lib/provider/bookings/walk-in-booking-service";
 import {checkWalkInDayAction, saveWalkIn, type WalkInActionState} from "./actions";
@@ -141,6 +142,7 @@ export function WalkInForm({
   const [date, setDate] = useState(initialEventDate);
   const [availabilityResult, setAvailabilityResult] = useState<{date: string; result: Availability}>();
   const [state, setState] = useState<WalkInActionState>({});
+  const [pendingDiscard, setPendingDiscard] = useState<"cancel" | "navigate" | null>(null);
   const selected = packages.find((offer) => `${offer.kind}/${offer.id}` === selection);
   const chosenOption = selected?.options.find((option) => option.id === pricingOption);
   const dropOffSchedule = cateringScheduleMode(pricingOption) === "drop_off_time";
@@ -179,7 +181,8 @@ export function WalkInForm({
   const agreementToday = agreementDefaults?.date ?? currentWalkInAgreement().date;
 
   const discardUnsaved = () => {
-    if (dirty.current && !window.confirm("Discard this unsaved walk-in booking?")) {
+    if (dirty.current) {
+      setPendingDiscard("cancel");
       return;
     }
     onCancel?.();
@@ -511,7 +514,10 @@ export function WalkInForm({
           ) : (
             <Button asChild variant="secondary" size="compact">
               <Link href="/provider/bookings/walk-in" onClick={(event) => {
-                if (dirty.current && !window.confirm("Discard this unsaved walk-in booking?")) event.preventDefault();
+                if (dirty.current) {
+                  event.preventDefault();
+                  setPendingDiscard("navigate");
+                }
               }}>Cancel</Link>
             </Button>
           )}
@@ -520,6 +526,29 @@ export function WalkInForm({
           </Button>
         </div>
       </form>
+      <ConfirmationDialog
+        open={pendingDiscard !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDiscard(null);
+        }}
+        title="Discard walk-in booking?"
+        description="Your unsaved walk-in booking details will be lost."
+        confirmLabel="Discard booking"
+        cancelLabel="Keep editing"
+        destructive
+        contentClassName={variant === "modal" ? "z-[90]" : undefined}
+        overlayClassName={variant === "modal" ? "z-[80]" : undefined}
+        stopEscapePropagation={variant === "modal"}
+        onConfirm={() => {
+          const action = pendingDiscard;
+          setPendingDiscard(null);
+          if (action === "cancel") {
+            onCancel?.();
+          } else if (action === "navigate") {
+            router.push("/provider/bookings/walk-in");
+          }
+        }}
+      />
     </Validation.Provider>
   );
 }

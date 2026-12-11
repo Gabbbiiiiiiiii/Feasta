@@ -1,17 +1,23 @@
 "use client";
 
-import {useActionState, useId, useState} from "react";
+import {startTransition, useActionState, useId, useState} from "react";
 import {Check} from "lucide-react";
+import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {Button} from "@/components/ui/button";
 import {Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger} from "@/components/ui/dialog";
 import {saveWalkIn, type WalkInActionState} from "./actions";
 
 export function WalkInStatusForm({id}: {id: string}) {
   const [open, setOpen] = useState(false);
+  const [completeOpen, setCompleteOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState(false);
   const reasonId = useId();
-  const [completed, complete, completing] = useActionState(saveWalkIn, {});
+  const [completed, complete, completing] = useActionState(async (previous: WalkInActionState, form: FormData) => {
+    const result = await saveWalkIn(previous, form);
+    if (result.message) setCompleteOpen(false);
+    return result;
+  }, {});
   const [cancelled, cancel, cancelling] = useActionState(async (previous: WalkInActionState, form: FormData) => {
     const result = await saveWalkIn(previous, form);
     if (result.message) setOpen(false);
@@ -68,15 +74,37 @@ export function WalkInStatusForm({id}: {id: string}) {
             </form>
           </DialogContent>
         </Dialog>
-        <form action={complete} onSubmit={(event) => {
-          if (!window.confirm("Mark this walk-in booking as completed?")) event.preventDefault();
-        }}>
-          <input type="hidden" name="reference" value={id} />
-          <input type="hidden" name="action" value="completed" />
-          <Button type="submit" size="compact" loading={completing} loadingLabel="Completing…" disabled={cancelling}>
-            <Check aria-hidden="true" className="size-4" /> Mark as Completed
-          </Button>
-        </form>
+        <Button
+          type="button"
+          size="compact"
+          loading={completing}
+          loadingLabel="Completing…"
+          disabled={cancelling}
+          onClick={() => setCompleteOpen(true)}
+        >
+          <Check aria-hidden="true" className="size-4" /> Mark as Completed
+        </Button>
+        <ConfirmationDialog
+          open={completeOpen}
+          onOpenChange={(next) => {
+            if (!completing) setCompleteOpen(next);
+          }}
+          title="Mark booking as completed?"
+          description="This will mark the walk-in booking as completed."
+          confirmLabel="Mark as completed"
+          cancelLabel="Cancel"
+          loading={completing}
+          loadingLabel="Completing…"
+          error={completed.error ?? null}
+          onConfirm={() => {
+            startTransition(() => {
+              const form = new FormData();
+              form.set("reference", id);
+              form.set("action", "completed");
+              complete(form);
+            });
+          }}
+        />
       </div>
       {(completed.error || completed.message || cancelled.message) && <p role="status" className="mt-2 text-sm">
         {completed.error ?? completed.message ?? cancelled.message}

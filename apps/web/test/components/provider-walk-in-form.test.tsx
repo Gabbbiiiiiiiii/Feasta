@@ -169,3 +169,20 @@ it("checks the event date supplied from the calendar", async () => {
   expect(await screen.findByText("Available (1 slot free)")).toBeVisible();
   expect(actions.checkWalkInDayAction).toHaveBeenCalledWith(date);
 });
+
+it("uses FEASTA ConfirmationDialog instead of window.confirm when discarding an unsaved walk-in", async () => {
+  const windowConfirm = vi.spyOn(window, "confirm");
+  const onCancel = vi.fn();
+  render(<WalkInForm packages={[]} variant="modal" onCancel={onCancel} />);
+  fireEvent.change(screen.getByLabelText("Full name"), {target: {value: "Maria Clara"}});
+  fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+  expect(windowConfirm).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", {name: "Discard walk-in booking?"})).toBeVisible();
+  fireEvent.click(screen.getByRole("button", {name: "Keep editing"}));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(onCancel).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: "Cancel"}));
+  fireEvent.click(screen.getByRole("button", {name: "Discard booking"}));
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  windowConfirm.mockRestore();
+});

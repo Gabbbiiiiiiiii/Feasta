@@ -28,6 +28,7 @@ import {CheckboxField} from "@/components/forms/selection-controls";
 import {ProviderAgreementAcceptanceSection} from "@/components/provider/provider-agreement-acceptance";
 import {ProviderBusinessImageField} from "@/components/provider/provider-business-image-field";
 import {ProviderBusinessLocationField} from "@/components/provider/provider-business-location-field";
+import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {Textarea} from "@/components/ui/textarea";
@@ -93,6 +94,7 @@ export function ProviderOnboardingStepForm({
   const idempotencyKey = useRef(globalThis.crypto.randomUUID());
   const [loading, setLoading] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [hasNoServiceOffering, setHasNoServiceOffering] =
     useState(!draft.providerServiceType);
   const [error, setError] = useState<string | null>(null);
@@ -333,16 +335,7 @@ export function ProviderOnboardingStepForm({
     }
   }
 
-  function goBack() {
-    if (
-      dirty &&
-      !window.confirm(
-        "Discard the unsaved changes on this step?",
-      )
-    ) {
-      return;
-    }
-
+  function navigateBack() {
     const previous =
       PROVIDER_ONBOARDING_STEPS[
         step.number - 2
@@ -367,8 +360,18 @@ export function ProviderOnboardingStepForm({
     );
   }
 
+  function goBack() {
+    if (dirty) {
+      setDiscardConfirmOpen(true);
+      return;
+    }
+
+    navigateBack();
+  }
+
 
   return (
+    <>
     <form
       className="grid min-w-0 gap-5"
       onSubmit={submit}
@@ -476,6 +479,20 @@ export function ProviderOnboardingStepForm({
         </Button>
       </div>
     </form>
+    <ConfirmationDialog
+      open={discardConfirmOpen}
+      onOpenChange={setDiscardConfirmOpen}
+      title="Discard unsaved changes?"
+      description="Your unsaved changes on this onboarding step will be lost if you go back."
+      confirmLabel="Discard changes"
+      cancelLabel="Keep editing"
+      destructive
+      onConfirm={() => {
+        setDiscardConfirmOpen(false);
+        navigateBack();
+      }}
+    />
+    </>
   );
 }
 

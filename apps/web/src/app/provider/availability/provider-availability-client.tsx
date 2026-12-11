@@ -20,6 +20,7 @@ import {PhilippineDateInput} from "@/components/forms/philippine-date-input";
 import {FormField} from "@/components/forms/form-field";
 import {feastaToast} from "@/components/feedback/toast";
 import {PageHeading} from "@/components/layout/page-heading";
+import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
 import {formatPhilippineDate} from "@/lib/dates/philippine-date";
@@ -79,6 +80,7 @@ export function ProviderAvailabilityClient({
   const [formError, setFormError] = useState<string | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [pendingLeaveHref, setPendingLeaveHref] = useState<string | null>(null);
 
   const capacityDirty = form.maxEventsPerDay !== canonicalForm.maxEventsPerDay;
   const dirty = serializeForm(form) !== serializeForm(canonicalForm);
@@ -97,7 +99,12 @@ export function ProviderAvailabilityClient({
       const destination = new URL(link.href);
       if (destination.pathname === window.location.pathname && destination.search === window.location.search &&
           destination.origin === window.location.origin) return;
-      if (!window.confirm("Leave without saving your availability changes?")) event.preventDefault();
+      event.preventDefault();
+      setPendingLeaveHref(
+        destination.origin === window.location.origin
+          ? `${destination.pathname}${destination.search}${destination.hash}`
+          : destination.href,
+      );
     }
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", confirmLink, true);
@@ -253,8 +260,10 @@ export function ProviderAvailabilityClient({
           variant="secondary"
           size="compact"
           onClick={() => {
-            if (!hasUnsavedChanges || window.confirm("Leave without saving your availability changes?")) {
+            if (!hasUnsavedChanges) {
               router.push("/provider/calendar");
+            } else {
+              setPendingLeaveHref("/provider/calendar");
             }
           }}
         >
@@ -566,6 +575,28 @@ export function ProviderAvailabilityClient({
           Save Availability Settings
         </Button>
       </div>
+
+      <ConfirmationDialog
+        open={pendingLeaveHref !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingLeaveHref(null);
+        }}
+        title="Leave without saving?"
+        description="Your unsaved availability changes will be lost if you leave this page."
+        confirmLabel="Leave page"
+        cancelLabel="Stay here"
+        destructive
+        onConfirm={() => {
+          const destination = pendingLeaveHref;
+          setPendingLeaveHref(null);
+          if (!destination) return;
+          if (destination.startsWith("/")) {
+            router.push(destination);
+          } else {
+            window.location.assign(destination);
+          }
+        }}
+      />
     </div>
   );
 }
