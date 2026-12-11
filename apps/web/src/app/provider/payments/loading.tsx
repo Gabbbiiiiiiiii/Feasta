@@ -6,7 +6,7 @@ export default function ProviderPaymentsLoading() {
       <PageHeading
         eyebrow="Provider finance"
         title="Payments & Payouts"
-        description="Manage your linked PayMongo payout account, review live direct-split earnings totals, and open earnings statements."
+        description="Manage your FEASTA direct payout account, review live direct-split earnings totals, and open earnings statements."
       />
 
       <p className="sr-only" role="status">Loading payments and payouts</p>

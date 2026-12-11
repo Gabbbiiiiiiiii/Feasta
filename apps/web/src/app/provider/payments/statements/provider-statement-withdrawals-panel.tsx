@@ -138,7 +138,7 @@ export function ProviderStatementWithdrawalsPanel({
             </h3>
             <p className="mt-0.5 text-sm text-muted-foreground">
               Recorded manual withdrawals to your GCash or bank destination.
-              Direct PayMongo split payouts are included in Paid out &amp;
+              Direct FEASTA split payouts are included in Paid out &amp;
               withdrawn above.
             </p>
           </div>

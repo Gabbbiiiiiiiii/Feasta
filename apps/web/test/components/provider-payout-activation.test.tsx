@@ -178,6 +178,7 @@ describe("compact provider finance overview", () => {
     const account = screen.getByRole("heading", {name: "Direct payout account"});
     expect(earnings.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("Payout account ready")).toBeVisible();
+    expect(screen.queryByText(/PayMongo/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Your PayMongo provider link is not verified/)).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", {name: /Legacy escrow payout updates/i})).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", {name: /Direct settlement history/i})).not.toBeInTheDocument();

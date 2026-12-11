@@ -11,8 +11,8 @@ const FLOW_STAGES = [
   {
     title: "1. Customer payment",
     description:
-      "Customer pays the package price plus FEASTA’s dynamic service fee in one PayMongo checkout.",
-    tag: "Single PayMongo checkout",
+      "Customer pays the package price plus FEASTA’s dynamic service fee in one FEASTA checkout.",
+    tag: "Single FEASTA checkout",
     Icon: CreditCard,
     iconBoxClass: "bg-primary-tint text-primary",
     accentBorderClass: "border-t-primary/40",

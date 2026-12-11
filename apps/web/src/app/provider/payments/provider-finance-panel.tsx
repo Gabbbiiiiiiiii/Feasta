@@ -208,7 +208,7 @@ export function ProviderFinancePanel({
 
             <p className="mt-1 text-sm text-muted-foreground">
               {periodRangeLabel} summary of your net provider earnings, direct
-              payouts settled to your linked PayMongo account, and refund
+              payouts settled to your FEASTA payout account, and refund
               reversals. Open Earnings Statement for monthly or all-time
               records.
             </p>
@@ -267,7 +267,7 @@ export function ProviderFinancePanel({
               />
             }
             trend={{
-              label: "Routed directly to your linked PayMongo payout account",
+              label: "Routed directly to your FEASTA payout account",
               direction: "neutral",
             }}
             icon={
@@ -317,8 +317,8 @@ export function ProviderFinancePanel({
             </div>
 
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              Link and verify your PayMongo payout destination so 100% of your
-              listed package price routes directly to your account when
+              Set up and verify your FEASTA direct payout account so 100% of
+              your listed package price routes directly to your account when
               customers pay.
             </p>
           </div>
@@ -352,7 +352,7 @@ export function ProviderFinancePanel({
             />
 
             <FinanceDetail
-              label="PayMongo invitation"
+              label="Payout invitation"
               value={
                 payout.invitationStatus
                   ? formatLabel(
@@ -542,7 +542,7 @@ function setupButtonLabel(
   loading: boolean,
 ): string {
   if (loading) {
-    return "Opening PayMongo...";
+    return "Setting up payouts...";
   }
 
   if (

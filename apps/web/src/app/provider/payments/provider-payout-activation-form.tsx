@@ -154,7 +154,7 @@ export function ProviderPayoutActivationForm({
       <div>
         <h3 className="text-base font-semibold">Activation details</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          PayMongo still needs these details before the payout account can be
+          FEASTA still needs these details before your payout account can be
           activated. Identity verification supplies the legal name and date of
           birth.
         </p>

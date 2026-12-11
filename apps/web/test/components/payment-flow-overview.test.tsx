@@ -33,6 +33,8 @@ describe("payment demonstration evidence", () => {
       "2. Direct split to provider & FEASTA",
       "3. Cutoff refunds & separate VAT",
     ]);
+    expect(screen.getByText("Single FEASTA checkout")).toBeVisible();
+    expect(screen.queryByText(/PayMongo/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Separate capstone test demonstration")).not.toBeInTheDocument();
     expect(screen.queryByText("PayMongo simulator transfer confirmed")).not.toBeInTheDocument();
   });
