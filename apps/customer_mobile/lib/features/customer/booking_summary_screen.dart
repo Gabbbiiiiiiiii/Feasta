@@ -31,6 +31,7 @@ import 'plan_matching_services_screen.dart';
 import 'booking_details_screen.dart';
 import 'widgets/booking_preparation_price.dart';
 import '../../core/helpers/booking_preparation.dart';
+import '../../core/helpers/platform_service_fee.dart';
 
 enum BookingReviewEdit { event, package, returnSaved, returnDiscarded }
 
@@ -44,12 +45,14 @@ class BookingSummaryScreen extends StatefulWidget {
     this.attempts,
     this.availability,
     this.refunds,
+    this.repository,
     this.canReturnToBestFit = false,
     super.key,
   });
 
   final CustomerAvailability? availability;
   final BookingRefundPolicyController? refunds;
+  final FeastaRepository? repository;
   final bool preparationOnly;
   final bool canReturnToBestFit;
   final CustomizationSession? session;
@@ -63,13 +66,23 @@ class BookingSummaryScreen extends StatefulWidget {
 }
 
 class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
-  final FeastaRepository repository = FeastaRepository();
+  late final FeastaRepository repository =
+      widget.repository ?? FeastaRepository();
   late final _refunds =
       widget.refunds ??
       BookingRefundPolicyController(
         loader: repository.getBookingRefundPolicyDisclosures,
         resolveProviders: repository.resolveBookingDisclosureProviders,
       );
+  late final Future<int> _commissionRateFuture;
+  Future<int> _loadCommissionRate() async {
+    try {
+      return await repository.getActivePlatformCommissionRateBps();
+    } catch (_) {
+      return defaultPlatformCommissionRateBps;
+    }
+  }
+
   BookingSelection get _selection => BookingSelection(
     providerId: widget.provider.id,
     packageId: widget.eventPackage.id,
@@ -77,6 +90,9 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
   );
   bool _checkingSavedAttempt = true;
   bool _reconciliationRequired = false;
+  bool _canAbandonUnresolved = false;
+  bool _storageVerificationFailed = false;
+  bool _attemptResolved = false;
   String? _requestReference;
   BookingAttempt? _confirmedRecovery;
   Future<void> _restoreSavedAttempt() async {
@@ -84,11 +100,17 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       final attempt = await _attemptCoordinator.restore();
       if (!mounted || !_authorized) return;
       if (attempt != null && !attempt.safeToSupersede) {
+        final alreadyConfirmed = attempt.result != null;
         setState(() {
           _requestReference = attempt.clientRequestId;
           _reconciliationRequired = true;
-          _attemptMessage =
-              'Request ${attempt.clientRequestId} needs reconciliation. Use Check previous request or contact FEASTA support. Another submission is blocked.';
+          _storageVerificationFailed = false;
+          _canAbandonUnresolved = false;
+          _attemptResolved = false;
+          _confirmedRecovery = alreadyConfirmed ? attempt : null;
+          _attemptMessage = alreadyConfirmed
+              ? 'Your previous booking request was already submitted. You can view it or start a new booking request.'
+              : 'We couldn’t confirm whether your previous booking request went through. Check its status first so you aren’t booked twice.';
         });
       }
     } catch (error) {
@@ -96,8 +118,12 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       if (mounted && _authorized) {
         setState(() {
           _reconciliationRequired = true;
+          _storageVerificationFailed = true;
+          _canAbandonUnresolved = false;
+          _attemptResolved = false;
+          _confirmedRecovery = null;
           _attemptMessage =
-              'Saved request could not be verified. Use Check previous request or contact FEASTA support. Submission is blocked and stored requests are retained.';
+              'We couldn’t verify a saved booking request on this device. Check its status before submitting again.';
         });
       }
     } finally {
@@ -200,6 +226,8 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
     setState(() {
       isSubmitting = true;
       _confirmedRecovery = null;
+      _canAbandonUnresolved = false;
+      _storageVerificationFailed = false;
     });
     try {
       final attempt = await _attemptCoordinator.restore();
@@ -212,48 +240,125 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       if (!_canRecover) return;
       final rejected =
           reconciled.status == BookingAttemptStatus.rejectedBeforeCreation;
+      final confirmedExisting =
+          reconciled.status == BookingAttemptStatus.confirmedExisting &&
+          reconciled.result != null;
       if (rejected) {
         _refunds.select(_selection, ownerId: null);
+        _reviewedRefundKeys.clear();
         _selectReviews();
       }
       setState(() {
         _reconciliationRequired = !rejected;
-        _confirmedRecovery =
-            reconciled.status == BookingAttemptStatus.confirmedExisting &&
-                reconciled.result != null
-            ? reconciled
-            : null;
+        _confirmedRecovery = confirmedExisting ? reconciled : null;
+        _canAbandonUnresolved = !rejected && !confirmedExisting;
+        _attemptResolved = rejected;
+        if (rejected) {
+          _requestReference = null;
+        }
         _attemptMessage = rejected
-            ? 'Request ${attempt.clientRequestId} was confirmed rejected before creation. Review and explicitly acknowledge current refund policies before preparing another request.'
-            : reconciled.result != null &&
-                  reconciled.status == BookingAttemptStatus.confirmedExisting
-            ? 'Booking ${reconciled.result!.bookingId} is confirmed. Open booking history to view it. Request ${attempt.clientRequestId} has been retained.'
-            : 'Request ${attempt.clientRequestId} remains unresolved. Contact FEASTA support; another submission remains blocked.';
+            ? 'Your previous request did not go through. Review and acknowledge the current refund policy to submit a new request.'
+            : confirmedExisting
+            ? 'Your previous booking request was already received. You can view it below or start a new booking request.'
+            : 'We didn’t find a completed booking for your previous request. Check again, or start a new request if you never received confirmation.';
       });
-      if (reconciled.status == BookingAttemptStatus.confirmedExisting &&
-          reconciled.result != null &&
-          _canRecover &&
-          mounted) {
+      if (confirmedExisting && _canRecover && mounted) {
         if (attempt.selectionIdentity == bookingSelectionIdentity(_selection)) {
           await cleanup();
           if (!mounted || !_canRecover) return;
         }
         if (!mounted) return;
-        await Navigator.of(context).push<void>(
-          CustomizationSessionRoute<void>(
-            session: _session,
-            builder: (_) =>
-                BookingDetailsScreen(bookingId: reconciled.result!.bookingId),
-          ),
-        );
+        await _openBookingDetails(reconciled.result!.bookingId);
       }
     } catch (error, stack) {
       debugPrint('Booking recovery check failed: $error\n$stack');
       if (mounted) {
-        setState(
-          () => _attemptMessage =
-              'Cannot verify the previous request. Sign in with the original account and retry Check previous request, or contact FEASTA support. The saved request has been retained.',
-        );
+        setState(() {
+          _canAbandonUnresolved = false;
+          _attemptResolved = false;
+          _attemptMessage =
+              'We couldn’t verify your previous request right now. Check your connection and try again.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => isSubmitting = false);
+    }
+  }
+
+  Future<void> _openBookingDetails(String bookingId) async {
+    if (!mounted || !_canRecover) return;
+    await Navigator.of(context).push<void>(
+      CustomizationSessionRoute<void>(
+        session: _session,
+        builder: (_) => BookingDetailsScreen(bookingId: bookingId),
+      ),
+    );
+  }
+
+  Future<void> _abandonUnresolvedAttempt() async {
+    if (!_canRecover || isSubmitting || _savingAttempt || !_canAbandonUnresolved) {
+      return;
+    }
+    final cleanup = _savedListCleanup();
+    setState(() => isSubmitting = true);
+    try {
+      final attempt = await _attemptCoordinator.restore();
+      if (!_canRecover || attempt == null || attempt.safeToSupersede) return;
+      final outcome = await _attemptCoordinator.abandonUnresolved(
+        attempt.clientRequestId,
+        repository.abandonUnresolvedBookingSubmission,
+      );
+      if (!_canRecover) return;
+      if (outcome.status == BookingAttemptStatus.confirmedExisting &&
+          outcome.result != null) {
+        setState(() {
+          _confirmedRecovery = outcome;
+          _reconciliationRequired = true;
+          _canAbandonUnresolved = false;
+          _attemptResolved = false;
+          _attemptMessage =
+              'Your previous booking request was already received. You can view it below or start a new booking request.';
+        });
+        if (attempt.selectionIdentity == bookingSelectionIdentity(_selection)) {
+          await cleanup();
+          if (!mounted || !_canRecover) return;
+        }
+        await _openBookingDetails(outcome.result!.bookingId);
+        return;
+      }
+      if (outcome.status == BookingAttemptStatus.rejectedBeforeCreation) {
+        _refunds.select(_selection, ownerId: null);
+        _reviewedRefundKeys.clear();
+        _selectReviews();
+        setState(() {
+          _confirmedRecovery = null;
+          _reconciliationRequired = false;
+          _canAbandonUnresolved = false;
+          _storageVerificationFailed = false;
+          _attemptResolved = true;
+          _requestReference = null;
+          _attemptMessage =
+              'Previous unfinished request was closed. Review and acknowledge the current refund policy to submit a new request.';
+        });
+        return;
+      }
+      setState(() {
+        _canAbandonUnresolved = false;
+        _reconciliationRequired = true;
+        _attemptResolved = false;
+        _attemptMessage =
+            'This previous request couldn’t be cleared automatically. Check again or share the reference below with FEASTA support.';
+      });
+    } catch (error, stack) {
+      debugPrint('Cannot abandon unresolved booking attempt: $error\n$stack');
+      if (mounted) {
+        setState(() {
+          _canAbandonUnresolved = false;
+          _reconciliationRequired = true;
+          _attemptResolved = false;
+          _attemptMessage =
+              'We couldn’t close the previous request right now. Check again or share the reference below with FEASTA support.';
+        });
       }
     } finally {
       if (mounted) setState(() => isSubmitting = false);
@@ -263,13 +368,13 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
   Future<void> _startNewBookingRequest() async {
     final confirmed = _confirmedRecovery;
     final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (!_canRecover ||
-        isSubmitting ||
-        _savingAttempt ||
-        confirmed == null ||
-        confirmed.uid != uid ||
-        confirmed.status != BookingAttemptStatus.confirmedExisting ||
-        confirmed.result == null) {
+    final canCloseConfirmed =
+        confirmed != null &&
+        confirmed.uid == uid &&
+        confirmed.result != null &&
+        (confirmed.status == BookingAttemptStatus.confirmedExisting ||
+            confirmed.status == BookingAttemptStatus.confirmedCreated);
+    if (!_canRecover || isSubmitting || _savingAttempt || !canCloseConfirmed) {
       return;
     }
     setState(() => isSubmitting = true);
@@ -306,8 +411,9 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
           FirebaseAuth.instance.currentUser?.uid != uid ||
           !identical(_confirmedRecovery, confirmed) ||
           current?.clientRequestId != confirmed.clientRequestId ||
-          current?.status != BookingAttemptStatus.confirmedExisting ||
-          current?.result == null) {
+          current?.result == null ||
+          (current?.status != BookingAttemptStatus.confirmedExisting &&
+              current?.status != BookingAttemptStatus.confirmedCreated)) {
         return;
       }
       await _attemptCoordinator.close(confirmed.clientRequestId);
@@ -318,10 +424,12 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       setState(() {
         _confirmedRecovery = null;
         _reconciliationRequired = false;
+        _canAbandonUnresolved = false;
+        _storageVerificationFailed = false;
+        _attemptResolved = true;
         _requestReference = null;
         _attemptMessage =
-            'Previous request completed. Review and acknowledge '
-            'current refund policies to prepare a new request.';
+            'Ready for a new booking request. Review and acknowledge the current refund policy below.';
       });
     } catch (error, stack) {
       debugPrint('Cannot complete booking recovery: $error\n$stack');
@@ -329,9 +437,9 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
         setState(() {
           _confirmedRecovery = null;
           _reconciliationRequired = true;
+          _attemptResolved = false;
           _attemptMessage =
-              'Cannot complete the previous request. Check previous '
-              'request again before starting a new booking request.';
+              'We couldn’t finish clearing the previous request. Check its status again before starting a new request.';
         });
       }
     } finally {
@@ -444,68 +552,276 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
     ],
   );
 
-  Widget _requestNotice() => Card(
-    color: Theme.of(context).colorScheme.errorContainer,
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const _CardHeading(
-            icon: Icons.warning_amber_rounded,
-            title: 'Request status',
-          ),
-          const SizedBox(height: 8),
-          Text(
-            _requestReference == null
-                ? _attemptMessage!
-                : _attemptMessage!.replaceAll(
-                    _requestReference!,
-                    '(saved reference)',
-                  ),
-          ),
-          OutlinedButton.icon(
-            onPressed: isSubmitting || _savingAttempt
-                ? null
-                : _checkPreviousRequest,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Check previous request'),
-          ),
-          if (_confirmedRecovery != null &&
-              _confirmedRecovery!.uid ==
-                  FirebaseAuth.instance.currentUser?.uid &&
-              _authorized)
-            OutlinedButton(
-              onPressed: isSubmitting || _savingAttempt
-                  ? null
-                  : _startNewBookingRequest,
-              child: const Text('Start a new booking request'),
-            ),
-          if (_requestReference != null)
-            ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              title: const Text('Request reference for support'),
-              children: [
-                SelectableText(_requestReference!),
-                TextButton.icon(
-                  icon: const Icon(Icons.copy_outlined),
-                  label: const Text('Copy reference'),
-                  onPressed: () async {
-                    await Clipboard.setData(
-                      ClipboardData(text: _requestReference!),
-                    );
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Request reference copied')),
-                    );
-                  },
+  Widget _requestNotice() {
+    final hasConfirmed =
+        _confirmedRecovery != null &&
+        _confirmedRecovery!.result != null &&
+        _confirmedRecovery!.uid == FirebaseAuth.instance.currentUser?.uid &&
+        _authorized;
+    final isResolved =
+        !_reconciliationRequired && !hasConfirmed && _attemptResolved;
+    final isDismissible = !_reconciliationRequired && !hasConfirmed;
+    final isError = _storageVerificationFailed && _reconciliationRequired;
+
+    final Color bgColor;
+    final Color borderColor;
+    final Color iconBg;
+    final Color iconColor;
+    final IconData icon;
+    final String heading;
+
+    if (isResolved) {
+      bgColor = AppColors.primarySubtle;
+      borderColor = AppColors.primary.withValues(alpha: 0.22);
+      iconBg = AppColors.surface;
+      iconColor = AppColors.primaryStrong;
+      icon = Icons.check_circle_outline_rounded;
+      heading = 'Ready for a new request';
+    } else if (hasConfirmed) {
+      bgColor = AppColors.primarySubtle;
+      borderColor = AppColors.primary.withValues(alpha: 0.22);
+      iconBg = AppColors.surface;
+      iconColor = AppColors.primaryStrong;
+      icon = Icons.task_alt_rounded;
+      heading = 'Previous booking already sent';
+    } else if (isError) {
+      bgColor = AppColors.errorSubtle;
+      borderColor = AppColors.error.withValues(alpha: 0.28);
+      iconBg = AppColors.surface;
+      iconColor = AppColors.error;
+      icon = Icons.error_outline_rounded;
+      heading = 'Unable to verify previous request';
+    } else if (_reconciliationRequired) {
+      bgColor = AppColors.warningSubtle;
+      borderColor = AppColors.warningBorder.withValues(alpha: 0.45);
+      iconBg = AppColors.surface;
+      iconColor = AppColors.warning;
+      icon = Icons.history_rounded;
+      heading = 'Previous request needs a quick check';
+    } else {
+      bgColor = AppColors.warningSubtle;
+      borderColor = AppColors.warningBorder.withValues(alpha: 0.45);
+      iconBg = AppColors.surface;
+      iconColor = AppColors.warning;
+      icon = Icons.info_outline_rounded;
+      heading = 'Action needed before submitting';
+    }
+
+    final displayMessage = _requestReference == null
+        ? _attemptMessage!
+        : _attemptMessage!.replaceAll(
+            _requestReference!,
+            'your saved request',
+          );
+
+    return Padding(
+      key: const ValueKey('booking-recovery-notice'),
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Material(
+        color: bgColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.large),
+          side: BorderSide(color: borderColor),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  borderRadius: BorderRadius.circular(AppRadius.small),
                 ),
+                child: Icon(icon, size: 18, color: iconColor),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      heading,
+                      style: AppTypography.label.copyWith(
+                        fontSize: 14.5,
+                        color: AppColors.mainText,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      displayMessage,
+                      style: AppTypography.bodySmall.copyWith(
+                        fontSize: 13.5,
+                        color: AppColors.secondaryTextAccessible,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isDismissible)
+                IconButton(
+                  tooltip: 'Dismiss notice',
+                  onPressed: () => setState(() {
+                    _attemptMessage = null;
+                    _attemptResolved = false;
+                  }),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    minHeight: 36,
+                  ),
+                  padding: EdgeInsets.zero,
+                ),
+            ],
+          ),
+          if (_reconciliationRequired || hasConfirmed) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              children: [
+                if (hasConfirmed) ...[
+                  FilledButton.icon(
+                    onPressed: isSubmitting || _savingAttempt
+                        ? null
+                        : () => _openBookingDetails(
+                            _confirmedRecovery!.result!.bookingId,
+                          ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: AppColors.primaryForeground,
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                    ),
+                    icon: const Icon(Icons.receipt_long_outlined, size: 17),
+                    label: const Text('View booking'),
+                  ),
+                  OutlinedButton(
+                    onPressed: isSubmitting || _savingAttempt
+                        ? null
+                        : _startNewBookingRequest,
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: AppColors.surface,
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                    ),
+                    child: const Text('Start a new booking request'),
+                  ),
+                ] else ...[
+                  FilledButton.icon(
+                    onPressed: isSubmitting || _savingAttempt
+                        ? null
+                        : _checkPreviousRequest,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary,
+                      foregroundColor: AppColors.primaryForeground,
+                      minimumSize: const Size(0, 42),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                      ),
+                    ),
+                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    label: const Text('Check previous request'),
+                  ),
+                  if (_canAbandonUnresolved)
+                    OutlinedButton(
+                      onPressed: isSubmitting || _savingAttempt
+                          ? null
+                          : _abandonUnresolvedAttempt,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: AppColors.surface,
+                        minimumSize: const Size(0, 42),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                      ),
+                      child: const Text('Start a new request'),
+                    ),
+                ],
               ],
             ),
+          ],
+          if (_requestReference != null &&
+              _reconciliationRequired &&
+              !hasConfirmed)
+            Theme(
+              data: Theme.of(
+                context,
+              ).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                initiallyExpanded: false,
+                tilePadding: const EdgeInsets.only(top: 4),
+                childrenPadding: const EdgeInsets.only(bottom: 4),
+                dense: true,
+                title: Text(
+                  'Request reference for support',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.secondaryTextAccessible,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(AppRadius.small),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: SelectableText(
+                      _requestReference!,
+                      style: AppTypography.caption.copyWith(
+                        fontSize: 11.5,
+                        color: AppColors.mainText,
+                      ),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.copy_outlined, size: 16),
+                      label: const Text('Copy reference'),
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: _requestReference!),
+                        );
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Request reference copied'),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   static final _attempts = BookingAttemptCoordinator(
     store: const SecureBookingAttemptStore(),
@@ -552,6 +868,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
   @override
   void initState() {
     super.initState();
+    _commissionRateFuture = _loadCommissionRate();
     _refunds.addListener(_reviewChanged);
     _selectReviews();
     if (!widget.preparationOnly) unawaited(_restoreSavedAttempt());
@@ -762,10 +1079,11 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       );
       if (!_canAct) return;
       if (ready.status != BookingAttemptStatus.ready) {
-        setState(
-          () => _attemptMessage =
-              'Review and acknowledge every current Refund Policy below. Changed terms require a new review.',
-        );
+        setState(() {
+          _attemptResolved = false;
+          _attemptMessage =
+              'Review and acknowledge every current Refund Policy below. Changed terms require a new review.';
+        });
         return;
       }
       final customer = await repository.getCurrentCustomer();
@@ -818,6 +1136,11 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
         'providerRequestIds': result.providerRequestIds,
         'created': result.created,
       });
+      try {
+        await _attemptCoordinator.close(dispatchedId);
+      } catch (closeError) {
+        debugPrint('Completed booking attempt close skipped: $closeError');
+      }
       if (!mounted || !_canAct) return;
       await cleanup();
       if (!mounted || !_canAct) return;
@@ -852,9 +1175,15 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
       }
 
       final message = dispatchedId != null || error is StateError
-          ? 'A previous request needs reconciliation. Do not submit again. Check booking history and contact FEASTA support with your saved request ID; your request identity has been retained.'
+          ? 'We couldn’t confirm whether your booking request went through. Check its status above before trying again.'
           : 'Booking could not be prepared. Check your connection, verification, and current refund policies, then retry.';
-      setState(() => _attemptMessage = message);
+      setState(() {
+        _attemptResolved = false;
+        if (error is StateError) {
+          _reconciliationRequired = true;
+        }
+        _attemptMessage = message;
+      });
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(message)));
@@ -951,11 +1280,6 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
               ),
             ),
           if (_attemptMessage != null) _requestNotice(),
-          if (submissionEnabled && _attemptMessage == null)
-            TextButton(
-              onPressed: isSubmitting ? null : _checkPreviousRequest,
-              child: const Text('Check previous request'),
-            ),
           const SizedBox(height: 8),
           if (!submissionEnabled)
             const Text(
@@ -1108,6 +1432,8 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
             hasUnconfirmedRequests:
                 data.willArrangeOwnAddOns ||
                 data.specialRequest.trim().isNotEmpty,
+            repository: widget.repository,
+            commissionRateFuture: _commissionRateFuture,
           ),
           if (submissionEnabled)
             const Padding(
@@ -1587,6 +1913,8 @@ class _SummaryPrice extends StatefulWidget {
     this.guests,
     this.orderQuantity = 1,
     this.hasUnconfirmedRequests = false,
+    this.repository,
+    this.commissionRateFuture,
   });
   final String providerId;
   final PackageModel package;
@@ -1595,6 +1923,8 @@ class _SummaryPrice extends StatefulWidget {
   final int? guests;
   final int orderQuantity;
   final bool hasUnconfirmedRequests;
+  final FeastaRepository? repository;
+  final Future<int>? commissionRateFuture;
 
   @override
   State<_SummaryPrice> createState() => _SummaryPriceState();
@@ -1602,22 +1932,47 @@ class _SummaryPrice extends StatefulWidget {
 
 class _SummaryPriceState extends State<_SummaryPrice> {
   late Future<String> _taxFuture;
+  late Future<int> _commissionRateFuture;
 
   @override
   void initState() {
     super.initState();
     _taxFuture = _readTaxStatus();
+    _commissionRateFuture =
+        widget.commissionRateFuture ?? _readCommissionRate();
   }
 
-  Future<String> _readTaxStatus() => FirebaseAuth.instance.currentUser == null
-      ? Future<String>.value('unknown')
-      : FeastaRepository().getCustomerProviderTaxPreview(widget.providerId);
+  Future<String> _readTaxStatus() async {
+    if (FirebaseAuth.instance.currentUser == null) {
+      return 'unknown';
+    }
+    try {
+      final repo = widget.repository ?? FeastaRepository();
+      return await repo.getCustomerProviderTaxPreview(widget.providerId);
+    } catch (_) {
+      return 'unknown';
+    }
+  }
+
+  Future<int> _readCommissionRate() async {
+    try {
+      final repo = widget.repository ?? FeastaRepository();
+      return await repo.getActivePlatformCommissionRateBps();
+    } catch (_) {
+      return defaultPlatformCommissionRateBps;
+    }
+  }
 
   @override
   void didUpdateWidget(covariant _SummaryPrice oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.providerId != widget.providerId) {
       _taxFuture = _readTaxStatus();
+    }
+    if (oldWidget.commissionRateFuture != widget.commissionRateFuture ||
+        oldWidget.repository != widget.repository) {
+      _commissionRateFuture =
+          widget.commissionRateFuture ?? _readCommissionRate();
     }
   }
 
@@ -1639,155 +1994,228 @@ class _SummaryPriceState extends State<_SummaryPrice> {
     );
     final needsSelection =
         services.isNotEmpty && !services.containsKey(serviceTier);
+    final subtotalBeforeFee = needsSelection
+        ? null
+        : preparationEstimate(
+            package,
+            addons,
+            serviceTier: serviceTier,
+            guests: guests,
+            orderQuantity: orderQuantity,
+          );
     String money(dynamic value) => value is num && knownPreparationPrice(value)
         ? FeastaPriceFormatter.format(value)
         : 'Published price unavailable';
     return FeastaCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Booking estimate',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            package.name,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 12),
-          if (services.isNotEmpty)
-            _EstimateRow(
-              label: 'Selected service',
-              value: services.containsKey(serviceTier)
-                  ? serviceOptionTitle(serviceTier!, services[serviceTier]!)
-                  : 'Choose a service option',
-            ),
-          if (serviceTier == 'drop_off' && orderQuantity > 1)
-            _EstimateRow(
-              label: 'Drop-Off quantity',
-              value: '$orderQuantity packages',
-            ),
-          _EstimateRow(
-            label: 'Estimated service price',
-            value: needsSelection ? 'Selection required' : money(base),
-          ),
-          if (addons.isEmpty)
-            const _EstimateRow(
-              label: 'Selected FEASTA services',
-              value: 'None selected',
-            ),
-          for (final addon in addons)
-            _EstimateRow(
-              label: (addon['name'] ?? 'Add-on').toString(),
-              value: money(addon['price']),
-            ),
-          const SizedBox(height: 12),
-          FutureBuilder<String>(
-            future: _taxFuture,
-            builder: (context, snapshot) {
-              final status = snapshot.hasData ? snapshot.data! : 'unknown';
-              final breakdown = needsSelection
-                  ? null
-                  : customerProviderVatBreakdown(base, status);
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Text('Checking provider tax verification...');
-              }
-              if (breakdown != null) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _EstimateRow(
-                      label: 'Included provider VAT (12%)',
-                      value: money(breakdown.vatCentavos / 100),
-                    ),
-                    ExpansionTile(
-                      title: const Text('Tax breakdown'),
-                      tilePadding: EdgeInsets.zero,
-                      childrenPadding: EdgeInsets.zero,
+      child: FutureBuilder<int>(
+        future: _commissionRateFuture,
+        builder: (context, rateSnapshot) {
+          final rateReady =
+              rateSnapshot.connectionState == ConnectionState.done;
+          final rateBps =
+              rateSnapshot.data ?? defaultPlatformCommissionRateBps;
+          final serviceFee = rateReady
+              ? customerFeastaServiceFeeEstimatePesos(
+                  subtotalBeforeFee,
+                  rateBps: rateBps,
+                )
+              : null;
+          final estimatedTotalWithFee = rateReady
+              ? customerEstimatedTotalWithServiceFeePesos(
+                  subtotalBeforeFee,
+                  rateBps: rateBps,
+                )
+              : null;
+          final estimatedTotalLabel = subtotalBeforeFee != null
+              ? (rateReady && estimatedTotalWithFee != null
+                    ? money(estimatedTotalWithFee)
+                    : 'Checking...')
+              : preparationEstimateText(
+                  package,
+                  addons,
+                  serviceTier: serviceTier,
+                  guests: guests,
+                  orderQuantity: orderQuantity,
+                ).replaceFirst('Known estimate: ', '');
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Booking estimate',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                package.name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              if (services.isNotEmpty)
+                _EstimateRow(
+                  label: 'Selected service',
+                  value: services.containsKey(serviceTier)
+                      ? serviceOptionTitle(serviceTier!, services[serviceTier]!)
+                      : 'Choose a service option',
+                ),
+              if (serviceTier == 'drop_off' && orderQuantity > 1)
+                _EstimateRow(
+                  label: 'Drop-Off quantity',
+                  value: '$orderQuantity packages',
+                ),
+              _EstimateRow(
+                label: 'Estimated service price',
+                value: needsSelection ? 'Selection required' : money(base),
+              ),
+              if (addons.isEmpty)
+                const _EstimateRow(
+                  label: 'Selected FEASTA services',
+                  value: 'None selected',
+                ),
+              for (final addon in addons)
+                _EstimateRow(
+                  label: (addon['name'] ?? 'Add-on').toString(),
+                  value: money(addon['price']),
+                ),
+              if (subtotalBeforeFee != null)
+                _EstimateRow(
+                  label: rateReady
+                      ? 'FEASTA service fee (${formatPlatformCommissionRatePercent(rateBps)})'
+                      : 'FEASTA service fee',
+                  value: rateReady && serviceFee != null
+                      ? money(serviceFee)
+                      : 'Checking...',
+                  detail:
+                      'Added to total \u00b7 provider receives 100% of listed price',
+                ),
+              const SizedBox(height: 12),
+              FutureBuilder<String>(
+                future: _taxFuture,
+                builder: (context, snapshot) {
+                  final status = snapshot.hasData ? snapshot.data! : 'unknown';
+                  final breakdown = needsSelection
+                      ? null
+                      : customerProviderVatBreakdown(base, status);
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const Text('Checking provider tax verification...');
+                  }
+                  if (breakdown != null) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _EstimateRow(
-                          label: 'VAT-exclusive service amount',
-                          value: money(breakdown.exclusiveCentavos / 100),
+                          label: 'Included provider VAT (12%)',
+                          value: money(breakdown.vatCentavos / 100),
+                        ),
+                        ExpansionTile(
+                          title: const Text('Tax breakdown'),
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: EdgeInsets.zero,
+                          children: [
+                            _EstimateRow(
+                              label: 'VAT-exclusive service amount',
+                              value: money(breakdown.exclusiveCentavos / 100),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'VAT is already included in the provider service price, not added to your booking total. Final tax details are set on provider acceptance.',
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'VAT is already included in the provider service price, not added to your booking total. Final tax details are set on provider acceptance.',
-                    ),
-                  ],
-                );
-              }
-              return Text(
-                status == 'non_vat'
-                    ? 'Non-VAT provider. No provider VAT component is displayed.'
-                    : 'Provider VAT breakdown is not confirmed. Final tax details are determined when the provider accepts.',
-              );
-            },
-          ),
-          const Divider(),
-          DefaultTextStyle.merge(
-            style: AppTypography.cardTitle.copyWith(
-              color: AppColors.primaryStrong,
-              fontWeight: FontWeight.w900,
-            ),
-            child: _EstimateRow(
-              label: 'Estimated total',
-              value: preparationEstimateText(
-                package,
-                addons,
-                serviceTier: serviceTier,
-                guests: guests,
-                orderQuantity: orderQuantity,
-              ).replaceFirst('Known estimate: ', ''),
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (hasUnconfirmedRequests)
-            const Text(
-              'Customer-arranged services and special requests: costs unconfirmed and excluded from the booking estimate.',
-            ),
-          const Text(
-            'FEASTA verifies prices, availability, and payment terms when you submit. This action sends a booking request for provider review; it does not confirm the booking or collect payment.',
-          ),
-        ],
+                    );
+                  }
+                  return Text(
+                    status == 'non_vat'
+                        ? 'Non-VAT provider. No provider VAT component is displayed.'
+                        : 'Provider VAT breakdown is not confirmed. Final tax details are determined when the provider accepts.',
+                  );
+                },
+              ),
+              const Divider(),
+              DefaultTextStyle.merge(
+                style: AppTypography.cardTitle.copyWith(
+                  color: AppColors.primaryStrong,
+                  fontWeight: FontWeight.w900,
+                ),
+                child: _EstimateRow(
+                  label: 'Estimated total',
+                  value: estimatedTotalLabel,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (hasUnconfirmedRequests)
+                const Text(
+                  'Customer-arranged services and special requests: costs unconfirmed and excluded from the booking estimate.',
+                ),
+              const Text(
+                'FEASTA verifies prices, availability, and payment terms when you submit. This action sends a booking request for provider review; it does not confirm the booking or collect payment.',
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 }
 
 class _EstimateRow extends StatelessWidget {
-  const _EstimateRow({required this.label, required this.value});
+  const _EstimateRow({
+    required this.label,
+    required this.value,
+    this.detail,
+  });
   final String label;
   final String value;
+  final String? detail;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 6),
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final stacked =
-            constraints.maxWidth < 360 ||
-            MediaQuery.textScalerOf(context).scale(14) > 20;
-        if (stacked) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) {
+    final detailStyle = AppTypography.caption.copyWith(
+      color: AppColors.secondaryTextAccessible,
+      fontWeight: FontWeight.w400,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked =
+              constraints.maxWidth < 360 ||
+              MediaQuery.textScalerOf(context).scale(14) > 20;
+          if (stacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(label),
+                if (detail != null) ...[
+                  const SizedBox(height: 2),
+                  Text(detail!, style: detailStyle),
+                ],
+                const SizedBox(height: 4),
+                Text(value, textAlign: TextAlign.end),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label),
-              const SizedBox(height: 4),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label),
+                    if (detail != null) ...[
+                      const SizedBox(height: 2),
+                      Text(detail!, style: detailStyle),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
               Text(value, textAlign: TextAlign.end),
             ],
           );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: Text(label)),
-            const SizedBox(width: 12),
-            Text(value, textAlign: TextAlign.end),
-          ],
-        );
-      },
-    ),
-  );
+        },
+      ),
+    );
+  }
 }

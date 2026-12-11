@@ -1,4 +1,5 @@
 import '../../../../core/helpers/booking_preparation.dart';
+import '../../../../core/helpers/platform_service_fee.dart';
 import '../../../../shared/models/customer_availability.dart';
 import '../../../../shared/models/provider_calendar_month.dart';
 import '../../../../core/config/firebase_emulator_config.dart';
@@ -900,6 +901,22 @@ class FeastaRepository {
         (await getEligiblePreparationAddon(id))?.providerId,
   );
 
+  /// Active customer-paid FEASTA service fee rate in basis points from public
+  /// `appSettings/platform`. Falls back to [defaultPlatformCommissionRateBps]
+  /// if unavailable; authoritative totals remain server-side.
+  Future<int> getActivePlatformCommissionRateBps() async {
+    try {
+      final snapshot = await _db
+          .collection(FirestoreCollections.appSettings)
+          .doc('platform')
+          .get();
+      if (!snapshot.exists) return defaultPlatformCommissionRateBps;
+      return resolvePlatformCommissionRateBps(snapshot.data());
+    } catch (_) {
+      return defaultPlatformCommissionRateBps;
+    }
+  }
+
   /// Customer-safe tax classification for an informational booking estimate.
   /// Private TIN data is never requested or returned to the application.
   Future<String> getCustomerProviderTaxPreview(String providerId) async {
@@ -954,6 +971,20 @@ class FeastaRepository {
     if (currentUid != uid) throw StateError('Booking account changed.');
     final response = await _functions
         .httpsCallable('reconcileBookingSubmission')
+        .call({'clientRequestId': requestId});
+    if (currentUid != uid) throw StateError('Booking account changed.');
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  /// Server-authoritative unlock for an unresolved attempt with no booking or
+  /// outcome evidence. Malformed or contradictory server records stay locked.
+  Future<Map<String, dynamic>> abandonUnresolvedBookingSubmission(
+    String requestId,
+    String uid,
+  ) async {
+    if (currentUid != uid) throw StateError('Booking account changed.');
+    final response = await _functions
+        .httpsCallable('abandonUnresolvedBookingSubmission')
         .call({'clientRequestId': requestId});
     if (currentUid != uid) throw StateError('Booking account changed.');
     return Map<String, dynamic>.from(response.data as Map);
@@ -1971,6 +2002,73 @@ class FeastaRepository {
     );
   }
 
+  Future<
+    ({
+      String paymentId,
+      String bookingId,
+      String providerRequestId,
+      String outcome,
+      bool applied,
+      bool duplicate,
+    })
+  >
+  completeSandboxMockCheckout({
+    required String paymentId,
+    required String outcome,
+    required String paymentMethod,
+  }) async {
+    currentUid; // Require authentication before invoking the callable.
+    final normalizedPaymentId = paymentId.trim();
+    if (!RegExp(r'^[A-Za-z0-9_-]{8,160}$').hasMatch(normalizedPaymentId)) {
+      throw Exception('The selected payment request is invalid.');
+    }
+    if (outcome != 'paid' && outcome != 'failed') {
+      throw Exception('The selected payment outcome is invalid.');
+    }
+    if (!const {'gcash', 'paymaya', 'card'}.contains(paymentMethod)) {
+      throw Exception('The selected sandbox payment method is invalid.');
+    }
+
+    final response = await _functions
+        .httpsCallable(
+          'completeSandboxMockCheckout',
+          options: HttpsCallableOptions(timeout: const Duration(seconds: 30)),
+        )
+        .call({
+          'paymentId': normalizedPaymentId,
+          'outcome': outcome,
+          'paymentMethod': paymentMethod,
+        });
+
+    final data = Map<String, dynamic>.from(response.data as Map);
+    final returnedPaymentId = data['paymentId'];
+    final bookingId = data['bookingId'];
+    final providerRequestId = data['providerRequestId'];
+    final returnedOutcome = data['outcome'];
+    final applied = data['applied'];
+    final duplicate = data['duplicate'];
+
+    if (returnedPaymentId != normalizedPaymentId ||
+        bookingId is! String ||
+        bookingId.trim().isEmpty ||
+        providerRequestId is! String ||
+        providerRequestId.trim().isEmpty ||
+        (returnedOutcome != 'paid' && returnedOutcome != 'failed') ||
+        applied is! bool ||
+        duplicate is! bool) {
+      throw Exception('The sandbox payment service returned an invalid response.');
+    }
+
+    return (
+      paymentId: normalizedPaymentId,
+      bookingId: bookingId,
+      providerRequestId: providerRequestId,
+      outcome: returnedOutcome as String,
+      applied: applied,
+      duplicate: duplicate,
+    );
+  }
+
   @Deprecated(
     'Canonical payment records are created only by createProviderPaymentSession.',
   )
@@ -2305,34 +2403,55 @@ class FeastaRepository {
     await batch.commit(); */
   }
 
+  static const int _favoritesPageLimit = 48;
+
+  Future<bool> setProviderFavorite({
+    required String providerId,
+    required bool favorite,
+  }) async {
+    currentUid; // Require authentication before invoking the callable.
+    final trimmedProviderId = providerId.trim();
+    if (trimmedProviderId.isEmpty) {
+      throw StateError('Provider is unavailable.');
+    }
+
+    try {
+      final response = await _functions
+          .httpsCallable('setCustomerProviderFavorite')
+          .call<Map<String, dynamic>>({
+            'providerId': trimmedProviderId,
+            'favorite': favorite,
+          });
+      final favorited = response.data['favorited'];
+      return favorited is bool ? favorited : favorite;
+    } on FirebaseFunctionsException catch (error) {
+      throw Exception(_favoriteErrorMessage(error));
+    }
+  }
+
+  String _favoriteErrorMessage(FirebaseFunctionsException error) {
+    final detail = error.message?.trim() ?? '';
+    switch (error.code) {
+      case 'unauthenticated':
+        return 'Please log in to update your favorites.';
+      case 'failed-precondition':
+        if (detail.isNotEmpty) {
+          return detail;
+        }
+        return 'This provider is not available right now.';
+      case 'resource-exhausted':
+        return 'Too many favorite updates. Please wait a moment and try again.';
+      default:
+        return 'Your favorites could not be updated. Please try again.';
+    }
+  }
+
   Future<void> addToFavorites({required ProviderModel provider}) async {
-    final favoriteId = '${currentUid}_${provider.id}';
-
-    await _db.collection(FirestoreCollections.favorites).doc(favoriteId).set({
-      'customerId': currentUid,
-      'providerId': provider.id,
-      'providerBusinessName': provider.businessName,
-      'providerImageUrl': provider.coverImageUrl,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-
-    await _db
-        .collection(FirestoreCollections.providers)
-        .doc(provider.id)
-        .update({'favoriteCount': FieldValue.increment(1)});
+    await setProviderFavorite(providerId: provider.id, favorite: true);
   }
 
   Future<void> removeFromFavorites(String providerId) async {
-    final favoriteId = '${currentUid}_$providerId';
-
-    await _db
-        .collection(FirestoreCollections.favorites)
-        .doc(favoriteId)
-        .delete();
-
-    await _db.collection(FirestoreCollections.providers).doc(providerId).update(
-      {'favoriteCount': FieldValue.increment(-1)},
-    );
+    await setProviderFavorite(providerId: providerId, favorite: false);
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> myFavorites() {
@@ -2341,8 +2460,61 @@ class FeastaRepository {
         .where('customerId', isEqualTo: currentUid)
         .orderBy('createdAt', descending: true)
         .orderBy(FieldPath.documentId, descending: true)
-        .limit(20)
+        .limit(_favoritesPageLimit)
         .snapshots();
+  }
+
+  /// Fast-path lookup for an already-existing chat room belonging to [booking].
+  ///
+  /// Firestore rules allow participants to read existing rooms directly, so
+  /// checking existing room IDs avoids a redundant `openProviderRequestChat`
+  /// Cloud Function round-trip when the room is already created. Returns `null`
+  /// when no accessible room exists yet so callers can fall back to
+  /// [createChatRoom].
+  Future<String?> findExistingChatRoomId({
+    required BookingModel booking,
+  }) async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) return null;
+
+    final candidates = <String>{
+      for (final id in booking.providerRequestIds)
+        if (id.trim().isNotEmpty) id.trim(),
+      if (booking.id.trim().isNotEmpty) booking.id.trim(),
+    }.toList();
+
+    if (candidates.isEmpty) return null;
+
+    final snapshots = await Future.wait(
+      candidates.map((roomId) async {
+        try {
+          return await _db
+              .collection(FirestoreCollections.chatRooms)
+              .doc(roomId)
+              .get();
+        } catch (_) {
+          // Non-existent rooms evaluate as permission-denied under participant
+          // read rules; treat as absent and fall back to server creation.
+          return null;
+        }
+      }),
+    );
+
+    for (final snapshot in snapshots) {
+      if (snapshot == null || !snapshot.exists) continue;
+      final data = snapshot.data();
+      if (data == null) continue;
+      final customerMatches = data['customerId'] == uid;
+      final providerMatches =
+          booking.providerId.isEmpty || data['providerId'] == booking.providerId;
+      final bookingMatches =
+          (data['mainEventId'] ?? data['bookingId']) == booking.id;
+      if (customerMatches && providerMatches && bookingMatches) {
+        return snapshot.id;
+      }
+    }
+
+    return null;
   }
 
   Future<String> createChatRoom({
@@ -3011,18 +3183,33 @@ class FeastaRepository {
   }
 
   Future<String> _providerRequestIdForChat(BookingModel booking) async {
-    for (final providerRequestId in booking.providerRequestIds) {
-      final snapshot = await _db
-          .collection(FirestoreCollections.providerRequests)
-          .doc(providerRequestId)
-          .get();
-      final data = snapshot.data();
-
-      if (snapshot.exists &&
-          data?['providerId'] == booking.providerId &&
-          data?['customerId'] == booking.customerId &&
-          (data?['mainEventId'] ?? data?['bookingId']) == booking.id) {
-        return providerRequestId;
+    final ids = booking.providerRequestIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toList();
+    if (ids.isNotEmpty) {
+      final snapshots = await Future.wait(
+        ids.map((providerRequestId) async {
+          try {
+            return await _db
+                .collection(FirestoreCollections.providerRequests)
+                .doc(providerRequestId)
+                .get();
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      for (var i = 0; i < snapshots.length; i++) {
+        final snapshot = snapshots[i];
+        final data = snapshot?.data();
+        if (snapshot != null &&
+            snapshot.exists &&
+            data?['providerId'] == booking.providerId &&
+            data?['customerId'] == booking.customerId &&
+            (data?['mainEventId'] ?? data?['bookingId']) == booking.id) {
+          return ids[i];
+        }
       }
     }
 
@@ -3078,30 +3265,50 @@ class FeastaRepository {
         .where('customerId', isEqualTo: currentUid)
         .orderBy('createdAt', descending: true)
         .orderBy(FieldPath.documentId, descending: true)
-        .limit(20)
+        .limit(_favoritesPageLimit)
         .snapshots()
         .asyncMap((snapshot) async {
-          final providers = <ProviderModel>[];
+          final seen = <String>{};
+          final providerIds = <String>[
+            for (final doc in snapshot.docs)
+              if ((doc.data()['providerId']?.toString().trim() ?? '').isNotEmpty &&
+                  seen.add(doc.data()['providerId']!.toString().trim()))
+                doc.data()['providerId']!.toString().trim(),
+          ];
 
-          for (final doc in snapshot.docs) {
-            final data = doc.data();
-            final providerId = data['providerId'];
-
-            if (providerId == null || providerId.toString().isEmpty) {
-              continue;
-            }
-
-            final providerDoc = await _db
-                .collection(FirestoreCollections.providers)
-                .doc(providerId)
-                .get();
-
-            if (providerDoc.exists) {
-              providers.add(ProviderModel.fromDoc(providerDoc));
-            }
+          if (providerIds.isEmpty) {
+            return const <ProviderModel>[];
           }
 
-          return providers;
+          final results = await Future.wait<ProviderModel?>(
+            providerIds.map((providerId) async {
+              try {
+                final providerDoc = await _db
+                    .collection(FirestoreCollections.providers)
+                    .doc(providerId)
+                    .get();
+
+                if (!providerDoc.exists) {
+                  return null;
+                }
+
+                final provider = ProviderModel.fromDoc(providerDoc);
+                if (!provider.publiclyVisible || !provider.isPubliclyAvailable) {
+                  return null;
+                }
+
+                return provider;
+              } on FirebaseException catch (error) {
+                if (error.code == 'permission-denied' ||
+                    error.code == 'not-found') {
+                  return null;
+                }
+                rethrow;
+              }
+            }),
+          );
+
+          return results.whereType<ProviderModel>().toList(growable: false);
         });
   }
 

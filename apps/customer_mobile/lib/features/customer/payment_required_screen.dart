@@ -13,12 +13,15 @@ import '../../shared/models/initial_payment_deadline.dart';
 import '../../shared/models/feasta_models.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
 import 'payment_status_screen.dart';
+import 'sandbox_checkout_screen.dart';
 
 class PaymentRequiredScreen extends StatefulWidget {
   const PaymentRequiredScreen({
     required this.booking,
     this.loadRequests,
     this.createSession,
+    this.completeSandboxCheckout,
+    this.onSandboxAuthorized,
     super.key,
   });
 
@@ -37,6 +40,8 @@ class PaymentRequiredScreen extends StatefulWidget {
     required CustomerPaymentChoice paymentChoice,
   })?
   createSession;
+  final CompleteSandboxCheckoutCallback? completeSandboxCheckout;
+  final VoidCallback? onSandboxAuthorized;
 
   @override
   State<PaymentRequiredScreen> createState() => _PaymentRequiredScreenState();
@@ -101,6 +106,45 @@ class _PaymentRequiredScreenState extends State<PaymentRequiredScreen> {
       final checkoutUri = RuntimeSecurity.requireTrustedPayMongoCheckout(
         session.checkoutUrl,
       );
+
+      if (RuntimeSecurity.isTrustedSandboxCheckoutUri(checkoutUri)) {
+        final sandboxPaymentId = RuntimeSecurity.sandboxCheckoutPaymentId(
+          checkoutUri,
+        );
+        if (sandboxPaymentId != session.paymentId) {
+          throw Exception(
+            'The secure sandbox payment session does not match.',
+          );
+        }
+
+        if (!mounted) {
+          return;
+        }
+
+        setState(() {
+          _processingRequestId = null;
+          _processingChoice = null;
+        });
+
+        await Navigator.push<bool>(
+          context,
+          MaterialPageRoute<bool>(
+            builder: (_) => SandboxCheckoutScreen(
+              booking: booking,
+              request: request,
+              option: option,
+              paymentId: session.paymentId,
+              completeCheckout: widget.completeSandboxCheckout,
+              onPaymentAuthorized: widget.onSandboxAuthorized,
+            ),
+          ),
+        );
+
+        if (mounted) {
+          _reload();
+        }
+        return;
+      }
 
       final opened = await launchUrl(
         checkoutUri,
@@ -241,6 +285,12 @@ class _PaymentPageContent extends StatelessWidget {
     final payableCount = requests
         .where((request) => request.canStartCheckout)
         .length;
+    final resumableCount = requests
+        .where(
+          (request) =>
+              !request.canStartCheckout && request.canResumeProcessingCheckout,
+        )
+        .length;
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -254,6 +304,7 @@ class _PaymentPageContent extends StatelessWidget {
         _PaymentHero(
           bookingCode: booking.bookingCode,
           payableCount: payableCount,
+          resumableCount: resumableCount,
         ),
 
         const SizedBox(height: AppSpacing.xl),
@@ -312,14 +363,20 @@ class _PaymentPageContent extends StatelessWidget {
 }
 
 class _PaymentHero extends StatelessWidget {
-  const _PaymentHero({required this.bookingCode, required this.payableCount});
+  const _PaymentHero({
+    required this.bookingCode,
+    required this.payableCount,
+    this.resumableCount = 0,
+  });
 
   final String bookingCode;
   final int payableCount;
+  final int resumableCount;
 
   @override
   Widget build(BuildContext context) {
     final hasPayment = payableCount > 0;
+    final hasResumable = !hasPayment && resumableCount > 0;
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xl),
@@ -341,6 +398,8 @@ class _PaymentHero extends StatelessWidget {
             child: Icon(
               hasPayment
                   ? Icons.account_balance_wallet_outlined
+                  : hasResumable
+                  ? Icons.sync_rounded
                   : Icons.verified_outlined,
               color: AppColors.primaryStrong,
               size: 40,
@@ -350,7 +409,11 @@ class _PaymentHero extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
 
           Text(
-            hasPayment ? 'Payment available' : 'No payment due right now',
+            hasPayment
+                ? 'Payment available'
+                : hasResumable
+                ? 'Payment in progress'
+                : 'No payment due right now',
             textAlign: TextAlign.center,
             style: AppTypography.pageTitle.copyWith(
               color: AppColors.mainText,
@@ -365,6 +428,8 @@ class _PaymentHero extends StatelessWidget {
                 ? '$payableCount provider '
                       '${payableCount == 1 ? 'payment is' : 'payments are'} '
                       'ready for secure checkout.'
+                : hasResumable
+                ? 'You have an active checkout session waiting to be completed.'
                 : 'FEASTA found no payment action currently available.',
             textAlign: TextAlign.center,
             style: AppTypography.bodySmall.copyWith(
@@ -660,6 +725,42 @@ class _ProviderPaymentCard extends StatelessWidget {
               if (index != request.checkoutOptions.length - 1)
                 const SizedBox(height: AppSpacing.sm),
             ],
+          ] else if (request.resumableProcessingOption case final resumable?) ...[
+            const SizedBox(height: AppSpacing.md),
+
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: AppColors.primarySubtle.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(AppRadius.medium),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.2),
+                ),
+              ),
+              child: Text(
+                'A checkout session is already open for this payment. '
+                'Continue to complete it.',
+                style: AppTypography.bodySmall.copyWith(
+                  color: AppColors.mainText,
+                  height: 1.4,
+                ),
+              ),
+            ),
+
+            const SizedBox(height: AppSpacing.sm),
+
+            FeastaPrimaryButton(
+              label: 'Continue checkout · ${_peso(resumable.amount)}',
+              loadingLabel: 'Opening checkout',
+              isLoading:
+                  processingRequestId == request.id &&
+                  processingChoice == resumable.choice,
+              icon: const Icon(Icons.payment_rounded),
+              onPressed: anyCheckoutRunning
+                  ? null
+                  : () => onPay(request, resumable),
+            ),
           ] else ...[
             const SizedBox(height: AppSpacing.md),
 
@@ -772,7 +873,7 @@ class _SecureCheckoutNotice extends StatelessWidget {
 
           Expanded(
             child: Text(
-              'Checkout opens securely through PayMongo. '
+              'Checkout opens securely through FEASTA Sandbox or PayMongo. '
               'The mobile app does not send an authoritative payment amount. '
               'FEASTA updates the payment only after trusted confirmation.',
               style: AppTypography.bodySmall.copyWith(

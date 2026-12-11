@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_radius.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../shared/models/customer_event_list.dart';
 import '../booking_refund_policy_terms.dart';
 import '../booking_attempt_coordinator.dart';
@@ -161,12 +164,162 @@ class _EventListSubmissionScreenState extends State<EventListSubmissionScreen> {
                 ],
                 const SizedBox(height: 12),
                 if (submission.busy) const LinearProgressIndicator(),
-                if (submission.message != null)
+                if (submission.message != null && !submission.pending)
                   Semantics(
                     liveRegion: true,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(submission.message!),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 8),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySubtle,
+                        borderRadius: BorderRadius.circular(AppRadius.large),
+                        border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.info_outline_rounded,
+                              size: 18,
+                              color: AppColors.primaryStrong,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              submission.message!,
+                              style: AppTypography.bodySmall.copyWith(
+                                fontSize: 13.5,
+                                color: AppColors.mainText,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (submission.pending)
+                  Semantics(
+                    liveRegion: true,
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(vertical: 8),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.warningSubtle,
+                        borderRadius: BorderRadius.circular(AppRadius.large),
+                        border: Border.all(
+                          color: AppColors.warningBorder.withValues(
+                            alpha: 0.45,
+                          ),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 32,
+                                height: 32,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: AppColors.surface,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.small,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.history_rounded,
+                                  size: 18,
+                                  color: AppColors.warning,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Previous request needs a quick check',
+                                      style: AppTypography.label.copyWith(
+                                        fontSize: 14.5,
+                                        color: AppColors.mainText,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      submission.message ??
+                                          'We couldn’t confirm whether your previous request went through. Check its status before submitting again.',
+                                      style: AppTypography.bodySmall.copyWith(
+                                        fontSize: 13.5,
+                                        color:
+                                            AppColors.secondaryTextAccessible,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          Wrap(
+                            spacing: AppSpacing.xs,
+                            runSpacing: AppSpacing.xs,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: submission.busy
+                                    ? null
+                                    : submission.reconcile,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: AppColors.primaryForeground,
+                                  minimumSize: const Size(0, 42),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.pill,
+                                    ),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.refresh_rounded,
+                                  size: 17,
+                                ),
+                                label: const Text('Check previous request'),
+                              ),
+                              if (submission.unresolved)
+                                OutlinedButton(
+                                  onPressed: submission.busy
+                                      ? null
+                                      : submission.abandonUnresolved,
+                                  style: OutlinedButton.styleFrom(
+                                    backgroundColor: AppColors.surface,
+                                    minimumSize: const Size(0, 42),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.pill,
+                                      ),
+                                    ),
+                                  ),
+                                  child: const Text('Start a new attempt'),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 if (submission.result != null) ...[
@@ -279,11 +432,6 @@ class _EventListSubmissionScreenState extends State<EventListSubmissionScreen> {
                       ),
                     ),
                 ],
-                if (submission.pending)
-                  OutlinedButton(
-                    onPressed: submission.busy ? null : submission.reconcile,
-                    child: const Text('Check previous request'),
-                  ),
                 if (!submission.pending && submission.result == null)
                   OutlinedButton(
                     onPressed: submission.busy

@@ -34,12 +34,37 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen>
     with WidgetsBindingObserver {
   late final FeastaRepository _repository;
   late final Future<Map<String, String>> _serviceCategoryNames;
+  Stream<QuerySnapshot<Map<String, dynamic>>>? _favoritesStream;
+  bool _isUpdatingFavorite = false;
+  bool? _optimisticFavorite;
 
   List<String> get _tabs => providerProfileTabs(widget.provider);
+
+  Stream<QuerySnapshot<Map<String, dynamic>>> _ensureFavoritesStream() {
+    return _favoritesStream ??= _repository.myFavorites();
+  }
+
+  void _syncOptimisticFavoriteWithStream(bool streamFavorite) {
+    if (_optimisticFavorite != null &&
+        !_isUpdatingFavorite &&
+        streamFavorite == _optimisticFavorite) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _isUpdatingFavorite) return;
+        if (_optimisticFavorite == streamFavorite) {
+          setState(() {
+            _optimisticFavorite = null;
+          });
+        }
+      });
+    }
+  }
 
   @override
   void didUpdateWidget(covariant ProviderProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.provider.id != widget.provider.id) {
+      _optimisticFavorite = null;
+    }
     if (oldWidget.provider.id != widget.provider.id ||
         oldWidget.provider.providerCategory !=
             widget.provider.providerCategory ||
@@ -84,6 +109,74 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen>
     setState(() {
       _selectedTab = index;
     });
+  }
+
+  Future<void> _toggleFavorite(bool isFavorite) async {
+    if (_isUpdatingFavorite) {
+      return;
+    }
+
+    if (isGuestUser) {
+      await requireLogin(
+        context,
+        message:
+            'Please log in or create an account to add providers to favorites.',
+      );
+      return;
+    }
+
+    final nextFavorite = !isFavorite;
+    setState(() {
+      _optimisticFavorite = nextFavorite;
+      _isUpdatingFavorite = true;
+    });
+
+    try {
+      if (isFavorite) {
+        await _repository.removeFromFavorites(widget.provider.id);
+      } else {
+        await _repository.addToFavorites(provider: widget.provider);
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      final providerName = widget.provider.businessName.trim();
+      final successMessage = nextFavorite
+          ? (providerName.isNotEmpty
+                ? '$providerName was added to your favorites.'
+                : 'Added to favorites.')
+          : (providerName.isNotEmpty
+                ? '$providerName was removed from your favorites.'
+                : 'Removed from favorites.');
+
+      FeastaSnackbars.show(
+        context,
+        message: successMessage,
+        tone: FeastaSnackbarTone.success,
+      );
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+
+      setState(() {
+        _optimisticFavorite = null;
+      });
+
+      FeastaSnackbars.show(
+        context,
+        message: 'Your favorites could not be updated. Please try again.',
+        tone: FeastaSnackbarTone.error,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isUpdatingFavorite = false;
+        });
+      }
+    }
   }
 
   Future<void> _handleChat() async {
@@ -153,7 +246,13 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen>
                   // Paint the cover first. All overlap stays inside this sliver.
                   _ProviderHero(
                     provider: widget.provider,
-                    repository: _repository,
+                    favoritesStream: isGuestUser
+                        ? null
+                        : _ensureFavoritesStream(),
+                    isUpdatingFavorite: _isUpdatingFavorite,
+                    optimisticFavorite: _optimisticFavorite,
+                    onStreamFavoriteObserved: _syncOptimisticFavoriteWithStream,
+                    onToggleFavorite: _toggleFavorite,
                   ),
                   Padding(
                     padding: const EdgeInsets.only(top: 212, bottom: 16),
@@ -234,10 +333,21 @@ class _ProviderProfileScreenState extends State<ProviderProfileScreen>
 }
 
 class _ProviderHero extends StatelessWidget {
-  const _ProviderHero({required this.provider, required this.repository});
+  const _ProviderHero({
+    required this.provider,
+    required this.favoritesStream,
+    required this.isUpdatingFavorite,
+    required this.optimisticFavorite,
+    required this.onStreamFavoriteObserved,
+    required this.onToggleFavorite,
+  });
 
   final ProviderModel provider;
-  final FeastaRepository repository;
+  final Stream<QuerySnapshot<Map<String, dynamic>>>? favoritesStream;
+  final bool isUpdatingFavorite;
+  final bool? optimisticFavorite;
+  final ValueChanged<bool> onStreamFavoriteObserved;
+  final Future<void> Function(bool isFavorite) onToggleFavorite;
 
   @override
   Widget build(BuildContext context) {
@@ -276,74 +386,39 @@ class _ProviderHero extends StatelessWidget {
           Positioned(
             top: AppSpacing.md,
             right: AppSpacing.screen,
-            child: isGuestUser
+            child: favoritesStream == null
                 ? _FloatingFavoriteButton(
                     isFavorite: false,
+                    isLoading: false,
                     onPressed: () {
-                      requireLogin(
-                        context,
-                        message:
-                            'Please log in or create an account '
-                            'to add providers to favorites.',
-                      );
+                      onToggleFavorite(false);
                     },
                   )
                 : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: repository.myFavorites(),
+                    stream: favoritesStream,
                     builder: (context, snapshot) {
                       final docs = snapshot.data?.docs ?? [];
 
-                      final isFavorite = docs.any(
+                      final streamFavorite = docs.any(
                         (doc) =>
                             doc.data()['providerId']?.toString() == provider.id,
                       );
+                      if (snapshot.hasData) {
+                        onStreamFavoriteObserved(streamFavorite);
+                      }
+
+                      final isFavorite = optimisticFavorite ?? streamFavorite;
+                      final isWaiting =
+                          snapshot.connectionState == ConnectionState.waiting;
 
                       return _FloatingFavoriteButton(
                         isFavorite: isFavorite,
-                        onPressed: () async {
-                          try {
-                            if (isFavorite) {
-                              await repository.removeFromFavorites(provider.id);
-                            } else {
-                              await repository.addToFavorites(
-                                provider: provider,
-                              );
-                            }
-
-                            if (!context.mounted) {
-                              return;
-                            }
-
-                            ScaffoldMessenger.of(context)
-                              ..hideCurrentSnackBar()
-                              ..showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    isFavorite
-                                        ? 'Removed from favorites.'
-                                        : 'Added to favorites.',
-                                  ),
-                                ),
-                              );
-                          } catch (error) {
-                            if (!context.mounted) {
-                              return;
-                            }
-
-                            ScaffoldMessenger.of(context)
-                              ..hideCurrentSnackBar()
-                              ..showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    error.toString().replaceAll(
-                                      'Exception: ',
-                                      '',
-                                    ),
-                                  ),
-                                ),
-                              );
-                          }
-                        },
+                        isLoading: isUpdatingFavorite,
+                        onPressed: isWaiting || isUpdatingFavorite
+                            ? null
+                            : () {
+                                onToggleFavorite(isFavorite);
+                              },
                       );
                     },
                   ),
@@ -433,10 +508,12 @@ class _FloatingFavoriteButton extends StatelessWidget {
   const _FloatingFavoriteButton({
     required this.isFavorite,
     required this.onPressed,
+    this.isLoading = false,
   });
 
   final bool isFavorite;
-  final VoidCallback onPressed;
+  final bool isLoading;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -451,10 +528,17 @@ class _FloatingFavoriteButton extends StatelessWidget {
         elevation: 3,
         child: IconButton(
           tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
-          onPressed: onPressed,
-          icon: Icon(
-            isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-            color: isFavorite ? AppColors.primary : customerDecorativeIconColor,
+          onPressed: isLoading ? null : onPressed,
+          icon: Opacity(
+            opacity: isLoading ? 0.65 : 1,
+            child: Icon(
+              isFavorite
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+              color: isFavorite
+                  ? AppColors.primary
+                  : customerDecorativeIconColor,
+            ),
           ),
         ),
       ),

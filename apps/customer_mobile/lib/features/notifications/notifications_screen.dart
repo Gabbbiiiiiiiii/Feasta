@@ -1115,40 +1115,6 @@ class _NotificationCardState extends State<NotificationCard> {
     return null;
   }
 
-  Future<BookingModel?> _getBookingFromChatRoom(String chatRoomId) async {
-    final normalizedChatRoomId = chatRoomId.trim();
-
-    if (normalizedChatRoomId.isEmpty) {
-      return null;
-    }
-
-    final chatRoomDoc = await FirebaseFirestore.instance
-        .collection(FirestoreCollections.chatRooms)
-        .doc(normalizedChatRoomId)
-        .get();
-
-    if (!chatRoomDoc.exists) {
-      return null;
-    }
-
-    final chatRoomData = chatRoomDoc.data();
-
-    final bookingId =
-        chatRoomData?['mainEventId']?.toString().trim() ??
-        chatRoomData?['bookingId']?.toString().trim();
-
-    if (bookingId == null || bookingId.isEmpty) {
-      return null;
-    }
-
-    final collection = chatRoomData?['relatedCollection']?.toString().trim();
-
-    return _getBookingById(
-      bookingId: bookingId,
-      preferredCollection: collection,
-    );
-  }
-
   Future<AddonRequestModel?> _getAddonRequest(String addonRequestId) async {
     final normalizedId = addonRequestId.trim();
 
@@ -1227,24 +1193,48 @@ class _NotificationCardState extends State<NotificationCard> {
     BuildContext context, {
     required String chatRoomId,
   }) async {
-    final booking = await _getBookingFromChatRoom(chatRoomId);
-
-    if (!context.mounted) return;
-
-    if (booking == null) {
-      _showMessage(context, 'Chat booking could not be found.');
+    final normalizedChatRoomId = chatRoomId.trim();
+    if (normalizedChatRoomId.isEmpty) {
+      _showMessage(context, 'Chat conversation could not be found.');
       return;
     }
 
+    final chatRoomDoc = await FirebaseFirestore.instance
+        .collection(FirestoreCollections.chatRooms)
+        .doc(normalizedChatRoomId)
+        .get();
+
+    if (!context.mounted) return;
+
+    if (!chatRoomDoc.exists) {
+      _showMessage(context, 'Chat conversation could not be found.');
+      return;
+    }
+
+    final data = chatRoomDoc.data();
     final currentUid = widget.repository?.currentUid ?? '';
+    final isCustomer = data?['customerId']?.toString() == currentUid;
+    final rawTitle = isCustomer
+        ? (data?['providerBusinessName'])
+        : (data?['customerName']);
+    final title = rawTitle?.toString().trim();
+    final providerId = data?['providerId']?.toString().trim();
+    final providerLogoUrl = data?['providerLogoUrl']?.toString().trim();
 
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ChatScreen(
-          booking: booking,
-          currentRole: booking.customerId == currentUid
-              ? UserRoles.customer
-              : UserRoles.provider,
+          chatRoomId: normalizedChatRoomId,
+          chatTitle: (title != null && title.isNotEmpty) ? title : null,
+          providerId: (providerId != null && providerId.isNotEmpty)
+              ? providerId
+              : null,
+          providerLogoUrl:
+              (providerLogoUrl != null && providerLogoUrl.isNotEmpty)
+              ? providerLogoUrl
+              : null,
+          currentRole: isCustomer ? UserRoles.customer : UserRoles.provider,
+          repository: widget.repository,
         ),
       ),
     );

@@ -301,6 +301,25 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
     return const [];
   }
 
+  String _lockedEventTypeDisplayLabel() {
+    final trimmed = selectedEventType.trim();
+    if (trimmed.isEmpty) {
+      return 'Published event category unavailable';
+    }
+    if (trimmed.toLowerCase() == 'other' &&
+        _eventPackage.customOccasionLabels.isNotEmpty) {
+      final labels = _eventPackage.customOccasionLabels
+          .map((label) => label.trim())
+          .where((label) => label.isNotEmpty)
+          .toList();
+      if (labels.isNotEmpty) {
+        return 'Other · ${labels.join(', ')}';
+      }
+    }
+    final normalized = trimmed.replaceAll('_', ' ');
+    return normalized[0].toUpperCase() + normalized.substring(1);
+  }
+
   EventCustomizationRoute? _exitRoute;
   @override
   void didChangeDependencies() {
@@ -2093,6 +2112,7 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
             customization: customization,
             preparationOnly: _entrySession == null || _guestPlanning,
             availability: approval,
+            repository: widget.repository,
             canReturnToBestFit: widget.onReturnToBestFit != null,
           ),
         ),
@@ -2391,9 +2411,10 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
           child: Text(
             'Customize your event',
             maxLines: 1,
-            style: AppTypography.sectionTitle.copyWith(
+            style: AppTypography.title.copyWith(
               color: AppColors.mainText,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
             ),
           ),
         ),
@@ -2404,9 +2425,9 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
               controller: _scrollController,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(
-                AppSpacing.screen,
-                AppSpacing.sm,
-                AppSpacing.screen,
+                AppSpacing.md,
+                AppSpacing.xs,
+                AppSpacing.md,
                 140,
               ),
               children: [
@@ -2474,20 +2495,46 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                     onPressed: _exiting ? null : _requestExit,
                     child: const Text('Retry saving and leave'),
                   ),
-                if (_step != 1) ...[
-                  TextButton(
-                    onPressed: _discardDraft,
-                    child: const Text('Discard unfinished draft'),
+                if (_step != 1)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _discardDraft,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.secondaryTextAccessible,
+                        textStyle: AppTypography.caption.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xs,
+                          vertical: AppSpacing.xxs,
+                        ),
+                        minimumSize: const Size(0, 36),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('Discard unfinished draft'),
+                    ),
                   ),
-                ],
+                const SizedBox(height: AppSpacing.xxs),
                 _PackageSummaryCard(
                   provider: widget.provider,
                   eventPackage: _eventPackage,
                   compact: _step == 1,
                 ),
-                SizedBox(height: _step == 1 ? 8 : 16),
-                CustomizationProgress(step: _step),
-                SizedBox(height: _step == 1 ? 8 : 20),
+                SizedBox(height: _step == 1 ? 10 : 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(AppRadius.large),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: CustomizationProgress(step: _step),
+                ),
+                SizedBox(height: _step == 1 ? 14 : 20),
                 if (_step == 0) ...[
                   const _SectionHeading(
                     title: 'Event details',
@@ -2505,18 +2552,11 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                           icon: Icons.celebration_outlined,
                           text: 'Event type',
                         ),
-                        const SizedBox(height: AppSpacing.sm),
+                        const SizedBox(height: AppSpacing.xs),
                         if (_eventTypes.length <= 1)
-                          InputDecorator(
-                            decoration: _inputDecoration(
-                              hintText: 'Event type',
-                            ),
-                            child: Text(
-                              selectedEventType.isEmpty
-                                  ? 'Published event category unavailable'
-                                  : selectedEventType[0].toUpperCase() +
-                                        selectedEventType.substring(1),
-                            ),
+                          _LockedEventTypeDisplay(
+                            displayLabel: _lockedEventTypeDisplayLabel(),
+                            unavailable: selectedEventType.isEmpty,
                           )
                         else
                           DropdownButtonFormField<String>(
@@ -2545,13 +2585,13 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                             },
                           ),
 
-                        const SizedBox(height: AppSpacing.lg),
+                        const SizedBox(height: AppSpacing.md),
 
                         const _FieldLabel(
                           icon: Icons.calendar_month_outlined,
                           text: 'Event date',
                         ),
-                        const SizedBox(height: AppSpacing.sm),
+                        const SizedBox(height: AppSpacing.xs),
                         _PickerField(
                           text: _formatDate(selectedDate),
                           placeholder: selectedDate == null,
@@ -2559,12 +2599,16 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                           onTap: _pickDate,
                         ),
 
-                        const SizedBox(height: AppSpacing.lg),
+                        const SizedBox(height: AppSpacing.md),
 
                         LayoutBuilder(
                           builder: (context, constraints) {
-                            final shouldStack = constraints.maxWidth < 320;
                             final dropOff = selectedServiceTier == 'drop_off';
+                            final shouldStack =
+                                dropOff ||
+                                constraints.maxWidth < 300 ||
+                                MediaQuery.textScalerOf(context).scale(14) >
+                                    15.5;
 
                             final startField = Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2576,7 +2620,7 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                                       : eventStartTimeLabel,
                                 ),
                                 if (dropOff) ...[
-                                  const SizedBox(height: AppSpacing.xs),
+                                  const SizedBox(height: AppSpacing.xxs),
                                   Text(
                                     dropOffTimeHelper,
                                     style: AppTypography.caption.copyWith(
@@ -2584,13 +2628,14 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: AppSpacing.sm),
+                                const SizedBox(height: AppSpacing.xs),
                                 _PickerField(
                                   text: selectedStartTime == null
                                       ? 'Select time'
                                       : _formatTime(selectedStartTime),
                                   placeholder: selectedStartTime == null,
                                   icon: Icons.access_time_rounded,
+                                  compact: !shouldStack,
                                   onTap: _pickStartTime,
                                 ),
                               ],
@@ -2605,13 +2650,14 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                                       ? dropOffEndTimeLabel
                                       : eventEndTimeLabel,
                                 ),
-                                const SizedBox(height: AppSpacing.sm),
+                                const SizedBox(height: AppSpacing.xs),
                                 _PickerField(
                                   text: selectedEndTime == null
                                       ? 'Select time'
                                       : _formatTime(selectedEndTime),
                                   placeholder: selectedEndTime == null,
                                   icon: Icons.access_time_rounded,
+                                  compact: !shouldStack,
                                   onTap: _pickEndTime,
                                 ),
                               ],
@@ -2621,7 +2667,7 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                               return Column(
                                 children: [
                                   startField,
-                                  const SizedBox(height: AppSpacing.lg),
+                                  const SizedBox(height: AppSpacing.md),
                                   endField,
                                 ],
                               );
@@ -2644,15 +2690,41 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                   const SizedBox(height: AppSpacing.md),
 
                   if (_submissionDeadlineNotice != null) ...[
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Text(
-                        _submissionDeadlineNotice!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                          fontWeight: FontWeight.w500,
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: AppColors.errorSubtle,
+                        borderRadius: BorderRadius.circular(AppRadius.medium),
+                        border: Border.all(
+                          color: AppColors.error.withValues(alpha: 0.28),
                         ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.schedule_outlined,
+                              size: 18,
+                              color: AppColors.error,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(
+                            child: Text(
+                              _submissionDeadlineNotice!,
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 13,
+                                color: AppColors.error,
+                                fontWeight: FontWeight.w600,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -2706,16 +2778,16 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                           icon: Icons.location_on_outlined,
                           text: 'Event venue & street details',
                         ),
-                        const SizedBox(height: AppSpacing.xs),
+                        const SizedBox(height: AppSpacing.xxs),
                         Text(
                           'Pin your location on the map, then confirm your street details.',
                           style: AppTypography.caption.copyWith(
-                            color: AppColors.secondaryText,
-                            fontWeight: FontWeight.w600,
+                            color: AppColors.secondaryTextAccessible,
+                            height: 1.4,
                           ),
                         ),
                         ..._buildServiceAreaCoverageFeedback(),
-                        const SizedBox(height: AppSpacing.sm),
+                        const SizedBox(height: AppSpacing.md),
                         Text(
                           '1. Map location',
                           style: AppTypography.caption.copyWith(
@@ -2728,7 +2800,7 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                           width: double.infinity,
                           child: FilledButton.icon(
                             onPressed: _chooseOnMap,
-                            icon: const Icon(Icons.location_on),
+                            icon: const Icon(Icons.location_on_outlined, size: 20),
                             label: Text(
                               _eventAddress?.hasCoordinates == true
                                   ? 'View or Edit Map Location'
@@ -2737,16 +2809,29 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                             ),
                             style: FilledButton.styleFrom(
                               backgroundColor: AppColors.primary,
-                              foregroundColor: AppColors.surface,
+                              foregroundColor: AppColors.primaryForeground,
+                              minimumSize: const Size(0, AppSizes.buttonCompactHeight),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: AppSpacing.md,
-                                vertical: AppSpacing.md,
+                                vertical: 12,
                               ),
-                              shape: const StadiumBorder(),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.medium,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(height: AppSpacing.md),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: AppSpacing.md,
+                          ),
+                          child: Divider(
+                            height: 1,
+                            color: AppColors.border.withValues(alpha: 0.75),
+                          ),
+                        ),
                         Text(
                           '2. Street & landmark details',
                           style: AppTypography.caption.copyWith(
@@ -2754,12 +2839,24 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: AppSpacing.xs),
-                        TextButton.icon(
-                          onPressed: _manualAddress,
-                          icon: const Icon(Icons.edit_location_alt_outlined),
-                          label: const Text('Enter street details manually'),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: _manualAddress,
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xxs,
+                                vertical: AppSpacing.xs,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.edit_location_alt_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Enter street details manually'),
+                          ),
                         ),
+                        const SizedBox(height: AppSpacing.xxs),
                         TextField(
                           controller: addressController,
                           onChanged: _invalidateMapAddress,
@@ -2772,13 +2869,13 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                       ],
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.xl),
+                  const SizedBox(height: AppSpacing.lg),
                   const _SectionHeading(
                     title: 'Special requests (optional)',
                     subtitle:
                         'Share anything else the provider should know about your event.',
                   ),
-                  const SizedBox(height: AppSpacing.md),
+                  const SizedBox(height: AppSpacing.sm),
                   _SectionCard(
                     child: TextField(
                       controller: specialRequestController,
@@ -2863,11 +2960,13 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                     'buffet_setup',
                     'full_service',
                   ].contains(selectedServiceTier)) ...[
-                    Text(
-                      'Theme Options',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    const SizedBox(height: AppSpacing.md),
+                    const _SectionHeading(
+                      title: 'Theme Options',
+                      subtitle:
+                          'Choose a published visual style or request a custom look.',
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.sm),
                     PackageThemeCards(
                       package: _eventPackage,
                       selected: selectedThemeId,
@@ -2895,20 +2994,34 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                       onTap: () => _chooseTheme('custom'),
                     ),
                     if (themeChoice == 'custom') ...[
-                      const Text('Describe your requested theme'),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: customThemeController,
-                        maxLines: 3,
-                        decoration: _inputDecoration(
-                          hintText:
-                              'E.g., Rustic outdoor, fairytale, modern glam...',
+                      const SizedBox(height: AppSpacing.xs),
+                      _SectionCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Describe your requested theme',
+                              style: AppTypography.label,
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            TextField(
+                              controller: customThemeController,
+                              maxLines: 3,
+                              decoration: _inputDecoration(
+                                hintText:
+                                    'E.g., Rustic outdoor, fairytale, modern glam...',
+                              ),
+                              onChanged: (_) => _saveDraft(),
+                            ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: () => _chooseTheme(null),
+                                child: const Text('Cancel request'),
+                              ),
+                            ),
+                          ],
                         ),
-                        onChanged: (_) => _saveDraft(),
-                      ),
-                      TextButton(
-                        onPressed: () => _chooseTheme(null),
-                        child: const Text('Cancel request'),
                       ),
                     ],
                   ],
@@ -2921,40 +3034,163 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                         : List<String>.from(
                             current.single['optionIds'] as List,
                           );
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${group.title} ? choose exactly ${group.selectionCount}',
-                        ),
-                        ...group.options.entries.map(
-                          (option) => CheckboxListTile(
-                            title: Text(option.value),
-                            value: ids.contains(option.key),
-                            onChanged:
-                                !_canEditDraft ||
-                                    (!ids.contains(option.key) &&
-                                        ids.length >= group.selectionCount)
-                                ? null
-                                : (checked) {
-                                    setState(() {
-                                      if (checked == true) {
-                                        ids.add(option.key);
-                                      } else {
-                                        ids.remove(option.key);
-                                      }
-                                      foodChoiceSelections = [
-                                        ...foodChoiceSelections.where(
-                                          (s) => s['groupId'] != group.id,
+                    final entries = group.options.entries.toList();
+                    final complete = ids.length == group.selectionCount;
+                    return Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.md),
+                      child: _SectionCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primarySubtle,
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.small,
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.restaurant_menu_rounded,
+                                    color: AppColors.primaryStrong,
+                                    size: 18,
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: Wrap(
+                                          alignment:
+                                              WrapAlignment.spaceBetween,
+                                          spacing: AppSpacing.xs,
+                                          runSpacing: 4,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Text(
+                                              group.title,
+                                              style: AppTypography.cardTitle
+                                                  .copyWith(
+                                                    fontSize: 16.5,
+                                                    color: AppColors.mainText,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 3,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: complete
+                                                    ? AppColors.successSubtle
+                                                    : AppColors.primarySubtle,
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      AppRadius.pill,
+                                                    ),
+                                              ),
+                                              child: Text(
+                                                '${ids.length} / ${group.selectionCount}',
+                                                style: AppTypography.caption
+                                                    .copyWith(
+                                                      fontSize: 11.5,
+                                                      color: complete
+                                                          ? AppColors.success
+                                                          : AppColors
+                                                                .primaryStrong,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                        {'groupId': group.id, 'optionIds': ids},
-                                      ];
-                                    });
-                                    _scheduleDraft();
-                                  },
-                          ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Choose exactly ${group.selectionCount}',
+                                        style: AppTypography.caption.copyWith(
+                                          color:
+                                              AppColors.secondaryTextAccessible,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            for (var idx = 0; idx < entries.length; idx++) ...[
+                              Builder(
+                                builder: (context) {
+                                  final option = entries[idx];
+                                  return CheckboxListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                    activeColor: AppColors.primary,
+                                    controlAffinity:
+                                        ListTileControlAffinity.trailing,
+                                    title: Text(
+                                      option.value,
+                                      style: AppTypography.bodySmall.copyWith(
+                                        fontSize: 14.5,
+                                        color: AppColors.mainText,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    value: ids.contains(option.key),
+                                    onChanged:
+                                        !_canEditDraft ||
+                                            (!ids.contains(option.key) &&
+                                                ids.length >=
+                                                    group.selectionCount)
+                                        ? null
+                                        : (checked) {
+                                            setState(() {
+                                              if (checked == true) {
+                                                ids.add(option.key);
+                                              } else {
+                                                ids.remove(option.key);
+                                              }
+                                              foodChoiceSelections = [
+                                                ...foodChoiceSelections.where(
+                                                  (s) =>
+                                                      s['groupId'] != group.id,
+                                                ),
+                                                {
+                                                  'groupId': group.id,
+                                                  'optionIds': ids,
+                                                },
+                                              ];
+                                            });
+                                            _scheduleDraft();
+                                          },
+                                  );
+                                },
+                              ),
+                              if (idx != entries.length - 1)
+                                Divider(
+                                  height: 1,
+                                  color: AppColors.border.withValues(
+                                    alpha: 0.65,
+                                  ),
+                                ),
+                            ],
+                          ],
                         ),
-                      ],
+                      ),
                     );
                   }),
 
@@ -3081,21 +3317,49 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                     subtitle:
                         'Services saved with this booking. Remove any you no longer need.',
                   ),
-                  for (final addon in selectedAddOns)
-                    ListTile(
-                      title: Text(addon['name']?.toString() ?? 'Event service'),
-                      subtitle: Text(
-                        addon['providerBusinessName']?.toString() ?? '',
-                      ),
-                      trailing: TextButton(
-                        onPressed: () => _toggleEventService(
-                          addon['addonId'] as String,
-                          null,
-                          false,
-                        ),
-                        child: const Text('Remove'),
-                      ),
+                  const SizedBox(height: AppSpacing.sm),
+                  _SectionCard(
+                    child: Column(
+                      children: [
+                        for (var idx = 0; idx < selectedAddOns.length; idx++) ...[
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: Text(
+                              selectedAddOns[idx]['name']?.toString() ??
+                                  'Event service',
+                              style: AppTypography.label.copyWith(
+                                fontSize: 14.5,
+                                color: AppColors.mainText,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text(
+                              selectedAddOns[idx]['providerBusinessName']
+                                      ?.toString() ??
+                                  '',
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.secondaryTextAccessible,
+                              ),
+                            ),
+                            trailing: TextButton(
+                              onPressed: () => _toggleEventService(
+                                selectedAddOns[idx]['addonId'] as String,
+                                null,
+                                false,
+                              ),
+                              child: const Text('Remove'),
+                            ),
+                          ),
+                          if (idx != selectedAddOns.length - 1)
+                            Divider(
+                              height: 1,
+                              color: AppColors.border.withValues(alpha: 0.65),
+                            ),
+                        ],
+                      ],
                     ),
+                  ),
                 ],
                 const SizedBox(height: 16),
                 BookingPreparationPrice(
@@ -3118,7 +3382,6 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
               serviceTier: selectedServiceTier,
               guests: guestCount,
               orderQuantity: _effectiveOrderQuantity,
-              compactEstimate: _step == 1,
               onBack: _step > 0 ? () => _goToStep(_step - 1) : null,
               continueLabel: _step == 0 ? 'Continue' : 'Review booking',
               onContinue:
@@ -3223,29 +3486,30 @@ class _BookingReviewLoadingSkeleton extends StatelessWidget {
 InputDecoration _inputDecoration({required String hintText}) {
   return InputDecoration(
     hintText: hintText,
-    hintStyle: AppTypography.body.copyWith(
-      color: AppColors.secondaryTextAccessible,
+    hintStyle: AppTypography.bodySmall.copyWith(
+      fontSize: 14.5,
+      color: AppColors.placeholder,
     ),
     filled: true,
     fillColor: AppColors.surface,
     contentPadding: const EdgeInsets.symmetric(
       horizontal: AppSpacing.md,
-      vertical: AppSpacing.md,
+      vertical: 14,
     ),
     enabledBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(AppRadius.large),
-      borderSide: const BorderSide(color: AppColors.border),
+      borderRadius: BorderRadius.circular(AppRadius.medium),
+      borderSide: const BorderSide(color: AppColors.borderStrong),
     ),
     focusedBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(AppRadius.large),
+      borderRadius: BorderRadius.circular(AppRadius.medium),
       borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
     ),
     errorBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(AppRadius.large),
+      borderRadius: BorderRadius.circular(AppRadius.medium),
       borderSide: const BorderSide(color: AppColors.error),
     ),
     focusedErrorBorder: OutlineInputBorder(
-      borderRadius: BorderRadius.circular(AppRadius.large),
+      borderRadius: BorderRadius.circular(AppRadius.medium),
       borderSide: const BorderSide(color: AppColors.error, width: 1.5),
     ),
   );
@@ -3265,53 +3529,89 @@ class _PackageSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FeastaCard(
-      padding: EdgeInsets.all(compact ? AppSpacing.sm : AppSpacing.md),
+      showBorder: true,
+      padding: EdgeInsets.all(compact ? AppSpacing.sm : 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (!compact)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.large),
-              child: SizedBox(
-                width: 56,
-                height: 56,
-                child: FeastaImage.network(
-                  imageUrl: eventPackage.imageUrl,
-                  description: '${eventPackage.name} package image',
-                  fallbackLabel: 'Package image unavailable',
-                  compactFallback: true,
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadius.medium),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppRadius.medium - 1),
+                child: SizedBox(
                   width: 56,
                   height: 56,
-                  borderRadius: 0,
+                  child: FeastaImage.network(
+                    imageUrl: eventPackage.imageUrl,
+                    description: '${eventPackage.name} package image',
+                    fallbackLabel: 'Package image unavailable',
+                    compactFallback: true,
+                    width: 56,
+                    height: 56,
+                    borderRadius: 0,
+                  ),
                 ),
               ),
             ),
-          if (!compact) const SizedBox(width: AppSpacing.md),
+          if (!compact) const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Selected Package', style: AppTypography.caption),
+                Text(
+                  'Selected Package',
+                  style: AppTypography.caption.copyWith(
+                    fontSize: 11.5,
+                    color: AppColors.primaryStrong,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                const SizedBox(height: 2),
                 Text(
                   eventPackage.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.cardTitle.copyWith(
+                    fontSize: 16,
+                    height: 1.25,
                     color: AppColors.mainText,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.storefront_outlined,
+                      size: 14,
+                      color: AppColors.secondaryTextAccessible,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        provider.businessName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption.copyWith(
+                          fontSize: 12.5,
+                          color: AppColors.secondaryTextAccessible,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
                 Text(
                   'Published price (before tier choice): ${knownPreparationPrice(eventPackage.price) ? FeastaPriceFormatter.format(eventPackage.price) : 'Unavailable'}',
-                  style: AppTypography.bodySmall,
-                ),
-                const SizedBox(height: AppSpacing.xxs),
-                Text(
-                  provider.businessName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.bodySmall.copyWith(
-                    color: AppColors.secondaryTextAccessible,
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.primaryStrong,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -3443,16 +3743,20 @@ class _SectionHeading extends StatelessWidget {
         Text(
           title,
           style: AppTypography.sectionTitle.copyWith(
+            fontSize: 19,
+            height: 1.25,
             color: AppColors.mainText,
-            fontWeight: FontWeight.w900,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.25,
           ),
         ),
-        const SizedBox(height: AppSpacing.xxs),
+        const SizedBox(height: 3),
         Text(
           subtitle,
           style: AppTypography.bodySmall.copyWith(
+            fontSize: 13.5,
             color: AppColors.secondaryTextAccessible,
-            height: 1.4,
+            height: 1.45,
           ),
         ),
       ],
@@ -3468,7 +3772,8 @@ class _SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FeastaCard(
-      padding: const EdgeInsets.all(AppSpacing.card),
+      showBorder: true,
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: child,
     );
   }
@@ -3487,19 +3792,148 @@ class _FieldLabel extends StatelessWidget {
         Icon(
           icon,
           size: AppSizes.iconSmall,
-          color: AppColors.secondaryTextAccessible,
+          color: AppColors.primary,
         ),
-        const SizedBox(width: AppSpacing.xs),
+        const SizedBox(width: 6),
         Expanded(
           child: Text(
             text,
             style: AppTypography.label.copyWith(
+              fontSize: 13.5,
               color: AppColors.mainText,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _LockedEventTypeDisplay extends StatelessWidget {
+  const _LockedEventTypeDisplay({
+    required this.displayLabel,
+    required this.unavailable,
+  });
+
+  final String displayLabel;
+  final bool unavailable;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      readOnly: true,
+      label: unavailable
+          ? 'Event type: $displayLabel.'
+          : 'Event type: $displayLabel. Fixed by this package and cannot be changed.',
+      child: Container(
+        key: const ValueKey('locked-event-type-display'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: unavailable
+              ? AppColors.errorSubtle
+              : AppColors.surfaceMuted.withValues(alpha: 0.7),
+          borderRadius: BorderRadius.circular(AppRadius.medium),
+          border: Border.all(
+            color: unavailable
+                ? AppColors.error.withValues(alpha: 0.3)
+                : AppColors.border.withValues(alpha: 0.75),
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(AppRadius.small),
+                border: Border.all(
+                  color: unavailable
+                      ? AppColors.error.withValues(alpha: 0.25)
+                      : AppColors.border,
+                ),
+              ),
+              child: Icon(
+                unavailable
+                    ? Icons.error_outline_rounded
+                    : Icons.lock_outline_rounded,
+                size: 16,
+                color: unavailable
+                    ? AppColors.error
+                    : AppColors.secondaryTextAccessible,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: AppSpacing.xs,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          displayLabel,
+                          style: AppTypography.bodySmall.copyWith(
+                            fontSize: 15,
+                            color: unavailable
+                                ? AppColors.error
+                                : AppColors.mainText,
+                            fontWeight: FontWeight.w700,
+                            height: 1.3,
+                          ),
+                        ),
+                        if (!unavailable)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.surface,
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Text(
+                              'Fixed',
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 11,
+                                color: AppColors.secondaryTextAccessible,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (!unavailable) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Set by this package · Cannot be changed',
+                      style: AppTypography.caption.copyWith(
+                        fontSize: 12,
+                        color: AppColors.secondaryTextAccessible,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -3510,49 +3944,66 @@ class _PickerField extends StatelessWidget {
     required this.placeholder,
     required this.icon,
     required this.onTap,
+    this.compact = false,
   });
 
   final String text;
   final bool placeholder;
   final IconData icon;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.surface,
-      borderRadius: BorderRadius.circular(AppRadius.large),
+      borderRadius: BorderRadius.circular(AppRadius.medium),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.large),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
         child: Ink(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.large),
-            border: Border.all(color: AppColors.border),
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(AppRadius.medium),
+            border: Border.all(
+              color: placeholder
+                  ? AppColors.borderStrong
+                  : AppColors.primary.withValues(alpha: 0.45),
+            ),
           ),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: AppSizes.inputHeight),
+            constraints: const BoxConstraints(minHeight: 52),
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.sm,
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 10 : 12,
+                vertical: 10,
               ),
               child: Row(
                 children: [
-                  Icon(
-                    icon,
-                    size: AppSizes.iconMedium,
-                    color: AppColors.primaryStrong,
+                  Container(
+                    width: compact ? 28 : 32,
+                    height: compact ? 28 : 32,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySubtle,
+                      borderRadius: BorderRadius.circular(AppRadius.xSmall + 2),
+                    ),
+                    child: Icon(
+                      icon,
+                      size: compact ? 16 : 18,
+                      color: AppColors.primaryStrong,
+                    ),
                   ),
-                  const SizedBox(width: AppSpacing.sm),
+                  SizedBox(width: compact ? 8 : 10),
                   Expanded(
                     child: Text(
                       text,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppTypography.body.copyWith(
+                      style: AppTypography.bodySmall.copyWith(
+                        fontSize: compact ? 13.5 : 14.5,
                         color: placeholder
-                            ? AppColors.secondaryTextAccessible
+                            ? AppColors.placeholder
                             : AppColors.mainText,
                         fontWeight: placeholder
                             ? FontWeight.w500
@@ -3560,11 +4011,13 @@ class _PickerField extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.xs),
-                  const Icon(
+                  const SizedBox(width: 4),
+                  Icon(
                     Icons.chevron_right_rounded,
-                    color: AppColors.secondaryTextAccessible,
-                    size: AppSizes.iconMedium,
+                    color: placeholder
+                        ? AppColors.primaryStrong
+                        : AppColors.secondaryTextAccessible,
+                    size: 20,
                   ),
                 ],
               ),
@@ -3617,31 +4070,97 @@ class _GuestCountCard extends StatelessWidget {
       guestError = 'This package supports up to $maximumGuests guests.';
     }
 
+    final rangeLabel = maximumGuests > 0
+        ? '$minimumGuests–$maximumGuests guests allowed'
+        : '$minimumGuests or more guests allowed';
+
     return _SectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _FieldLabel(
-            icon: Icons.groups_outlined,
-            text: 'Number of guests',
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Row(
-            children: [
-              _CounterButton(
-                icon: Icons.remove_rounded,
-                enabled: canDecrease,
-                semanticLabel: 'Decrease guest count',
-                onPressed: onDecrease,
-              ),
-              Expanded(
-                child: Column(
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: AppSpacing.xs,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(
-                      width: 110,
+                    Icon(
+                      Icons.groups_outlined,
+                      size: AppSizes.iconSmall,
+                      color: AppColors.primary,
+                    ),
+                    SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Number of guests',
+                        softWrap: true,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: AppColors.mainText,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Text(
+                    rangeLabel,
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 11.5,
+                      color: AppColors.secondaryTextAccessible,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.circular(AppRadius.medium),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              children: [
+                _CounterButton(
+                  icon: Icons.remove_rounded,
+                  enabled: canDecrease,
+                  semanticLabel: 'Decrease guest count',
+                  onPressed: onDecrease,
+                ),
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 112),
                       child: TextField(
                         controller: controller,
                         textAlign: TextAlign.center,
+                        style: AppTypography.title.copyWith(
+                          fontSize: 18,
+                          color: AppColors.mainText,
+                          fontWeight: FontWeight.w800,
+                        ),
                         keyboardType: TextInputType.number,
                         inputFormatters: [
                           FilteringTextInputFormatter.digitsOnly,
@@ -3650,46 +4169,41 @@ class _GuestCountCard extends StatelessWidget {
                         decoration: InputDecoration(
                           labelText: 'Guests',
                           errorText: guestError,
+                          filled: true,
+                          fillColor: AppColors.surface,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              AppRadius.small,
+                            ),
+                            borderSide: const BorderSide(
+                              color: AppColors.borderStrong,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              AppRadius.small,
+                            ),
+                            borderSide: const BorderSide(
+                              color: AppColors.primary,
+                              width: 1.5,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    Text(
-                      'guests',
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.secondaryTextAccessible,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-              _CounterButton(
-                icon: Icons.add_rounded,
-                enabled: canIncrease,
-                semanticLabel: 'Increase guest count',
-                onPressed: onIncrease,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: AppSpacing.xs,
-              ),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceMuted,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-              ),
-              child: Text(
-                maximumGuests > 0
-                    ? '$minimumGuests–$maximumGuests guests allowed'
-                    : '$minimumGuests or more guests allowed',
-                style: AppTypography.caption.copyWith(
-                  color: AppColors.secondaryTextAccessible,
-                  fontWeight: FontWeight.w700,
+                _CounterButton(
+                  icon: Icons.add_rounded,
+                  enabled: canIncrease,
+                  semanticLabel: 'Increase guest count',
+                  onPressed: onIncrease,
                 ),
-              ),
+              ],
             ),
           ),
         ],
@@ -3719,12 +4233,20 @@ class _CounterButton extends StatelessWidget {
       enabled: enabled,
       child: Material(
         color: enabled ? AppColors.primarySubtle : AppColors.surfaceMuted,
-        shape: const CircleBorder(),
+        shape: CircleBorder(
+          side: BorderSide(
+            color: enabled
+                ? AppColors.primary.withValues(alpha: 0.25)
+                : AppColors.border,
+          ),
+        ),
         child: IconButton(
           onPressed: enabled ? onPressed : null,
           icon: Icon(icon),
           color: AppColors.primaryStrong,
-          disabledColor: AppColors.secondaryTextAccessible,
+          disabledColor: AppColors.secondaryTextAccessible.withValues(
+            alpha: 0.5,
+          ),
         ),
       ),
     );
@@ -3761,32 +4283,63 @@ class _ChecklistSection extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 34,
+                height: 34,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: AppColors.primarySubtle,
-                  borderRadius: BorderRadius.circular(AppRadius.medium),
+                  borderRadius: BorderRadius.circular(AppRadius.small),
                 ),
                 child: Icon(
                   icon,
                   color: AppColors.primaryStrong,
-                  size: AppSizes.iconMedium,
+                  size: 18,
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
-                child: Text(
-                  title,
-                  style: AppTypography.cardTitle.copyWith(
-                    color: AppColors.mainText,
-                    fontWeight: FontWeight.w900,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: AppSpacing.xs,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        title,
+                        style: AppTypography.cardTitle.copyWith(
+                          fontSize: 16.5,
+                          color: AppColors.mainText,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Text(
+                          '${items.length} ${items.length == 1 ? 'item' : 'items'}',
+                          style: AppTypography.caption.copyWith(
+                            fontSize: 11.5,
+                            color: AppColors.secondaryTextAccessible,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.sm),
           for (var index = 0; index < items.length; index++) ...[
             _SelectionRow(
               readOnly: readOnly,
@@ -3797,7 +4350,10 @@ class _ChecklistSection extends StatelessWidget {
               },
             ),
             if (index != items.length - 1)
-              const Divider(height: AppSpacing.sm, color: AppColors.border),
+              Divider(
+                height: 1,
+                color: AppColors.border.withValues(alpha: 0.65),
+              ),
           ],
         ],
       ),
@@ -3822,22 +4378,36 @@ class _SelectionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     if (readOnly) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 9),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              Icons.check_circle_outline,
-              color: AppColors.primaryStrong,
-              size: 20,
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: AppColors.successSubtle,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.check_rounded,
+                  color: AppColors.success,
+                  size: 14,
+                ),
+              ),
             ),
             const SizedBox(width: AppSpacing.sm),
             Expanded(
               child: Text(
                 label,
-                style: AppTypography.body.copyWith(
+                style: AppTypography.bodySmall.copyWith(
+                  fontSize: 14.5,
                   color: AppColors.mainText,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
+                  height: 1.4,
                 ),
               ),
             ),
@@ -3846,7 +4416,7 @@ class _SelectionRow extends StatelessWidget {
       );
     }
     return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.medium),
+      borderRadius: BorderRadius.circular(AppRadius.small),
       onTap: () => onChanged(!selected),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
@@ -3855,7 +4425,8 @@ class _SelectionRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: AppTypography.body.copyWith(
+                style: AppTypography.bodySmall.copyWith(
+                  fontSize: 14.5,
                   color: AppColors.mainText,
                   fontWeight: FontWeight.w600,
                 ),
@@ -3886,7 +4457,6 @@ class _CustomizationBottomBar extends StatelessWidget {
     required this.onContinue,
     required this.continueLabel,
     this.onBack,
-    this.compactEstimate = false,
   });
 
   final PackageModel package;
@@ -3897,7 +4467,6 @@ class _CustomizationBottomBar extends StatelessWidget {
   final String continueLabel;
   final VoidCallback? onBack;
   final VoidCallback? onContinue;
-  final bool compactEstimate;
 
   String _footerEstimate() {
     if (preparationServices(package).isNotEmpty &&
@@ -3916,6 +4485,9 @@ class _CustomizationBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final estimate = _footerEstimate();
+    final hasPrice = estimate.startsWith('\u20B1');
+
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -3923,9 +4495,9 @@ class _CustomizationBottomBar extends StatelessWidget {
         boxShadow: AppShadows.navigation,
       ),
       padding: const EdgeInsets.fromLTRB(
-        AppSpacing.screen,
-        AppSpacing.sm,
-        AppSpacing.screen,
+        AppSpacing.md,
+        10,
+        AppSpacing.md,
         AppSpacing.md,
       ),
       child: SafeArea(
@@ -3938,53 +4510,82 @@ class _CustomizationBottomBar extends StatelessWidget {
                 Expanded(
                   child: Text(
                     'Known estimate',
-                    style: AppTypography.bodySmall.copyWith(
+                    style: AppTypography.caption.copyWith(
+                      fontSize: 13,
                       color: AppColors.secondaryTextAccessible,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: AppSpacing.xs),
                 Flexible(
-                  child: Text(
-                    _footerEstimate(),
-                    style: AppTypography.bodySmall,
-                    textAlign: TextAlign.end,
-                  ),
+                  child: hasPrice
+                      ? Text(
+                          estimate,
+                          textAlign: TextAlign.end,
+                          style: AppTypography.cardTitle.copyWith(
+                            fontSize: 17,
+                            color: AppColors.primaryStrong,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        )
+                      : Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.background,
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Text(
+                            estimate,
+                            textAlign: TextAlign.end,
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 12,
+                              color: AppColors.secondaryTextAccessible,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                 ),
               ],
             ),
-            if (!compactEstimate) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Estimated total',
-                      style: AppTypography.bodySmall,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      _footerEstimate(),
-                      style: AppTypography.bodySmall,
-                      textAlign: TextAlign.end,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
+                  flex: 4,
                   child: OutlinedButton(
                     onPressed: onBack,
-                    child: const Text('Back'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                      ),
+                      backgroundColor: onBack == null
+                          ? AppColors.background
+                          : AppColors.surface,
+                      foregroundColor: AppColors.mainText,
+                      disabledForegroundColor:
+                          AppColors.secondaryTextAccessible.withValues(
+                            alpha: 0.65,
+                          ),
+                      side: BorderSide(
+                        color: onBack == null
+                            ? AppColors.border
+                            : AppColors.borderStrong,
+                      ),
+                    ),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Back', maxLines: 1),
+                    ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
+                  flex: 5,
                   child: FeastaPrimaryButton(
                     label: continueLabel,
                     onPressed: onContinue,

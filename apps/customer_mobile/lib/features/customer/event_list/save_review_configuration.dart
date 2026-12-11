@@ -329,18 +329,30 @@ class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
             controller.list != null &&
             controller.error == null &&
             !_loading;
+        final isEditing = widget.editingIdentity != null;
         if (ready) {
-          _revision ??= controller.list!.revision;
-          if ((widget.editingIdentity != null || _saved || _seenExisting) &&
-              !_exists) {
-            _removed = true;
-          }
-          if (_exists) _seenExisting = true;
-          if (widget.editingIdentity != null &&
-              widget.editingIdentity!.key != _key) {
-            _removed = true;
+          if (isEditing) {
+            _revision ??= controller.list!.revision;
+            if (!_exists || widget.editingIdentity!.key != _key) {
+              _removed = true;
+              _saved = false;
+            }
+          } else {
+            _revision = controller.list!.revision;
+            _removed = false;
+            if (_exists) {
+              _seenExisting = true;
+            } else if (!_busy) {
+              if (_saved || _seenExisting) {
+                _saved = false;
+                _seenExisting = false;
+                _message = null;
+              }
+              _stale = false;
+            }
           }
         }
+        final alreadyInList = _exists && (_saved || _duplicate);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -348,8 +360,7 @@ class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
               key: _addButtonKey,
               onPressed:
                   _busy ||
-                      _saved ||
-                      _duplicate ||
+                      alreadyInList ||
                       _removed ||
                       _stale ||
                       widget.submitting ||
@@ -360,11 +371,11 @@ class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
               label: Text(
                 _busy
                     ? 'Adding...'
-                    : _saved || _duplicate
+                    : alreadyInList
                     ? 'Already in Event List'
                     : widget.onSaved != null
                     ? 'Save & Go Back'
-                    : widget.editingIdentity != null
+                    : isEditing
                     ? 'Update Event List'
                     : 'Add to Event List',
               ),
@@ -373,7 +384,7 @@ class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
                 ready &&
                 !_removed &&
                 !_stale &&
-                widget.editingIdentity == null)
+                !isEditing)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Wrap(
@@ -399,7 +410,7 @@ class _SaveReviewConfigurationState extends State<SaveReviewConfiguration> {
                   ],
                 ),
               ),
-            if (ready && (_saved || _duplicate))
+            if (ready && alreadyInList)
               TextButton(
                 onPressed: widget.submitting || _busy
                     ? null

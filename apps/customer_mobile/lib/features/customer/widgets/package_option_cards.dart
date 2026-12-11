@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../../core/helpers/booking_preparation.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_radius.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_typography.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../shared/models/feasta_models.dart';
 
@@ -29,7 +32,7 @@ class ServiceOptionCards extends StatelessWidget {
 
     String? premiumTier;
 
-    if (services.isNotEmpty && pricedTiers.length == services.length) {
+    if (services.length > 1 && pricedTiers.length == services.length) {
       final highestPrice = pricedTiers
           .map((entry) => (entry.value['price'] as num).toDouble())
           .reduce((a, b) => a > b ? a : b);
@@ -45,218 +48,458 @@ class ServiceOptionCards extends StatelessWidget {
       }
     }
 
+    final entries = services.entries.toList();
+
     return Column(
       children: [
-        for (final entry in services.entries)
-          Padding(
-            padding: EdgeInsets.only(bottom: compact ? 8 : 12),
-            child: _OptionCard(
-              compact: compact,
-              selected: !readOnly && selected == entry.key,
-              onTap: readOnly || onSelected == null
-                  ? null
-                  : () => onSelected!(entry.key),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (premiumTier == entry.key)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 6),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Chip(
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          visualDensity: VisualDensity.compact,
-                          labelPadding: EdgeInsets.symmetric(horizontal: 2),
-                          avatar: Icon(
-                            Icons.workspace_premium_outlined,
-                            size: 14,
-                          ),
-                          label: Text(
-                            'Premium Tier',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  Text(
-                    serviceOptionTitle(entry.key, entry.value),
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: compact ? AppColors.primaryStrong : null,
-                      fontWeight: compact ? FontWeight.w700 : null,
-                    ),
+        for (var i = 0; i < entries.length; i++)
+          Builder(
+            builder: (context) {
+              final entry = entries[i];
+              final isLast = i == entries.length - 1;
+              final isSelected = !readOnly && selected == entry.key;
+              final isPremium = premiumTier == entry.key;
+              final description = canonicalServiceTierDescription(entry.key);
+              final inclusions = {
+                ...preparationInclusions(
+                  package,
+                  'serviceInclusions',
+                  entry.key,
+                ),
+                ...preparationInclusions(
+                  package,
+                  'decorInclusions',
+                  entry.key,
+                ),
+                ...preparationInclusions(
+                  package,
+                  'furnitureInclusions',
+                  entry.key,
+                ),
+                ...preparationInclusions(
+                  package,
+                  'equipmentInclusions',
+                  entry.key,
+                ),
+              }.where((item) => item.trim().isNotEmpty).toList();
+
+              if (compact) {
+                return Padding(
+                  padding: EdgeInsets.only(bottom: isLast ? 0 : AppSpacing.sm),
+                  child: _CompactServiceOptionCard(
+                    package: package,
+                    tierKey: entry.key,
+                    tierData: entry.value,
+                    description: description,
+                    inclusions: inclusions,
+                    isPremium: isPremium,
+                    selected: isSelected,
+                    readOnly: readOnly,
+                    onTap: readOnly || onSelected == null
+                        ? null
+                        : () => onSelected!(entry.key),
                   ),
-                  const SizedBox(height: 6),
-                  Text(canonicalServiceTierDescription(entry.key)),
-                  SizedBox(height: compact ? 6 : 10),
-                  if (compact)
-                    Wrap(
-                      spacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Builder(
-                          builder: (context) {
-                            final rawPrice = entry.value['price'];
-                            if (rawPrice is! num || !knownPreparationPrice(rawPrice)) {
-                              return const Text(
-                                'Published price unavailable',
+                );
+              }
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _OptionCard(
+                  compact: false,
+                  selected: isSelected,
+                  onTap: readOnly || onSelected == null
+                      ? null
+                      : () => onSelected!(entry.key),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (isPremium)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 6),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Chip(
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
+                              labelPadding: EdgeInsets.symmetric(horizontal: 2),
+                              avatar: Icon(
+                                Icons.workspace_premium_outlined,
+                                size: 14,
+                              ),
+                              label: Text(
+                                'Premium Tier',
                                 style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.primaryStrong,
-                                ),
-                              );
-                            }
-                            final activeDiscount =
-                                package.activeDiscount != null &&
-                                    package.activeDiscount!.isCurrentlyActive()
-                                ? package.activeDiscount!
-                                : null;
-                            final isFixedOnPerPax =
-                                activeDiscount != null &&
-                                package.pricingModel == 'per_pax' &&
-                                activeDiscount.isFixedAmount;
-                            final displayPrice =
-                                activeDiscount != null && !isFixedOnPerPax
-                                ? activeDiscount.applyToSubtotal(
-                                    rawPrice.toDouble(),
-                                  )
-                                : rawPrice.toDouble();
-                            return Wrap(
-                              spacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  FeastaPriceFormatter.format(displayPrice),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.primaryStrong,
-                                  ),
-                                ),
-                                if (activeDiscount != null && !isFixedOnPerPax)
-                                  Text(
-                                    FeastaPriceFormatter.format(rawPrice),
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      decoration: TextDecoration.lineThrough,
-                                      color: Colors.black54,
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                        if (package.pricingModel != null)
-                          Text(package.priceUnitLabel),
-                      ],
-                    )
-                  else ...[
-                    Builder(
-                      builder: (context) {
-                        final rawPrice = entry.value['price'];
-                        if (rawPrice is! num || !knownPreparationPrice(rawPrice)) {
-                          return const Text(
-                            'Published price unavailable',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          );
-                        }
-                        final activeDiscount =
-                            package.activeDiscount != null &&
-                                package.activeDiscount!.isCurrentlyActive()
-                            ? package.activeDiscount!
-                            : null;
-                        final isFixedOnPerPax =
-                            activeDiscount != null &&
-                            package.pricingModel == 'per_pax' &&
-                            activeDiscount.isFixedAmount;
-                        final displayPrice =
-                            activeDiscount != null && !isFixedOnPerPax
-                            ? activeDiscount.applyToSubtotal(rawPrice.toDouble())
-                            : rawPrice.toDouble();
-                        return Wrap(
-                          spacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              FeastaPriceFormatter.format(displayPrice),
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            if (activeDiscount != null && !isFixedOnPerPax)
-                              Text(
-                                FeastaPriceFormatter.format(rawPrice),
-                                style: const TextStyle(
                                   fontSize: 12,
-                                  decoration: TextDecoration.lineThrough,
-                                  color: Colors.black54,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                          ],
-                        );
-                      },
-                    ),
-                    if (package.pricingModel != null)
+                            ),
+                          ),
+                        ),
                       Text(
-                        package.pricingModel == 'per_pax'
-                            ? 'Per guest'
-                            : 'Fixed bundle',
+                        serviceOptionTitle(entry.key, entry.value),
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                  ],
-                  for (final item in {
-                    ...preparationInclusions(
-                      package,
-                      'serviceInclusions',
-                      entry.key,
+                      const SizedBox(height: 6),
+                      Text(description),
+                      const SizedBox(height: 10),
+                      Builder(
+                        builder: (context) {
+                          final rawPrice = entry.value['price'];
+                          if (rawPrice is! num ||
+                              !knownPreparationPrice(rawPrice)) {
+                            return const Text(
+                              'Published price unavailable',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            );
+                          }
+                          final activeDiscount =
+                              package.activeDiscount != null &&
+                                  package.activeDiscount!.isCurrentlyActive()
+                              ? package.activeDiscount!
+                              : null;
+                          final isFixedOnPerPax =
+                              activeDiscount != null &&
+                              package.pricingModel == 'per_pax' &&
+                              activeDiscount.isFixedAmount;
+                          final displayPrice =
+                              activeDiscount != null && !isFixedOnPerPax
+                              ? activeDiscount.applyToSubtotal(
+                                  rawPrice.toDouble(),
+                                )
+                              : rawPrice.toDouble();
+                          return Wrap(
+                            spacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                FeastaPriceFormatter.format(displayPrice),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              if (activeDiscount != null && !isFixedOnPerPax)
+                                Text(
+                                  FeastaPriceFormatter.format(rawPrice),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    decoration: TextDecoration.lineThrough,
+                                    color: Colors.black54,
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                      if (package.pricingModel != null)
+                        Text(
+                          package.pricingModel == 'per_pax'
+                              ? 'Per guest'
+                              : 'Fixed bundle',
+                        ),
+                      for (final item in inclusions)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.check,
+                                size: 18,
+                                color: AppColors.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text(item)),
+                            ],
+                          ),
+                        ),
+                      if (!readOnly) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          selected == entry.key ? 'Selected' : 'Choose',
+                          style: const TextStyle(
+                            color: AppColors.primaryStrong,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}
+
+class _CompactServiceOptionCard extends StatelessWidget {
+  const _CompactServiceOptionCard({
+    required this.package,
+    required this.tierKey,
+    required this.tierData,
+    required this.description,
+    required this.inclusions,
+    required this.isPremium,
+    required this.selected,
+    required this.readOnly,
+    required this.onTap,
+  });
+
+  final PackageModel package;
+  final String tierKey;
+  final Map<String, dynamic> tierData;
+  final String description;
+  final List<String> inclusions;
+  final bool isPremium;
+  final bool selected;
+  final bool readOnly;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final rawPrice = tierData['price'];
+    final hasPrice = rawPrice is num && knownPreparationPrice(rawPrice);
+    final activeDiscount =
+        package.activeDiscount != null &&
+            package.activeDiscount!.isCurrentlyActive()
+        ? package.activeDiscount!
+        : null;
+    final isFixedOnPerPax =
+        activeDiscount != null &&
+        package.pricingModel == 'per_pax' &&
+        activeDiscount.isFixedAmount;
+    final displayPrice = hasPrice
+        ? (activeDiscount != null && !isFixedOnPerPax
+              ? activeDiscount.applyToSubtotal(rawPrice.toDouble())
+              : rawPrice.toDouble())
+        : null;
+
+    return Semantics(
+      selected: selected,
+      button: onTap != null,
+      child: Material(
+        color: selected ? AppColors.primarySubtle : AppColors.background,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.medium),
+          side: BorderSide(
+            color: selected ? AppColors.primary : AppColors.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadius.medium),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      serviceOptionTitle(tierKey, tierData),
+                      style: AppTypography.cardTitle.copyWith(
+                        color: AppColors.mainText,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                    ...preparationInclusions(
-                      package,
-                      'decorInclusions',
-                      entry.key,
-                    ),
-                    ...preparationInclusions(
-                      package,
-                      'furnitureInclusions',
-                      entry.key,
-                    ),
-                    ...preparationInclusions(
-                      package,
-                      'equipmentInclusions',
-                      entry.key,
-                    ),
-                  })
-                    if (item.trim().isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
+                    if (isPremium)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySubtle,
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                          border: Border.all(
+                            color: AppColors.primary.withValues(alpha: 0.2),
+                          ),
+                        ),
                         child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             const Icon(
-                              Icons.check,
-                              size: 18,
-                              color: AppColors.primary,
+                              Icons.workspace_premium_outlined,
+                              size: 13,
+                              color: AppColors.primaryStrong,
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(child: Text(item)),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Premium Tier',
+                              style: AppTypography.caption.copyWith(
+                                fontSize: 11,
+                                color: AppColors.primaryStrong,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                  if (!readOnly) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      selected == entry.key ? 'Selected' : 'Choose',
-                      style: const TextStyle(
-                        color: AppColors.primaryStrong,
-                        fontWeight: FontWeight.bold,
+                  ],
+                ),
+                if (description.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    description,
+                    style: AppTypography.bodySmall.copyWith(
+                      fontSize: 13.5,
+                      color: AppColors.secondaryTextAccessible,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (displayPrice != null) ...[
+                      Text(
+                        FeastaPriceFormatter.format(
+                          displayPrice,
+                          decimalDigits: displayPrice % 1 == 0 ? 0 : 2,
+                        ),
+                        style: AppTypography.cardTitle.copyWith(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryStrong,
+                        ),
+                      ),
+                      if (activeDiscount != null && !isFixedOnPerPax)
+                        Text(
+                          FeastaPriceFormatter.format(
+                            rawPrice,
+                            decimalDigits: rawPrice % 1 == 0 ? 0 : 2,
+                          ),
+                          style: AppTypography.caption.copyWith(
+                            fontSize: 13,
+                            decoration: TextDecoration.lineThrough,
+                            color: AppColors.secondaryTextAccessible,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                    ] else
+                      Text(
+                        'Published price unavailable',
+                        style: AppTypography.label.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryStrong,
+                        ),
+                      ),
+                    if (package.pricingModel != null)
+                      Text(
+                        package.priceUnitLabel,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.secondaryTextAccessible,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                  ],
+                ),
+                if (inclusions.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.sm,
+                    ),
+                    child: Divider(
+                      height: 1,
+                      color: AppColors.border.withValues(alpha: 0.75),
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var idx = 0; idx < inclusions.length; idx++)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            bottom: idx == inclusions.length - 1 ? 0 : 8,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.only(top: 2),
+                                child: Icon(
+                                  Icons.check_rounded,
+                                  size: 16,
+                                  color: AppColors.success,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  inclusions[idx],
+                                  style: AppTypography.bodySmall.copyWith(
+                                    fontSize: 13.5,
+                                    color: AppColors.mainText,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                if (!readOnly) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? AppColors.primary
+                            : AppColors.surface,
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
+                        border: Border.all(
+                          color: selected
+                              ? AppColors.primary
+                              : AppColors.borderStrong,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (selected) ...[
+                            const Icon(
+                              Icons.check_rounded,
+                              size: 14,
+                              color: AppColors.primaryForeground,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            selected ? 'Selected' : 'Choose',
+                            style: AppTypography.caption.copyWith(
+                              color: selected
+                                  ? AppColors.primaryForeground
+                                  : AppColors.primaryStrong,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
-      ],
+        ),
+      ),
     );
   }
 }

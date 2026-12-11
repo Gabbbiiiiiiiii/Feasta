@@ -25,6 +25,7 @@ import 'package:firebase_core_platform_interface/test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart';
 import 'package:feasta/core/helpers/booking_preparation.dart';
+import 'package:feasta/core/helpers/platform_service_fee.dart';
 import 'package:feasta/features/authentication/data/repositories/feasta_repository.dart';
 import 'package:feasta/features/customer/package_details_screen.dart';
 import 'package:feasta/features/customer/event_customization_screen.dart';
@@ -151,6 +152,12 @@ class PreparationRepository implements FeastaRepository {
   @override
   Stream<List<AddonModel>> addonsByProvider(String provider) =>
       Stream.value(addons);
+  @override
+  Future<int> getActivePlatformCommissionRateBps() async =>
+      defaultPlatformCommissionRateBps;
+  @override
+  Future<String> getCustomerProviderTaxPreview(String providerId) async =>
+      'unknown';
   @override
   dynamic noSuchMethod(Invocation call) {
     unexpected.add(call.memberName.toString());
@@ -596,14 +603,40 @@ void main() {
           ),
           findsOneWidget,
         );
+        final expectedSubtotal = pricing == 'per_pax' ? 32500.0 : 650.0;
+        final expectedFee = customerFeastaServiceFeeEstimatePesos(
+          expectedSubtotal,
+        )!;
+        final expectedTotal = customerEstimatedTotalWithServiceFeePesos(
+          expectedSubtotal,
+        )!;
         expect(
           find.descendant(
             of: priceCard,
-            matching: find.text(
-              FeastaPriceFormatter.format(pricing == 'per_pax' ? 32500 : 650),
-            ),
+            matching: find.text('FEASTA service fee (0.2%)'),
           ),
-          findsNWidgets(2),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: priceCard,
+            matching: find.text(FeastaPriceFormatter.format(expectedSubtotal)),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: priceCard,
+            matching: find.text(FeastaPriceFormatter.format(expectedFee)),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: priceCard,
+            matching: find.text(FeastaPriceFormatter.format(expectedTotal)),
+          ),
+          findsOneWidget,
         );
         expect(find.textContaining('Estimate unavailable'), findsNothing);
         expect(repo.unexpected, isEmpty);

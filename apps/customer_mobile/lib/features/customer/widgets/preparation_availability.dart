@@ -3,6 +3,11 @@ import 'dart:convert';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_radius.dart';
+import '../../../core/theme/app_spacing.dart';
+import '../../../core/theme/app_typography.dart';
+
 typedef PreparationAvailabilityCheck =
     Future<dynamic> Function(Map<String, dynamic> input);
 
@@ -177,67 +182,118 @@ class _PreparationAvailabilityState extends State<PreparationAvailability> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: _available
-                  ? const Color(0xFFECFDF5)
-                  : const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_available) ...[
-                  const Icon(Icons.check_circle, color: Color(0xFF059669)),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_available) ...[
+  Widget build(BuildContext context) {
+    final isChecking = _message.startsWith('Checking availability');
+    final isUnavailable = _message.startsWith('Unavailable:');
+    final isError = _message.startsWith('Availability could');
+
+    final Color bgColor;
+    final Color borderColor;
+    final Color iconColor;
+    final Color textColor;
+    final IconData icon;
+
+    if (_available) {
+      bgColor = AppColors.successSubtle;
+      borderColor = AppColors.success.withValues(alpha: 0.28);
+      iconColor = AppColors.success;
+      textColor = AppColors.success;
+      icon = Icons.check_circle_rounded;
+    } else if (isUnavailable || isError) {
+      bgColor = AppColors.errorSubtle;
+      borderColor = AppColors.error.withValues(alpha: 0.28);
+      iconColor = AppColors.error;
+      textColor = AppColors.error;
+      icon = Icons.event_busy_rounded;
+    } else if (isChecking) {
+      bgColor = AppColors.primarySubtle;
+      borderColor = AppColors.primary.withValues(alpha: 0.22);
+      iconColor = AppColors.primaryStrong;
+      textColor = AppColors.primaryStrong;
+      icon = Icons.schedule_rounded;
+    } else {
+      bgColor = AppColors.surface;
+      borderColor = AppColors.border;
+      iconColor = AppColors.secondaryTextAccessible;
+      textColor = AppColors.secondaryTextAccessible;
+      icon = Icons.event_available_outlined;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 12,
+              ),
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: BorderRadius.circular(AppRadius.medium),
+                border: Border.all(color: borderColor),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(icon, size: 18, color: iconColor),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_available) ...[
+                          Text(
+                            '${widget.providerName} is available',
+                            style: AppTypography.label.copyWith(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.success,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                        ],
                         Text(
-                          '${widget.providerName} is available',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF065F46),
+                          _message,
+                          style: AppTypography.caption.copyWith(
+                            fontSize: 13,
+                            height: 1.4,
+                            color: textColor,
+                            fontWeight: _available || isUnavailable || isChecking
+                                ? FontWeight.w600
+                                : FontWeight.w500,
                           ),
                         ),
-                        const SizedBox(height: 4),
                       ],
-                      Text(
-                        _message,
-                        style: TextStyle(
-                          color: _available ? const Color(0xFF047857) : null,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-        if (_message.startsWith('Availability could'))
-          TextButton(
-            onPressed: () {
-              setState(() {
-                _key = null;
-                _schedule();
-              });
-            },
-            child: const Text('Retry availability'),
-          ),
-      ],
-    ),
-  );
+          if (isError)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xxs),
+              child: TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _key = null;
+                    _schedule();
+                  });
+                },
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Retry availability'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

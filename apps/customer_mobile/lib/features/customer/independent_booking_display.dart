@@ -157,14 +157,19 @@ class _IndependentBookingDetailsState extends State<IndependentBookingDetails> {
                   final request = requests.firstWhere(
                     (r) => r.assignment.requestId == doc.id,
                   );
-                  return request.status != null &&
-                      request.paymentStatus != null &&
-                      !request.reviewRequired &&
-                      !bookingReviewBlocked(doc.data()) &&
+                  if (request.status == null ||
+                      request.paymentStatus == null ||
+                      request.reviewRequired ||
+                      bookingReviewBlocked(doc.data())) {
+                    return false;
+                  }
+                  final paymentRequest =
                       CustomerProviderPaymentRequest.fromDoc(
                         doc,
                         mainEventStatus: widget.booking.status,
-                      ).canStartCheckout;
+                      );
+                  return paymentRequest.canStartCheckout ||
+                      paymentRequest.canResumeProcessingCheckout;
                 });
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

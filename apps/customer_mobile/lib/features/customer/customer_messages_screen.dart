@@ -5,7 +5,6 @@ import '../../core/constants/status_constants.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_shadows.dart';
-import '../../core/theme/app_sizes.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/widgets/widgets.dart';
@@ -16,11 +15,13 @@ class CustomerMessagesScreen extends StatelessWidget {
   const CustomerMessagesScreen({
     required this.isGuest,
     required this.onLogin,
+    this.repository,
     super.key,
   });
 
   final bool isGuest;
   final Future<void> Function() onLogin;
+  final FeastaRepository? repository;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +29,7 @@ class CustomerMessagesScreen extends StatelessWidget {
       return _GuestMessagesState(onLogin: onLogin);
     }
 
-    return const _AuthenticatedMessages();
+    return _AuthenticatedMessages(repository: repository);
   }
 }
 
@@ -125,7 +126,9 @@ class _GuestMessagesState extends StatelessWidget {
 }
 
 class _AuthenticatedMessages extends StatefulWidget {
-  const _AuthenticatedMessages();
+  const _AuthenticatedMessages({this.repository});
+
+  final FeastaRepository? repository;
 
   @override
   State<_AuthenticatedMessages> createState() => _AuthenticatedMessagesState();
@@ -134,6 +137,7 @@ class _AuthenticatedMessages extends StatefulWidget {
 class _AuthenticatedMessagesState extends State<_AuthenticatedMessages> {
   late final FeastaRepository _repository;
   late final TextEditingController _searchController;
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _chatRoomsStream;
 
   String _searchQuery = '';
 
@@ -141,8 +145,9 @@ class _AuthenticatedMessagesState extends State<_AuthenticatedMessages> {
   void initState() {
     super.initState();
 
-    _repository = FeastaRepository();
+    _repository = widget.repository ?? FeastaRepository();
     _searchController = TextEditingController();
+    _chatRoomsStream = _repository.myChatRooms();
   }
 
   @override
@@ -291,125 +296,120 @@ class _AuthenticatedMessagesState extends State<_AuthenticatedMessages> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 20, 20, 24),
-            child: Text(
-              'Messages',
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF0F4C3A),
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _chatRoomsStream,
+        builder: (context, snapshot) {
+          final rawRooms =
+              snapshot.data?.docs ??
+              const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+          final rooms = _deduplicateConversationRooms(rawRooms);
+          final unreadConversationCount = rooms.where((room) {
+            return _readInt(room.data()['unreadCountCustomer']) > 0;
+          }).length;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.screen,
+                  18,
+                  AppSpacing.screen,
+                  14,
+                ),
+                child: _MessagesHeader(
+                  conversationCount: rooms.length,
+                  unreadConversationCount: unreadConversationCount,
+                  showSummary:
+                      snapshot.hasData &&
+                      !snapshot.hasError &&
+                      rooms.isNotEmpty,
+                ),
               ),
-            ),
-          ),
-          Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: _repository.myChatRooms(),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return _MessagesErrorState(
-                    message: _friendlyError(snapshot.error),
-                  );
-                }
-
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const _MessagesLoadingState();
-                }
-
-                final rawRooms =
-                    snapshot.data?.docs ??
-                    const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
-
-                final rooms = _deduplicateConversationRooms(rawRooms);
-
-                if (rooms.isEmpty) {
-                  return const _NoMessagesState();
-                }
-
-                final filteredRooms = rooms.where((room) {
-                  if (_searchQuery.isEmpty) {
-                    return true;
-                  }
-
-                  final data = room.data();
-
-                  final providerName =
-                      data['providerBusinessName']?.toString().toLowerCase() ??
-                      '';
-
-                  final lastMessage =
-                      data['lastMessage']?.toString().toLowerCase() ?? '';
-
-                  return providerName.contains(_searchQuery) ||
-                      lastMessage.contains(_searchQuery);
-                }).toList();
-
-                final unreadConversationCount = rooms.where((room) {
-                  return _readInt(room.data()['unreadCountCustomer']) > 0;
-                }).length;
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.screen,
-                        0,
-                        AppSpacing.screen,
-                        AppSpacing.md,
-                      ),
-                      child: _MessagesOverview(
-                        conversationCount: rooms.length,
-                        unreadConversationCount: unreadConversationCount,
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.screen,
-                      ),
-                      child: _MessagesSearchField(
-                        controller: _searchController,
-                        onChanged: _onSearchChanged,
-                        onClear: _clearSearch,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    Expanded(
-                      child: filteredRooms.isEmpty
-                          ? _NoSearchResults(
-                              query: _searchController.text.trim(),
-                              onClear: _clearSearch,
-                            )
-                          : ListView.separated(
-                              keyboardDismissBehavior:
-                                  ScrollViewKeyboardDismissBehavior.onDrag,
-                              padding: const EdgeInsets.fromLTRB(
-                                AppSpacing.screen,
-                                0,
-                                AppSpacing.screen,
-                                AppSpacing.xl,
-                              ),
-                              itemCount: filteredRooms.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: AppSpacing.sm),
-                              itemBuilder: (context, index) {
-                                return _ConversationCard(
-                                  room: filteredRooms[index],
-                                  repository: _repository,
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ],
+              Expanded(
+                child: _buildBody(
+                  snapshot: snapshot,
+                  rooms: rooms,
+                ),
+              ),
+            ],
+          );
+        },
       ),
+    );
+  }
+
+  Widget _buildBody({
+    required AsyncSnapshot<QuerySnapshot<Map<String, dynamic>>> snapshot,
+    required List<QueryDocumentSnapshot<Map<String, dynamic>>> rooms,
+  }) {
+    if (snapshot.hasError) {
+      return _MessagesErrorState(message: _friendlyError(snapshot.error));
+    }
+
+    if (!snapshot.hasData &&
+        snapshot.connectionState == ConnectionState.waiting) {
+      return const _MessagesLoadingState();
+    }
+
+    if (rooms.isEmpty) {
+      return const _NoMessagesState();
+    }
+
+    final filteredRooms = rooms.where((room) {
+      if (_searchQuery.isEmpty) {
+        return true;
+      }
+
+      final data = room.data();
+
+      final providerName =
+          data['providerBusinessName']?.toString().toLowerCase() ?? '';
+
+      final lastMessage = data['lastMessage']?.toString().toLowerCase() ?? '';
+
+      return providerName.contains(_searchQuery) ||
+          lastMessage.contains(_searchQuery);
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
+          child: _MessagesSearchField(
+            controller: _searchController,
+            onChanged: _onSearchChanged,
+            onClear: _clearSearch,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Expanded(
+          child: filteredRooms.isEmpty
+              ? _NoSearchResults(
+                  query: _searchController.text.trim(),
+                  onClear: _clearSearch,
+                )
+              : ListView.separated(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.screen,
+                    0,
+                    AppSpacing.screen,
+                    AppSpacing.xl,
+                  ),
+                  itemCount: filteredRooms.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    return _ConversationCard(
+                      room: filteredRooms[index],
+                      repository: _repository,
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 
@@ -429,43 +429,68 @@ class _AuthenticatedMessagesState extends State<_AuthenticatedMessages> {
   }
 }
 
-class _MessagesOverview extends StatelessWidget {
-  const _MessagesOverview({
+class _MessagesHeader extends StatelessWidget {
+  const _MessagesHeader({
     required this.conversationCount,
     required this.unreadConversationCount,
+    required this.showSummary,
   });
 
   final int conversationCount;
   final int unreadConversationCount;
+  final bool showSummary;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Text(
-          'Your conversations',
-          style: AppTypography.sectionTitle.copyWith(
-            color: const Color(0xFF0F4C3A),
-            fontWeight: FontWeight.w900,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Messages',
+                style: AppTypography.pageTitle.copyWith(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.mainText,
+                ),
+              ),
+              if (showSummary) ...[
+                const SizedBox(height: 2),
+                Text(
+                  '$conversationCount '
+                  '${conversationCount == 1 ? 'conversation' : 'conversations'}',
+                  style: AppTypography.caption.copyWith(
+                    fontSize: 13,
+                    color: AppColors.secondaryTextAccessible,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
-        const SizedBox(height: AppSpacing.xxs),
-        Text(
-          _description,
-          style: AppTypography.bodySmall.copyWith(
-            color: const Color(0xFF0F4C3A),
-            height: 1.4,
+        if (showSummary && unreadConversationCount > 0)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppColors.primarySubtle,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+            ),
+            child: Text(
+              '$unreadConversationCount unread',
+              style: AppTypography.caption.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primaryStrong,
+              ),
+            ),
           ),
-        ),
       ],
     );
   }
-
-  String get _description =>
-      '$conversationCount '
-      '${conversationCount == 1 ? 'conversation' : 'conversations'}'
-      '${unreadConversationCount > 0 ? ' • $unreadConversationCount unread' : ''}';
 }
 
 class _MessagesSearchField extends StatelessWidget {
@@ -512,9 +537,10 @@ class _MessagesSearchField extends StatelessWidget {
                 : null,
             filled: true,
             fillColor: AppColors.surface,
+            isDense: true,
             contentPadding: const EdgeInsets.symmetric(
               horizontal: AppSpacing.md,
-              vertical: AppSpacing.md,
+              vertical: 12,
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -589,15 +615,12 @@ class _ConversationCardState extends State<_ConversationCard> {
 
     final providerName = data['providerBusinessName']?.toString().trim();
 
+    final providerId = data['providerId']?.toString().trim() ?? '';
+
     final providerLogoUrl =
         profileImageUrl ?? data['providerLogoUrl']?.toString().trim();
 
     final lastMessage = data['lastMessage']?.toString().trim() ?? '';
-
-    final bookingId =
-        data['bookingId']?.toString().trim() ??
-        data['mainEventId']?.toString().trim() ??
-        '';
 
     final unreadCount = _readInt(data['unreadCountCustomer']);
 
@@ -614,102 +637,90 @@ class _ConversationCardState extends State<_ConversationCard> {
     final largeText = MediaQuery.textScalerOf(context).scale(16) >= 22;
 
     return Semantics(
-      button: bookingId.isNotEmpty,
+      button: room.id.trim().isNotEmpty,
       label:
           '$displayName conversation. '
           '${hasUnread ? '$unreadCount unread messages. ' : ''}'
           '${lastMessage.isEmpty ? 'No messages yet.' : lastMessage}',
-      child: FeastaCard(
-        showBorder: true,
-        showShadow: false,
-        onTap: bookingId.isEmpty
-            ? null
-            : () {
-                _openConversation(
-                  context,
-                  bookingId: bookingId,
-                  chatRoomId: room.id,
-                );
-              },
-        padding: const EdgeInsets.all(18),
-        child: largeText
-            ? _LargeTextConversationLayout(
-                displayName: displayName,
-                providerLogoUrl: providerLogoUrl,
-                lastMessage: lastMessage,
-                lastMessageAt: lastMessageAt,
-                unreadCount: unreadCount,
-              )
-            : _StandardConversationLayout(
-                displayName: displayName,
-                providerLogoUrl: providerLogoUrl,
-                lastMessage: lastMessage,
-                lastMessageAt: lastMessageAt,
-                unreadCount: unreadCount,
-              ),
+      child: Material(
+        color: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.large),
+          side: BorderSide(
+            color: hasUnread
+                ? AppColors.primary.withValues(alpha: 0.28)
+                : AppColors.border,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: room.id.trim().isEmpty
+              ? null
+              : () {
+                  _openConversation(
+                    context,
+                    chatRoomId: room.id,
+                    displayName: displayName,
+                    providerId: providerId,
+                    providerLogoUrl: providerLogoUrl,
+                    unreadCount: unreadCount,
+                  );
+                },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            child: largeText
+                ? _LargeTextConversationLayout(
+                    displayName: displayName,
+                    providerLogoUrl: providerLogoUrl,
+                    lastMessage: lastMessage,
+                    lastMessageAt: lastMessageAt,
+                    unreadCount: unreadCount,
+                  )
+                : _StandardConversationLayout(
+                    displayName: displayName,
+                    providerLogoUrl: providerLogoUrl,
+                    lastMessage: lastMessage,
+                    lastMessageAt: lastMessageAt,
+                    unreadCount: unreadCount,
+                  ),
+          ),
+        ),
       ),
     );
   }
 
   Future<void> _openConversation(
     BuildContext context, {
-    required String bookingId,
     required String chatRoomId,
+    required String displayName,
+    required String providerId,
+    required String? providerLogoUrl,
+    required int unreadCount,
   }) async {
-    final normalizedBookingId = bookingId.trim();
-
     final normalizedChatRoomId = chatRoomId.trim();
 
-    if (normalizedBookingId.isEmpty || normalizedChatRoomId.isEmpty) {
+    if (normalizedChatRoomId.isEmpty) {
       _showError(
         context,
-        'This conversation is missing required booking information.',
+        'This conversation is missing required chat room information.',
       );
 
       return;
     }
 
-    try {
-      final booking = await repository.bookingById(normalizedBookingId).first;
-
-      if (!context.mounted) {
-        return;
-      }
-
-      if (booking == null) {
-        _showError(
-          context,
-          'This conversation is no longer associated '
-          'with an available booking.',
-        );
-
-        return;
-      }
-
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) =>
-              ChatScreen(booking: booking, currentRole: UserRoles.customer),
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          chatRoomId: normalizedChatRoomId,
+          chatTitle: displayName,
+          providerId: providerId.isEmpty ? null : providerId,
+          providerLogoUrl: providerLogoUrl,
+          currentRole: UserRoles.customer,
+          initialUnreadCount: unreadCount,
+          repository: repository,
         ),
-      );
-    } catch (error) {
-      if (!context.mounted) {
-        return;
-      }
-
-      debugPrint(
-        'FEASTA MESSAGES: failed to open '
-        'chatRoom=$normalizedChatRoomId '
-        'booking=$normalizedBookingId '
-        'error=$error',
-      );
-
-      _showError(
-        context,
-        'We couldn\'t open this conversation. '
-        'Please try again.',
-      );
-    }
+      ),
+    );
   }
 
   void _showError(BuildContext context, String message) {
@@ -746,13 +757,13 @@ class _StandardConversationLayout extends StatelessWidget {
           providerName: displayName,
           hasUnread: hasUnread,
         ),
-        const SizedBox(width: AppSpacing.md),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Text(
@@ -760,30 +771,32 @@ class _StandardConversationLayout extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.cardTitle.copyWith(
-                        color: const Color(0xFF0F4C3A),
+                        fontSize: 15.5,
+                        color: AppColors.mainText,
                         fontWeight: hasUnread
-                            ? FontWeight.w900
+                            ? FontWeight.w800
                             : FontWeight.w700,
                       ),
                     ),
                   ),
                   if (lastMessageAt != null) ...[
-                    const SizedBox(width: AppSpacing.xs),
+                    const SizedBox(width: 8),
                     Text(
                       _formatMessageTime(lastMessageAt!),
                       style: AppTypography.caption.copyWith(
+                        fontSize: 12,
                         color: hasUnread
                             ? AppColors.primaryStrong
                             : AppColors.secondaryTextAccessible,
                         fontWeight: hasUnread
-                            ? FontWeight.w800
+                            ? FontWeight.w700
                             : FontWeight.w500,
                       ),
                     ),
                   ],
                 ],
               ),
-              const SizedBox(height: AppSpacing.xs),
+              const SizedBox(height: 4),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -792,33 +805,28 @@ class _StandardConversationLayout extends StatelessWidget {
                       lastMessage.isEmpty
                           ? 'Start a conversation'
                           : lastMessage,
-                      maxLines: 2,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTypography.bodySmall.copyWith(
+                        fontSize: 13.5,
                         color: hasUnread
                             ? AppColors.mainText
                             : AppColors.secondaryTextAccessible,
                         fontWeight: hasUnread
-                            ? FontWeight.w700
+                            ? FontWeight.w600
                             : FontWeight.w400,
                         height: 1.35,
                       ),
                     ),
                   ),
                   if (hasUnread) ...[
-                    const SizedBox(width: AppSpacing.sm),
+                    const SizedBox(width: 8),
                     _UnreadBadge(count: unreadCount),
                   ],
                 ],
               ),
             ],
           ),
-        ),
-        const SizedBox(width: AppSpacing.xs),
-        const Icon(
-          Icons.chevron_right_rounded,
-          size: AppSizes.iconMedium,
-          color: AppColors.secondaryTextAccessible,
         ),
       ],
     );
@@ -911,14 +919,14 @@ class _ProviderAvatar extends StatelessWidget {
       clipBehavior: Clip.none,
       children: [
         Container(
-          width: 62,
-          height: 62,
+          width: 52,
+          height: 52,
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: AppColors.primarySubtle,
+            color: hasImage ? AppColors.surface : AppColors.primarySubtle,
             shape: BoxShape.circle,
             border: Border.all(
-              color: hasUnread ? const Color(0xFFC4A34D) : AppColors.border,
+              color: hasUnread ? AppColors.primary : AppColors.border,
               width: hasUnread ? 2 : 1,
             ),
           ),
@@ -934,13 +942,13 @@ class _ProviderAvatar extends StatelessWidget {
         ),
         if (hasUnread)
           Positioned(
-            right: -1,
-            bottom: -1,
+            right: 0,
+            bottom: 0,
             child: Container(
-              width: 15,
-              height: 15,
+              width: 13,
+              height: 13,
               decoration: BoxDecoration(
-                color: const Color(0xFFC4A34D),
+                color: AppColors.primary,
                 shape: BoxShape.circle,
                 border: Border.all(color: AppColors.surface, width: 2),
               ),
@@ -954,17 +962,41 @@ class _ProviderAvatar extends StatelessWidget {
 class _AvatarInitials extends StatelessWidget {
   const _AvatarInitials({required this.providerName});
   final String providerName;
+
+  String get _initials {
+    final parts = providerName
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+  }
+
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: '$providerName profile photo unavailable',
-    child: const Center(
-      child: Icon(
-        Icons.person_outline_rounded,
-        color: Color(0xFF537B68),
-        size: 32,
+  Widget build(BuildContext context) {
+    final initials = _initials;
+    return Semantics(
+      label: '$providerName profile photo unavailable',
+      child: Center(
+        child: initials.isEmpty
+            ? const Icon(
+                Icons.storefront_outlined,
+                color: AppColors.primaryStrong,
+                size: 24,
+              )
+            : Text(
+                initials,
+                style: const TextStyle(
+                  color: AppColors.primaryStrong,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                ),
+              ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _UnreadBadge extends StatelessWidget {

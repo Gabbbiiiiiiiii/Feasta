@@ -550,4 +550,37 @@ class BookingAttemptCoordinator {
     }
     return _save(a, BookingAttemptStatus.requiresReconciliation);
   });
+
+  /// Server-authoritative unlock for a stuck unresolved attempt. If the server
+  /// finds an existing booking, it preserves that booking instead of closing.
+  Future<BookingAttempt> abandonUnresolved(
+    String requestId,
+    Future<Map<String, dynamic>> Function(String requestId, String uid) abandon,
+  ) => _serial(() async {
+    final a = await _read(_owner());
+    if (a == null ||
+        a.clientRequestId != requestId ||
+        a.result != null ||
+        a.safeToSupersede) {
+      throw StateError('No unresolved attempt to close.');
+    }
+    final response = await abandon(a.clientRequestId, a.uid);
+    _check(a.uid);
+    if (response['clientRequestId'] != a.clientRequestId) {
+      return _save(a, BookingAttemptStatus.requiresReconciliation);
+    }
+    if (response['outcome'] == 'confirmed_created') {
+      BookingSubmissionResult result;
+      try {
+        result = BookingSubmissionResult.fromJson(response['booking']);
+      } catch (_) {
+        return _save(a, BookingAttemptStatus.requiresReconciliation);
+      }
+      return _save(a, BookingAttemptStatus.confirmedExisting, result: result);
+    }
+    if (response['outcome'] == 'confirmed_rejected') {
+      return _save(a, BookingAttemptStatus.rejectedBeforeCreation);
+    }
+    return _save(a, BookingAttemptStatus.requiresReconciliation);
+  });
 }

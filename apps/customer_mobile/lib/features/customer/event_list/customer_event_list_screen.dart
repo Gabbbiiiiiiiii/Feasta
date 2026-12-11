@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../app/router/customer_auth_navigation.dart';
+import '../../../core/helpers/platform_service_fee.dart';
 import '../../../core/helpers/verification_guard.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
@@ -54,7 +55,19 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
   EventListCustomizationController? _customization;
   late final FeastaRepository _repository =
       widget.repository ?? FeastaRepository();
+  int _platformCommissionRateBps = defaultPlatformCommissionRateBps;
   EventListReviewController? _review;
+
+  Future<void> _loadCommissionRate() async {
+    try {
+      final rateBps = await _repository.getActivePlatformCommissionRateBps();
+      if (mounted && rateBps != _platformCommissionRateBps) {
+        setState(() => _platformCommissionRateBps = rateBps);
+      }
+    } catch (_) {
+      // Keep default fallback rate; authoritative totals remain server-side.
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -223,6 +236,7 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(_loadCommissionRate());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _run(() => EventListScope.of(context).load(), feedback: false);
@@ -444,7 +458,14 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
         surfaceTintColor: Colors.transparent,
         foregroundColor: AppColors.primary,
         leading: BackButton(
-          onPressed: () => returnToCustomerRootWithBusy(context),
+          onPressed: () {
+            final navigator = Navigator.of(context);
+            if (navigator.canPop()) {
+              navigator.maybePop();
+              return;
+            }
+            returnToCustomerRootWithBusy(context);
+          },
         ),
         title: const Text(
           'My Event List',
@@ -573,6 +594,7 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                     cloudVerified:
                         !controller.cloudActive ||
                         controller.cloudServerConfirmed,
+                    platformCommissionRateBps: _platformCommissionRateBps,
                   ),
                 ],
               ],
@@ -1334,6 +1356,7 @@ Widget _eventListEstimatedTotalCard({
   required BuildContext context,
   required List<double?> prices,
   required bool cloudVerified,
+  int platformCommissionRateBps = defaultPlatformCommissionRateBps,
 }) {
   final known = prices
       .whereType<double>()
@@ -1341,7 +1364,20 @@ Widget _eventListEstimatedTotalCard({
       .toList();
 
   final complete = known.length == prices.length;
-  final total = known.fold<double>(0, (sum, price) => sum + price);
+  final subtotal = known.fold<double>(0, (sum, price) => sum + price);
+  final estimatedServiceFee = complete && subtotal > 0
+      ? customerFeastaServiceFeeEstimatePesos(
+          subtotal,
+          rateBps: platformCommissionRateBps,
+        )
+      : null;
+  final totalWithFee = estimatedServiceFee != null
+      ? (customerEstimatedTotalWithServiceFeePesos(
+              subtotal,
+              rateBps: platformCommissionRateBps,
+            ) ??
+            subtotal)
+      : subtotal;
 
   final label = known.isEmpty
       ? 'Estimate unavailable'
@@ -1351,7 +1387,7 @@ Widget _eventListEstimatedTotalCard({
 
   final amount = known.isEmpty
       ? 'Estimate unavailable'
-      : FeastaPriceFormatter.format(total);
+      : FeastaPriceFormatter.format(totalWithFee);
 
   return Card(
     margin: const EdgeInsets.only(top: 8),
@@ -1360,6 +1396,21 @@ Widget _eventListEstimatedTotalCard({
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (estimatedServiceFee != null) ...[
+            _eventListSummaryRow(
+              context,
+              label: 'Service subtotal',
+              value: FeastaPriceFormatter.format(subtotal),
+            ),
+            const SizedBox(height: 6),
+            _eventListSummaryRow(
+              context,
+              label:
+                  'Estimated FEASTA service fee (${formatPlatformCommissionRatePercent(platformCommissionRateBps)})',
+              value: '+${FeastaPriceFormatter.format(estimatedServiceFee)}',
+            ),
+            const Divider(height: 20, color: AppColors.border),
+          ],
           Text(
             label,
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -1397,6 +1448,47 @@ Widget _eventListEstimatedTotalCard({
         ],
       ),
     ),
+  );
+}
+
+Widget _eventListSummaryRow(
+  BuildContext context, {
+  required String label,
+  required String value,
+}) {
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      final stacked =
+          constraints.maxWidth < 300 ||
+          MediaQuery.textScalerOf(context).scale(13) > 20;
+      const labelStyle = TextStyle(
+        fontSize: 13,
+        color: AppColors.secondaryTextAccessible,
+      );
+      const valueStyle = TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: AppColors.mainText,
+      );
+      if (stacked) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: labelStyle),
+            const SizedBox(height: 2),
+            Text(value, style: valueStyle),
+          ],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: Text(label, style: labelStyle)),
+          const SizedBox(width: 12),
+          Text(value, textAlign: TextAlign.end, style: valueStyle),
+        ],
+      );
+    },
   );
 }
 

@@ -48,7 +48,7 @@ class EventListSubmissionController extends ChangeNotifier {
       result == null ? const [] : List.unmodifiable(_confirmedEntries);
   final DateTime Function() now;
   static bool _operationActive = false;
-  bool busy = false, pending = false, _disposed = false;
+  bool busy = false, pending = false, unresolved = false, _disposed = false;
   bool _loaded = false;
   String? message;
   Map<String, dynamic>? _submission;
@@ -109,7 +109,7 @@ class EventListSubmissionController extends ChangeNotifier {
     } catch (error) {
       if (current) {
         message = pending
-            ? 'The request outcome needs checking. Use Check previous request. Your original request identity and selections are retained.'
+            ? 'We couldn’t confirm whether your previous event request went through. Check its status before submitting again. Your selections are still saved.'
             : error is FormatException
             ? error.message.toString()
             : error is FirebaseFunctionsException && error.code == 'not-found'
@@ -250,6 +250,7 @@ class EventListSubmissionController extends ChangeNotifier {
     _submission = await _buildCurrentSubmission(_entries, id);
     _confirmedEntries = _entries;
     pending = false;
+    unresolved = false;
     await _loadDisclosures();
   });
 
@@ -387,11 +388,55 @@ class EventListSubmissionController extends ChangeNotifier {
       _confirmedEntries = _entries;
       result = parsed;
       pending = false;
+      unresolved = false;
       _clearReviews();
     });
   }
 
   Future<void> reconcile() => _run(_reconcile);
+
+  Future<void> abandonUnresolved() => _run(() async {
+    if (_submission == null || requestId == null || !pending) {
+      throw const FormatException(
+        'No unresolved request is waiting to be closed.',
+      );
+    }
+    final response = await call('abandonUnresolvedBookingSubmission', {
+      'clientRequestId': requestId,
+    });
+    _check();
+    if (response is! Map || response['clientRequestId'] != requestId) {
+      throw const FormatException('Invalid request outcome.');
+    }
+    if (response['outcome'] == 'confirmed_created') {
+      final parsed = BookingSubmissionResult.fromJson(response['booking']);
+      if (parsed.providerRequestIds.length !=
+          (_submission!['selections'] as List).length) {
+        throw const FormatException('Incomplete request outcome.');
+      }
+      await _persist('created');
+      result = parsed;
+      pending = false;
+      unresolved = false;
+      _clearReviews();
+      return;
+    }
+    if (response['outcome'] == 'confirmed_rejected') {
+      await _persist('rejected');
+      pending = false;
+      unresolved = false;
+      _clearReviews();
+      message =
+          'Your previous unfinished request was closed. Reload current terms to submit a new request.';
+      return;
+    }
+    pending = true;
+    unresolved = false;
+    _clearReviews();
+    message =
+        'This previous request still requires FEASTA support before submitting again.';
+  });
+
   Future<void> _reconcile() async {
     if (_submission == null) {
       throw const FormatException(
@@ -414,18 +459,21 @@ class EventListSubmissionController extends ChangeNotifier {
       await _persist('created');
       result = parsed;
       pending = false;
+      unresolved = false;
       _clearReviews();
     } else if (response['outcome'] == 'confirmed_rejected') {
       await _persist('rejected');
       pending = false;
+      unresolved = false;
       _clearReviews();
       message =
-          'The previous request was rejected before creation. Reload current terms to prepare a new request.';
+          'Your previous request did not go through. Reload current terms to prepare a new request.';
     } else {
       pending = true;
+      unresolved = true;
       _clearReviews();
       message =
-          'The server cannot confirm the outcome yet. Keep request $requestId for FEASTA support. Another submission is blocked.';
+          'We couldn’t find a completed booking for your previous request. Check again, or start a new attempt if you never received confirmation.';
     }
   }
 

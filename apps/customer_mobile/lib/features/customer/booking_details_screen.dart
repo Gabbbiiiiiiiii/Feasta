@@ -32,11 +32,15 @@ class BookingDetailsScreen extends StatelessWidget {
   const BookingDetailsScreen({
     required this.bookingId,
     this.bookingStream,
+    this.timelineStream,
+    this.paymentRequestsFuture,
     super.key,
   });
 
   final String bookingId;
   final Stream<BookingModel?>? bookingStream;
+  final Stream<QuerySnapshot<Map<String, dynamic>>>? timelineStream;
+  final Future<List<CustomerProviderPaymentRequest>>? paymentRequestsFuture;
 
   @override
   Widget build(BuildContext context) {
@@ -96,24 +100,20 @@ class BookingDetailsScreen extends StatelessWidget {
               AppSpacing.massive,
             ),
             children: [
-              _BookingReferenceHeader(booking: booking),
-
-              const SizedBox(height: AppSpacing.lg),
+              _BookingOverviewCard(booking: booking),
 
               if (booking.recoveryStatus == BookingRecoveryStatus.completed &&
                   booking.selectedRecoveryOfferId != null) ...[
-                _CustomerRecoveryNoticeCard(booking: booking),
                 const SizedBox(height: AppSpacing.md),
+                _CustomerRecoveryNoticeCard(booking: booking),
               ],
 
-              BookingStatusCard(booking: booking),
-
               const SizedBox(height: AppSpacing.md),
 
-              BookingNextActionCard(booking: booking),
-              const SizedBox(height: AppSpacing.md),
-
-              BookingTimelineCard(bookingId: booking.id),
+              BookingTimelineCard(
+                bookingId: booking.id,
+                timelineStream: timelineStream,
+              ),
 
               const SizedBox(height: AppSpacing.md),
 
@@ -125,7 +125,10 @@ class BookingDetailsScreen extends StatelessWidget {
 
               const SizedBox(height: AppSpacing.md),
 
-              PaymentDetailsCard(booking: booking),
+              PaymentDetailsCard(
+                booking: booking,
+                paymentRequestsFuture: paymentRequestsFuture,
+              ),
 
               const SizedBox(height: AppSpacing.xl),
 
@@ -138,56 +141,171 @@ class BookingDetailsScreen extends StatelessWidget {
   }
 }
 
-class _BookingReferenceHeader extends StatelessWidget {
-  const _BookingReferenceHeader({required this.booking});
+class _BookingOverviewCard extends StatelessWidget {
+  const _BookingOverviewCard({required this.booking});
 
   final BookingModel booking;
 
   @override
   Widget build(BuildContext context) {
-    return FeastaCard(
-      padding: const EdgeInsets.all(AppSpacing.card),
-      child: Row(
-        children: [
-          Container(
-            width: 52,
-            height: 52,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppColors.primarySubtle,
-              borderRadius: BorderRadius.circular(AppRadius.medium),
-            ),
-            child: const Icon(
-              Icons.receipt_long_outlined,
-              color: AppColors.primaryStrong,
-              size: AppSizes.iconLarge,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Booking reference',
-                  style: AppTypography.caption.copyWith(
-                    color: AppColors.secondaryTextAccessible,
-                    fontWeight: FontWeight.w700,
+    final presentation = CustomerBookingPresentation(booking);
+
+    return BookingLifecycleBuilder(
+      booking: booking,
+      builder: (context, lifecycleLabel, lifecycleMessage) {
+        final hasOverride = lifecycleLabel != null;
+        final statusLabel = lifecycleLabel ?? presentation.label;
+        final statusTitle = hasOverride ? lifecycleLabel : presentation.title;
+        final statusMessage = lifecycleMessage ?? presentation.message;
+        final accent = hasOverride
+            ? AppColors.primaryStrong
+            : presentation.foreground;
+        final tint = hasOverride
+            ? AppColors.primarySubtle
+            : presentation.background;
+        final statusIcon = hasOverride
+            ? Icons.info_outline_rounded
+            : presentation.icon;
+        final showSeparateTitle =
+            statusTitle.trim().toLowerCase() !=
+            statusLabel.trim().toLowerCase();
+
+        return FeastaCard(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySubtle,
+                      borderRadius: BorderRadius.circular(AppRadius.small),
+                    ),
+                    child: const Icon(
+                      Icons.receipt_long_outlined,
+                      color: AppColors.primaryStrong,
+                      size: AppSizes.iconMedium,
+                    ),
                   ),
-                ),
-                const SizedBox(height: AppSpacing.xxs),
-                SelectableText(
-                  booking.bookingCode,
-                  style: AppTypography.cardTitle.copyWith(
-                    color: AppColors.mainText,
-                    fontWeight: FontWeight.w900,
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.xs,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Booking reference',
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.secondaryTextAccessible,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            SelectableText(
+                              booking.bookingCode,
+                              style: AppTypography.label.copyWith(
+                                fontSize: 15,
+                                color: AppColors.mainText,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Semantics(
+                          label: 'Status $statusLabel',
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tint,
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
+                              border: Border.all(
+                                color: accent.withValues(alpha: 0.22),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(statusIcon, size: 14, color: accent),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    statusLabel,
+                                    style: AppTypography.caption.copyWith(
+                                      color: accent,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                ],
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Divider(height: 1, color: AppColors.border),
+              ),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: 10,
                 ),
-              ],
-            ),
+                decoration: BoxDecoration(
+                  color: tint.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(AppRadius.medium),
+                  border: Border(left: BorderSide(color: accent, width: 3)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (showSeparateTitle) ...[
+                      Text(
+                        statusTitle,
+                        style: AppTypography.label.copyWith(
+                          fontSize: 13.5,
+                          color: accent,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                    ],
+                    Text(
+                      statusMessage,
+                      style: AppTypography.bodySmall.copyWith(
+                        fontSize: 13,
+                        color: AppColors.mainText,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -217,47 +335,52 @@ class BookingStatusCard extends StatelessWidget {
     final statusMessage = message ?? this.statusMessage;
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.card),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
       decoration: BoxDecoration(
         color: backgroundColor,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+        border: Border.all(color: foregroundColor.withValues(alpha: 0.22)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: 34,
+            height: 34,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: AppColors.surface,
-              borderRadius: BorderRadius.circular(AppRadius.medium),
+              borderRadius: BorderRadius.circular(AppRadius.small),
             ),
             child: Icon(
               statusIcon,
               color: foregroundColor,
-              size: AppSizes.iconLarge,
+              size: AppSizes.iconMedium,
             ),
           ),
-          const SizedBox(width: AppSpacing.md),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   statusLabel,
-                  style: AppTypography.sectionTitle.copyWith(
+                  style: AppTypography.label.copyWith(
+                    fontSize: 14.5,
                     color: foregroundColor,
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(height: AppSpacing.xs),
+                const SizedBox(height: 2),
                 Text(
                   statusMessage,
                   style: AppTypography.bodySmall.copyWith(
+                    fontSize: 13,
                     color: AppColors.mainText,
-                    height: 1.45,
+                    height: 1.4,
                   ),
                 ),
               ],
@@ -304,64 +427,64 @@ class BookingNextActionCard extends StatelessWidget {
           );
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.card),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
       decoration: BoxDecoration(
-        color: step.background,
-        borderRadius: BorderRadius.circular(AppRadius.card),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.medium),
         border: Border.all(color: AppColors.border),
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'What happens next?',
-            style: AppTypography.caption.copyWith(
-              color: AppColors.secondaryTextAccessible,
-              fontWeight: FontWeight.w800,
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: step.background,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              step.icon,
+              color: step.accent,
+              size: AppSizes.iconSmall + 2,
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: AppColors.surface,
-                  shape: BoxShape.circle,
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'What happens next?',
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.secondaryTextAccessible,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                child: Icon(
-                  step.icon,
-                  color: step.accent,
-                  size: AppSizes.iconMedium,
+                const SizedBox(height: 2),
+                Text(
+                  step.title,
+                  style: AppTypography.label.copyWith(
+                    fontSize: 14,
+                    color: step.accent,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      step.title,
-                      style: AppTypography.cardTitle.copyWith(
-                        color: step.accent,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      step.message,
-                      style: AppTypography.bodySmall.copyWith(
-                        color: AppColors.mainText,
-                        height: 1.45,
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 2),
+                Text(
+                  step.message,
+                  style: AppTypography.bodySmall.copyWith(
+                    fontSize: 13,
+                    color: AppColors.mainText,
+                    height: 1.4,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -386,18 +509,24 @@ class _BookingNextStep {
 }
 
 class BookingTimelineCard extends StatelessWidget {
-  const BookingTimelineCard({required this.bookingId, super.key});
+  const BookingTimelineCard({
+    required this.bookingId,
+    this.timelineStream,
+    super.key,
+  });
 
   final String bookingId;
+  final Stream<QuerySnapshot<Map<String, dynamic>>>? timelineStream;
 
   @override
   Widget build(BuildContext context) {
-    final repository = FeastaRepository();
+    final stream =
+        timelineStream ?? FeastaRepository().bookingTimelines(bookingId);
 
     return FeastaCard(
       padding: const EdgeInsets.all(AppSpacing.card),
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: repository.bookingTimelines(bookingId),
+        stream: stream,
         builder: (context, snapshot) {
           final timelines = snapshot.data?.docs ?? [];
 
@@ -818,9 +947,14 @@ class EventDetailsCard extends StatelessWidget {
 }
 
 class PaymentDetailsCard extends StatefulWidget {
-  const PaymentDetailsCard({required this.booking, super.key});
+  const PaymentDetailsCard({
+    required this.booking,
+    this.paymentRequestsFuture,
+    super.key,
+  });
 
   final BookingModel booking;
+  final Future<List<CustomerProviderPaymentRequest>>? paymentRequestsFuture;
 
   @override
   State<PaymentDetailsCard> createState() => _PaymentDetailsCardState();
@@ -834,12 +968,18 @@ class _PaymentDetailsCardState extends State<PaymentDetailsCard> {
   @override
   void initState() {
     super.initState();
-    _paymentRequests = _loadPaymentRequests();
+    _paymentRequests = widget.paymentRequestsFuture ?? _loadPaymentRequests();
   }
 
   @override
   void didUpdateWidget(covariant PaymentDetailsCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.paymentRequestsFuture != widget.paymentRequestsFuture) {
+      _paymentRequests =
+          widget.paymentRequestsFuture ?? _loadPaymentRequests();
+      return;
+    }
 
     if (oldWidget.booking.id != booking.id ||
         oldWidget.booking.status != booking.status ||
@@ -856,6 +996,29 @@ class _PaymentDetailsCardState extends State<PaymentDetailsCard> {
 
     return FeastaRepository().customerPaymentRequests(booking: booking);
   }
+
+  double? _customerPaidServiceFee(
+    List<CustomerProviderPaymentRequest> requests,
+  ) {
+    final model = booking.lifecycleData['platformCommissionModel']?.toString();
+    final rawFee = booking.lifecycleData['platformFeeInCentavos'];
+    if (model == 'customer_paid_flat_v1' && rawFee is num && rawFee > 0) {
+      return rawFee.toDouble() / 100;
+    }
+    var sumCentavos = 0;
+    for (final request in requests) {
+      if (request.isCustomerPaidFee &&
+          request.serviceChargeInCentavos != null &&
+          request.serviceChargeInCentavos! > 0) {
+        sumCentavos += request.serviceChargeInCentavos!;
+      }
+    }
+    return sumCentavos > 0 ? sumCentavos / 100 : null;
+  }
+
+  bool get _isTerminalUnpaidBooking =>
+      const {'rejected', 'cancelled', 'expired'}.contains(booking.status) &&
+      booking.paymentStatus == 'unpaid';
 
   String _statusFromSnapshot(
     AsyncSnapshot<List<CustomerProviderPaymentRequest>> snapshot,
@@ -879,209 +1042,294 @@ class _PaymentDetailsCardState extends State<PaymentDetailsCard> {
   Widget build(BuildContext context) {
     return FeastaCard(
       padding: const EdgeInsets.all(AppSpacing.card),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const _CardHeading(
-            icon: Icons.payments_outlined,
-            title: 'Payment Details',
-          ),
+      child: FutureBuilder<List<CustomerProviderPaymentRequest>>(
+        future: _paymentRequests,
+        builder: (context, snapshot) {
+          final requests =
+              snapshot.data ?? const <CustomerProviderPaymentRequest>[];
+          final serviceFee = _customerPaidServiceFee(requests);
+          final hasFrontLoadedFee =
+              serviceFee != null &&
+              serviceFee > 0 &&
+              booking.downPaymentAmount > serviceFee &&
+              (booking.downPaymentAmount +
+                          booking.remainingBalance -
+                          booking.totalAmount)
+                      .abs() <=
+                  0.02;
+          final serviceDepositOnly = hasFrontLoadedFee
+              ? (booking.downPaymentAmount - serviceFee)
+              : null;
 
-          const SizedBox(height: AppSpacing.lg),
+          CustomerProviderPaymentRequest? receiptRequest;
+          for (final request in requests) {
+            if (request.canViewPaymentReceipt) {
+              receiptRequest = request;
+              break;
+            }
+          }
 
-          _PriceRow(label: 'Package price', amount: booking.packagePrice),
-
-          const SizedBox(height: AppSpacing.sm),
-
-          _PriceRow(label: 'Add-ons', amount: booking.addOnsTotal),
-
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-            child: Divider(height: 1, color: AppColors.border),
-          ),
-
-          _PriceRow(
-            label: 'Total amount',
-            amount: booking.totalAmount,
-            emphasized: true,
-          ),
-
-          const SizedBox(height: AppSpacing.md),
-
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: AppColors.primarySubtle,
-              borderRadius: BorderRadius.circular(AppRadius.large),
-            ),
-            child:
-                isHistoricalDepositTerms(
-                  amount: booking.totalAmount,
-                  upfrontAmount: booking.downPaymentAmount,
-                )
-                ? ExpansionTile(
-                    title: const Text('Original payment terms'),
-                    tilePadding: EdgeInsets.zero,
-                    children: [
-                      _PriceRow(
-                        label: 'Original deposit amount',
-                        amount: booking.downPaymentAmount,
-                        accent: true,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      _PriceRow(
-                        label: 'Original remaining balance',
-                        amount: booking.remainingBalance,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      const Text(
-                        'These are the original package terms, not necessarily the amount due now. '
-                        'Open Manage Payments for your current available payment options.',
-                      ),
-                    ],
-                  )
-                : booking.downPaymentAmount > 0 &&
-                      booking.downPaymentAmount >= booking.totalAmount
-                ? _PriceRow(
-                    label: 'Full payment',
-                    amount: booking.downPaymentAmount,
-                    accent: true,
-                  )
-                : Column(
-                    children: [
-                      _PriceRow(
-                        label: 'Down payment',
-                        amount: booking.downPaymentAmount,
-                        accent: true,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      _PriceRow(
-                        label: 'Remaining balance',
-                        amount: booking.remainingBalance,
-                      ),
-                    ],
-                  ),
-          ),
-
-          const SizedBox(height: AppSpacing.md),
-
-          FutureBuilder<List<CustomerProviderPaymentRequest>>(
-            future: _paymentRequests,
-            builder: (context, snapshot) {
-              final requests =
-                  snapshot.data ?? const <CustomerProviderPaymentRequest>[];
-              CustomerProviderPaymentRequest? receiptRequest;
-              for (final request in requests) {
-                if (request.canViewPaymentReceipt) {
-                  receiptRequest = request;
-                  break;
-                }
-              }
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Payment status',
-                          style: AppTypography.bodySmall.copyWith(
-                            color: AppColors.secondaryTextAccessible,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      _PaymentStatusBadge(status: _statusFromSnapshot(snapshot)),
-                    ],
+                  const Expanded(
+                    child: _CardHeading(
+                      icon: Icons.payments_outlined,
+                      title: 'Payment Details',
+                    ),
                   ),
-                  if (snapshot.hasData && requests.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    for (var index = 0; index < requests.length; index++) ...[
-                      if (requests[index].discountSnapshot != null)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-                          padding: const EdgeInsets.all(AppSpacing.sm),
-                          decoration: BoxDecoration(
-                            color: AppColors.primarySubtle,
-                            borderRadius: BorderRadius.circular(AppRadius.medium),
-                            border: Border.all(
-                              color: AppColors.primary.withValues(alpha: 0.2),
+                  const SizedBox(width: AppSpacing.sm),
+                  _PaymentStatusBadge(status: _statusFromSnapshot(snapshot)),
+                ],
+              ),
+
+              const SizedBox(height: AppSpacing.md),
+
+              _PriceRow(label: 'Package price', amount: booking.packagePrice),
+
+              const SizedBox(height: AppSpacing.xs + 2),
+
+              _PriceRow(label: 'Add-ons', amount: booking.addOnsTotal),
+
+              if (serviceFee != null && serviceFee > 0) ...[
+                const SizedBox(height: AppSpacing.xs + 2),
+                _PriceRow(label: 'FEASTA service fee', amount: serviceFee),
+              ],
+
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.sm + 2),
+                child: Divider(height: 1, color: AppColors.border),
+              ),
+
+              _PriceRow(
+                label: 'Total amount',
+                amount: booking.totalAmount,
+                emphasized: true,
+              ),
+
+              const SizedBox(height: AppSpacing.md),
+
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm + 2,
+                  vertical: AppSpacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(AppRadius.medium),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child:
+                    isHistoricalDepositTerms(
+                      amount: booking.totalAmount,
+                      upfrontAmount: booking.downPaymentAmount,
+                    )
+                    ? Theme(
+                        data: Theme.of(
+                          context,
+                        ).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          title: Text(
+                            'Original payment terms',
+                            style: AppTypography.label.copyWith(
+                              fontSize: 13.5,
+                              color: AppColors.mainText,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      requests[index].discountSnapshot!.items.length == 1
-                                          ? 'Promo applied: ${requests[index].discountSnapshot!.items.first.title}'
-                                          : '${requests[index].discountSnapshot!.items.length} promos applied',
-                                      style: AppTypography.caption.copyWith(
-                                        color: AppColors.primaryStrong,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ),
-                                  Text(
-                                    '-${FeastaPriceFormatter.format(requests[index].discountSnapshot!.totalDiscountInCentavos / 100)}',
-                                    style: AppTypography.caption.copyWith(
-                                      color: AppColors.primaryStrong,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: const EdgeInsets.only(
+                            bottom: AppSpacing.sm,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          shape: const Border(),
+                          collapsedShape: const Border(),
+                          children: [
+                            _PriceRow(
+                              label: 'Original deposit amount',
+                              amount: booking.downPaymentAmount,
+                              accent: true,
+                            ),
+                            if (serviceDepositOnly != null &&
+                                serviceFee != null) ...[
                               const SizedBox(height: 2),
-                              Text(
-                                'Original subtotal: ${FeastaPriceFormatter.format(requests[index].discountSnapshot!.originalServiceSubtotalInCentavos / 100)} · Discounted: ${FeastaPriceFormatter.format(requests[index].discountSnapshot!.discountedServiceSubtotalInCentavos / 100)}',
-                                style: AppTypography.caption.copyWith(
-                                  color: AppColors.secondaryTextAccessible,
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Includes ${FeastaPriceFormatter.format(serviceDepositOnly)} package deposit + ${FeastaPriceFormatter.format(serviceFee)} FEASTA service fee',
+                                  style: AppTypography.caption.copyWith(
+                                    color: AppColors.secondaryTextAccessible,
+                                    height: 1.35,
+                                  ),
                                 ),
                               ),
                             ],
-                          ),
+                            const SizedBox(height: AppSpacing.sm),
+                            _PriceRow(
+                              label: 'Original remaining balance',
+                              amount: booking.remainingBalance,
+                            ),
+                            if (serviceDepositOnly != null) ...[
+                              const SizedBox(height: 2),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  '₱0.00 FEASTA service fee on remaining balance',
+                                  style: AppTypography.caption.copyWith(
+                                    color: AppColors.secondaryTextAccessible,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.sm),
+                            Text(
+                              _isTerminalUnpaidBooking
+                                  ? 'Original package split recorded when this booking request was submitted. No payment is due for this booking.'
+                                  : 'These are the original package terms recorded at submission, not necessarily the amount due now. Open Manage Payments for your current available payment options.',
+                              style: AppTypography.caption.copyWith(
+                                color: AppColors.secondaryTextAccessible,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
                         ),
-                      if (requests[index].arrangedPayment != null)
-                        _ArrangedPaymentCard(
-                          key: ValueKey(requests[index].arrangedPayment!.id),
-                          request: requests[index],
-                          reload: () => setState(() => _paymentRequests = _loadPaymentRequests()),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSpacing.xs,
                         ),
-                      CustomerPaymentTaxBreakdown(
-                        request: requests[index],
-                        compact: true,
+                        child:
+                            booking.downPaymentAmount > 0 &&
+                                booking.downPaymentAmount >= booking.totalAmount
+                            ? _PriceRow(
+                                label: 'Full payment',
+                                amount: booking.downPaymentAmount,
+                                accent: true,
+                              )
+                            : Column(
+                                children: [
+                                  _PriceRow(
+                                    label: 'Down payment',
+                                    amount: booking.downPaymentAmount,
+                                    accent: true,
+                                  ),
+                                  const SizedBox(height: AppSpacing.sm),
+                                  _PriceRow(
+                                    label: 'Remaining balance',
+                                    amount: booking.remainingBalance,
+                                  ),
+                                ],
+                              ),
                       ),
-                      if (index < requests.length - 1)
-                        const SizedBox(height: AppSpacing.sm),
-                    ],
-                  ],
-                  if (receiptRequest != null) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    FeastaSecondaryButton(
-                      label: 'View payment receipt',
-                      icon: const Icon(Icons.receipt_long_outlined),
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => CustomerPaymentReceiptScreen(
-                              bookingId: booking.id,
-                              providerRequestId: receiptRequest!.id,
+              ),
+
+              if ((snapshot.hasData && requests.isNotEmpty) ||
+                  receiptRequest != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (snapshot.hasData && requests.isNotEmpty) ...[
+                      for (var index = 0; index < requests.length; index++) ...[
+                        if (requests[index].discountSnapshot != null)
+                          Container(
+                            margin: const EdgeInsets.only(
+                              bottom: AppSpacing.sm,
+                            ),
+                            padding: const EdgeInsets.all(AppSpacing.sm),
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySubtle,
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.medium,
+                              ),
+                              border: Border.all(
+                                color: AppColors.primary.withValues(alpha: 0.2),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        requests[index]
+                                                    .discountSnapshot!
+                                                    .items
+                                                    .length ==
+                                                1
+                                            ? 'Promo applied: ${requests[index].discountSnapshot!.items.first.title}'
+                                            : '${requests[index].discountSnapshot!.items.length} promos applied',
+                                        style: AppTypography.caption.copyWith(
+                                          color: AppColors.primaryStrong,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      '-${FeastaPriceFormatter.format(requests[index].discountSnapshot!.totalDiscountInCentavos / 100)}',
+                                      style: AppTypography.caption.copyWith(
+                                        color: AppColors.primaryStrong,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Original subtotal: ${FeastaPriceFormatter.format(requests[index].discountSnapshot!.originalServiceSubtotalInCentavos / 100)} · Discounted: ${FeastaPriceFormatter.format(requests[index].discountSnapshot!.discountedServiceSubtotalInCentavos / 100)}',
+                                  style: AppTypography.caption.copyWith(
+                                    color: AppColors.secondaryTextAccessible,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        );
-                      },
-                    ),
+                        if (requests[index].arrangedPayment != null)
+                          _ArrangedPaymentCard(
+                            key: ValueKey(requests[index].arrangedPayment!.id),
+                            request: requests[index],
+                            reload: () => setState(
+                              () => _paymentRequests = _loadPaymentRequests(),
+                            ),
+                          ),
+                        CustomerPaymentTaxBreakdown(
+                          request: requests[index],
+                          compact: true,
+                        ),
+                        if (index < requests.length - 1)
+                          const SizedBox(height: AppSpacing.sm),
+                      ],
+                    ],
+                    if (receiptRequest != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      FeastaSecondaryButton(
+                        label: 'View payment receipt',
+                        icon: const Icon(Icons.receipt_long_outlined),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => CustomerPaymentReceiptScreen(
+                                bookingId: booking.id,
+                                providerRequestId: receiptRequest!.id,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   ],
-                ],
-              );
-            },
-          ),
-        ],
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -2003,7 +2251,12 @@ class _ProviderPaymentActionState extends State<_ProviderPaymentAction> {
       future: _future,
       builder: (context, snapshot) {
         final canPay =
-            snapshot.data?.any((request) => request.canStartCheckout) ?? false;
+            snapshot.data?.any(
+              (request) =>
+                  request.canStartCheckout ||
+                  request.canResumeProcessingCheckout,
+            ) ??
+            false;
 
         if (!canPay) {
           return const SizedBox.shrink();
@@ -2329,12 +2582,12 @@ class _CardHeading extends StatelessWidget {
     return Row(
       children: [
         Container(
-          width: 42,
-          height: 42,
+          width: 36,
+          height: 36,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: AppColors.primarySubtle,
-            borderRadius: BorderRadius.circular(AppRadius.medium),
+            borderRadius: BorderRadius.circular(AppRadius.small),
           ),
           child: Icon(
             icon,
@@ -2450,7 +2703,7 @@ class _PriceRow extends StatelessWidget {
         const SizedBox(width: AppSpacing.md),
         FeastaPriceText(
           amount: amount,
-          decimalDigits: 0,
+          decimalDigits: 2,
           semanticLabel: label,
           style:
               (emphasized ? AppTypography.cardTitle : AppTypography.bodySmall)

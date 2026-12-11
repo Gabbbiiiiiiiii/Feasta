@@ -38,10 +38,15 @@ class _CustomerFavoritesScreenState extends State<CustomerFavoritesScreen> {
   late final FeastaRepository repository;
   late final Future<List<ServiceCategory>> _activeServiceCategories;
   late final Future<Map<String, String>> _serviceCategoryNames;
+  Stream<List<ProviderModel>>? _favoriteProvidersStream;
 
   static String? _rememberedCategoryCode;
 
   String? _selectedCategoryCode = _rememberedCategoryCode;
+
+  Stream<List<ProviderModel>> _ensureFavoriteProvidersStream() {
+    return _favoriteProvidersStream ??= repository.favoriteProviders();
+  }
 
   @override
   void initState() {
@@ -103,7 +108,7 @@ class _CustomerFavoritesScreenState extends State<CustomerFavoritesScreen> {
                     categorySnapshot.data ?? const <String, String>{};
 
                 return StreamBuilder<List<ProviderModel>>(
-                  stream: repository.favoriteProviders(),
+                  stream: _ensureFavoriteProvidersStream(),
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const FeastaListSkeleton(
@@ -119,7 +124,9 @@ class _CustomerFavoritesScreenState extends State<CustomerFavoritesScreen> {
                           kind: FeastaErrorKind.load,
                           message:
                               'We could not load your favorites. Please try again.',
-                          onRetry: () => setState(() {}),
+                          onRetry: () => setState(() {
+                            _favoriteProvidersStream = null;
+                          }),
                         ),
                       );
                     }
@@ -329,11 +336,16 @@ class _FavoriteProviderCardState extends State<FavoriteProviderCard> {
         return;
       }
 
+      final providerName = provider.businessName.trim();
+      final removedMessage = providerName.isNotEmpty
+          ? '$providerName was removed from your favorites.'
+          : 'Removed from Favorites.';
+
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
-            content: const Text('Removed from Favorites.'),
+            content: Text(removedMessage),
             action: SnackBarAction(
               label: 'Undo',
               textColor: AppColors.primary,
@@ -347,7 +359,8 @@ class _FavoriteProviderCardState extends State<FavoriteProviderCard> {
 
                   FeastaSnackbars.show(
                     context,
-                    message: 'We could not restore this favorite. Try again.',
+                    message:
+                        'Your favorites could not be updated. Please try again.',
                     tone: FeastaSnackbarTone.error,
                   );
                 }
@@ -362,7 +375,7 @@ class _FavoriteProviderCardState extends State<FavoriteProviderCard> {
 
       FeastaSnackbars.show(
         context,
-        message: 'We could not remove this favorite. Try again.',
+        message: 'Your favorites could not be updated. Please try again.',
         tone: FeastaSnackbarTone.error,
       );
     } finally {

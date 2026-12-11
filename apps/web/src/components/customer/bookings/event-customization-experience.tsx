@@ -43,6 +43,7 @@ import type {PlanningEntry} from "../../../../../../functions/src/customer-event
 import {FixedPackageInclusions} from "./fixed-package-inclusions";
 import {FoodChoiceSelector} from "./food-choice-selector";
 import {PreBookingCancellationCutoffNotice} from "./cancellation-cutoff-notice";
+import {BookingRecoveryBanner} from "./booking-recovery-banner";
 import {foodChoiceSelectionError, reconcileFoodChoiceSelections} from "@/lib/customer/bookings/food-choice-selection";
 
 
@@ -69,7 +70,6 @@ import {
   CircleCheckBig,
   Clock3,
   Info,
-  History,
   LoaderCircle,
   Plus,
   MapPin,
@@ -2221,31 +2221,16 @@ function discardAndLeave() {
         </ol>
       </nav>
 
-      {showPreviousRequestRecovery || recoveryNotice ? (
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          {showPreviousRequestRecovery ? (
-            <div className="grid w-full gap-1 sm:w-auto sm:justify-items-end">
-              <Button type="button" variant="secondary" size="compact"
-                className={`rounded-full ${unresolvedRequest ? "border-warning/30 bg-warning-subtle text-warning" : ""}`}
-                disabled={isSubmitting || !savedDraft.isReady} onClick={checkPreviousRequest}>
-                <History aria-hidden="true" className="size-4" />
-                Check Previous Request
-              </Button>
-              {unresolvedRequest ? <>
-                <Button type="button" variant="secondary" size="compact"
-                  className="rounded-full" disabled={isSubmitting || !savedDraft.isReady}
-                  onClick={startNewAttemptAfterUnresolved}>
-                  Start a new attempt
-                </Button>
-                <p className="text-xs text-warning">
-                  Didn’t get a confirmation? Check your previous request before trying again.
-                </p>
-              </> : null}
-            </div>
-          ) : null}
-          {recoveryNotice && <p role="status" className="basis-full text-sm">{recoveryNotice}</p>}
-        </div>
-      ) : null}
+      <BookingRecoveryBanner
+        showCheckAction={showPreviousRequestRecovery}
+        unresolved={unresolvedRequest}
+        notice={recoveryNotice}
+        busy={isSubmitting}
+        disabled={!savedDraft.isReady}
+        onCheckPreviousRequest={checkPreviousRequest}
+        onStartNewAttempt={startNewAttemptAfterUnresolved}
+        onDismissNotice={() => setRecoveryNotice(null)}
+      />
 
       {/* ============================================================
           MAIN LAYOUT

@@ -54,6 +54,7 @@ import {
 
 import {PhilippineDateInput} from "@/components/forms/philippine-date-input";
 import {PreBookingCancellationCutoffNotice} from "@/components/customer/bookings/cancellation-cutoff-notice";
+import {BookingRecoveryBanner} from "@/components/customer/bookings/booking-recovery-banner";
 import {Button} from "@/components/ui/button";
 import {
   Dialog,
@@ -1391,15 +1392,16 @@ function CustomerEventListReviewSession({
           <h1 className="text-2xl font-extrabold text-foreground">
             Your Event List is empty
           </h1>
-          {showPreviousRequestRecovery || recoveryNotice ? (
-            <div className="mt-3 flex flex-col items-center gap-2">
-              {showPreviousRequestRecovery ? (
-                <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={checkPreviousRequest}>Check Previous Request</button>
-              ) : null}
-              {unresolvedRequest ? <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={startNewAttemptAfterUnresolved}>Start a new attempt</button> : null}
-              {recoveryNotice ? <p role="status">{recoveryNotice}</p> : null}
-            </div>
-          ) : null}
+          <BookingRecoveryBanner
+            showCheckAction={showPreviousRequestRecovery}
+            unresolved={unresolvedRequest}
+            notice={recoveryNotice}
+            busy={isSubmitting}
+            onCheckPreviousRequest={checkPreviousRequest}
+            onStartNewAttempt={startNewAttemptAfterUnresolved}
+            onDismissNotice={() => setRecoveryNotice(null)}
+            className="mx-auto mt-4 max-w-xl"
+          />
 
           <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-feasta-text-secondary">
             Browse providers, packages, and menu items before reviewing your event.
@@ -1446,15 +1448,15 @@ function CustomerEventListReviewSession({
   return (
     <>
       <main className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-8 sm:px-6 lg:px-8">
-        {showPreviousRequestRecovery || recoveryNotice ? (
-          <div className="flex flex-wrap items-center gap-3">
-            {showPreviousRequestRecovery ? (
-              <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={checkPreviousRequest}>Check Previous Request</button>
-            ) : null}
-            {unresolvedRequest ? <button type="button" className="min-h-11 font-semibold text-primary" disabled={isSubmitting} onClick={startNewAttemptAfterUnresolved}>Start a new attempt</button> : null}
-            {recoveryNotice ? <p role="status">{recoveryNotice}</p> : null}
-          </div>
-        ) : null}
+        <BookingRecoveryBanner
+          showCheckAction={showPreviousRequestRecovery}
+          unresolved={unresolvedRequest}
+          notice={recoveryNotice}
+          busy={isSubmitting}
+          onCheckPreviousRequest={checkPreviousRequest}
+          onStartNewAttempt={startNewAttemptAfterUnresolved}
+          onDismissNotice={() => setRecoveryNotice(null)}
+        />
         <header>
           <Link
             href="/customer/providers"

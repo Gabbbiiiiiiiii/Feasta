@@ -1,6 +1,9 @@
 import {createHash} from "node:crypto";
 import "./shared/firebase-admin.js";
 export {mutateCustomerEventList} from "./customer-event-lists/customer-event-list-callable.js";
+export {
+  setCustomerProviderFavorite,
+} from "./favorites/set-customer-provider-favorite.js";
 export {setIntakeMaintenance, inspectIntakeMaintenance} from "./admin/intake-maintenance.js";
 import {Timestamp} from "firebase-admin/firestore";
 import {

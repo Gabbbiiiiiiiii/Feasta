@@ -349,6 +349,7 @@ class CustomerProviderPaymentRequest {
     this.remainingBalanceDueAt,
     this.remainingBalanceGraceEndsAt,
     required this.checkoutOptions,
+    this.resumableProcessingOption,
     this.initialPaymentDeadline,
     this.initialPaymentExplanation,
     this.serviceVat,
@@ -383,6 +384,7 @@ class CustomerProviderPaymentRequest {
   final DateTime? remainingBalanceDueAt;
   final DateTime? remainingBalanceGraceEndsAt;
   final List<CustomerPaymentOption> checkoutOptions;
+  final CustomerPaymentOption? resumableProcessingOption;
   final InitialPaymentDeadline? initialPaymentDeadline;
   final String? initialPaymentExplanation;
   final CustomerBookingVat? serviceVat;
@@ -403,6 +405,8 @@ class CustomerProviderPaymentRequest {
   final BookingDiscountSnapshotModel? discountSnapshot;
 
   bool get canStartCheckout => checkoutOptions.isNotEmpty;
+
+  bool get canResumeProcessingCheckout => resumableProcessingOption != null;
 
   /// Customer-readable receipt entry when settlement or a payment id exists.
   bool get canViewPaymentReceipt {
@@ -524,6 +528,12 @@ class CustomerProviderPaymentRequest {
       arrangedPayment: CustomerArrangedPayment.fromRecord(data['arrangedPaymentOffer']),
       discountSnapshot: BookingDiscountSnapshotModel.fromRecord(data['discountSnapshot']),
       checkoutOptions: _checkoutOptions(
+        data,
+        providerRequestId: document.id,
+        mainEventStatus: mainEventStatus,
+        now: now ?? DateTime.now(),
+      ),
+      resumableProcessingOption: _resumableProcessingOption(
         data,
         providerRequestId: document.id,
         mainEventStatus: mainEventStatus,
@@ -916,6 +926,127 @@ List<CustomerPaymentOption> _checkoutOptions(
           : gross,
     ),
   ];
+}
+
+CustomerPaymentOption? _resumableProcessingOption(
+  Map<String, dynamic> request, {
+  required String mainEventStatus,
+  required String providerRequestId,
+  required DateTime now,
+}) {
+  final financialSnapshot = _map(request['financialSnapshot']);
+  if (financialSnapshot == null ||
+      financialSnapshot['schemaVersion'] != 1 ||
+      financialSnapshot['currency'] != 'PHP') {
+    return null;
+  }
+
+  final gross = _centavos(financialSnapshot['grossAmountInCentavos']);
+  final upfront = _centavos(
+    financialSnapshot['requiredUpfrontAmountInCentavos'],
+  );
+  final balance = _centavos(financialSnapshot['remainingBalanceInCentavos']);
+  if (gross == null ||
+      upfront == null ||
+      balance == null ||
+      gross <= 0 ||
+      upfront + balance != gross) {
+    return null;
+  }
+
+  if ((request['initialPaymentReview'] != null &&
+          const {
+            'accepted',
+            'waiting_for_down_payment',
+            'payment_processing',
+          }.contains(request['status'])) ||
+      request['lifecycleReconciliationRequired'] == true ||
+      request['activeCancellationRequestId'] != null ||
+      request['approvedCancellationRequestId'] != null ||
+      request['refundExecutionLock'] != null ||
+      request['reconciliationRequired'] == true) {
+    return null;
+  }
+
+  if (!_validRefundState(request)) {
+    return null;
+  }
+
+  final initialChoice = _paymentChoice(request['initialPaymentChoice']);
+  final initialPaymentId = request['initialPaymentId'];
+  final remainingBalancePaymentId = request['remainingBalancePaymentId'];
+  final currentPaymentId = request['paymentId'];
+  final settlementStatus = request['settlementStatus'];
+  final rawPaymentStatus = request['paymentStatus'];
+  final grossSettled = _centavos(request['grossSettledAmountInCentavos']);
+  final outstanding = _centavos(request['outstandingAmountInCentavos']);
+
+  if (initialChoice == null ||
+      initialChoice == CustomerPaymentChoice.remainingBalance ||
+      initialPaymentId != _paymentId(providerRequestId, initialChoice) ||
+      request['settlementSchemaVersion'] != 1) {
+    return null;
+  }
+
+  // Case 1: Active remaining-balance checkout processing.
+  if (settlementStatus == 'balance_payment_processing' &&
+      rawPaymentStatus == 'processing' &&
+      initialChoice == CustomerPaymentChoice.minimum &&
+      remainingBalancePaymentId ==
+          _paymentId(
+            providerRequestId,
+            CustomerPaymentChoice.remainingBalance,
+          ) &&
+      currentPaymentId == remainingBalancePaymentId &&
+      grossSettled == upfront &&
+      outstanding == balance &&
+      balance > 0) {
+    final arrangement = CustomerArrangedPayment.fromRecord(
+      request['arrangedPaymentOffer'],
+    );
+    final flexibleBalance = arrangement?.isFlexible == true;
+    final statusOk =
+        request['status'] == 'confirmed' ||
+        (flexibleBalance && request['status'] == 'in_progress');
+    if (statusOk && !_balanceEnforcementBlocksActions(request, now)) {
+      return CustomerPaymentOption(
+        choice: CustomerPaymentChoice.remainingBalance,
+        amountInCentavos: balance,
+      );
+    }
+    return null;
+  }
+
+  // Case 2: Active initial payment checkout processing (deposit or full).
+  final deadline = InitialPaymentDeadline.fromRecord(request);
+  final deadlineOk =
+      deadline.hasValidEvidence &&
+      (request['initialPaymentDeadlinePolicyVersion'] == null ||
+          (deadline.at != null && now.isBefore(deadline.at!)));
+  if (request['status'] == 'payment_processing' &&
+      const {
+        'pending_provider_approval',
+        'needs_provider_replacement',
+        'waiting_for_down_payment',
+        'payment_processing',
+        'confirmed',
+      }.contains(mainEventStatus) &&
+      remainingBalancePaymentId == null &&
+      currentPaymentId == initialPaymentId &&
+      grossSettled == 0 &&
+      outstanding == gross &&
+      deadlineOk &&
+      (rawPaymentStatus == 'processing' ||
+          settlementStatus == 'initial_payment_processing')) {
+    return CustomerPaymentOption(
+      choice: initialChoice,
+      amountInCentavos: initialChoice == CustomerPaymentChoice.minimum
+          ? upfront
+          : gross,
+    );
+  }
+
+  return null;
 }
 
 bool _initialEligible(
