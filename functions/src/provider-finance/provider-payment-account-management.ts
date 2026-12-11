@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+
 import {
   defineSecret,
 } from "firebase-functions/params";
@@ -43,6 +45,10 @@ import {
 import {
   normalizePhilippineMobile,
 } from "../shared/validation.js";
+
+import {
+  isSandboxMockPaymentMode,
+} from "../payments/payment-gateway-mode.js";
 
 import {
   linkedAccountTypeForBusinessRegistration,
@@ -185,6 +191,13 @@ export const startProviderPayoutOnboarding =
           .doc(
             context.providerId,
           );
+
+      if (sandboxMockPayoutModeEnabled()) {
+        return startSandboxPayoutOnboarding({
+          accountReference,
+          context,
+        });
+      }
 
       const reservation =
         await db.runTransaction(
@@ -693,6 +706,14 @@ export const refreshProviderPayoutAccount =
         );
 
       if (orgAccountId) {
+        if (sandboxMockPayoutModeEnabled()) {
+          return refreshSandboxChildAccount({
+            accountReference,
+            context,
+            accountId: orgAccountId,
+          });
+        }
+
         return refreshChildAccount({
           accountReference,
           context,
@@ -716,6 +737,16 @@ export const refreshProviderPayoutAccount =
               "payout_setup_missing",
           },
         );
+      }
+
+      if (sandboxMockPayoutModeEnabled()) {
+        return refreshSandboxChildAccount({
+          accountReference,
+          context,
+          accountId: sandboxPayoutAccountId(
+            context.providerId,
+          ),
+        });
       }
 
       let invitation;
@@ -2003,6 +2034,277 @@ function accountsResult(
     activationStatus,
     onboardingUrl,
   };
+}
+
+function sandboxMockPayoutModeEnabled(): boolean {
+  return (
+    typeof isSandboxMockPaymentMode === "function" &&
+    isSandboxMockPaymentMode()
+  );
+}
+
+function sandboxPayoutAccountId(
+  providerId: string,
+): string {
+  const digest = createHash("sha256")
+    .update(`sandbox_payout_account:${providerId}`)
+    .digest("hex");
+
+  return `org_sandbox_${digest.slice(0, 24)}`;
+}
+
+async function startSandboxPayoutOnboarding(input: {
+  accountReference: FirebaseFirestore.DocumentReference;
+  context: ProviderFinanceContext;
+}): Promise<ProviderPaymentAccountResult> {
+  const {accountReference, context} = input;
+
+  await db.runTransaction(
+    async (transaction) => {
+      const snapshot =
+        await transaction.get(
+          accountReference,
+        );
+
+      if (snapshot.exists) {
+        const existing =
+          snapshot.data() ??
+          {};
+
+        assertStoredAccountOwnership(
+          existing,
+          context,
+        );
+
+        const accountId =
+          storedOrgAccountId(
+            existing.paymongoAccountId,
+          ) ??
+          sandboxPayoutAccountId(
+            context.providerId,
+          );
+
+        const relationshipId =
+          storedRelationshipId(
+            existing.relationshipId,
+          );
+
+        const relationshipStatus =
+          existing.relationshipStatus ===
+            "enabled" ||
+          existing.relationshipStatus ===
+            "disabled"
+            ? existing.relationshipStatus
+            : "unknown";
+
+        const relationshipVerificationStatus =
+          existing.relationshipVerificationStatus ===
+            "verified" ||
+          existing.relationshipVerificationStatus ===
+            "not_found" ||
+          existing.relationshipVerificationStatus ===
+            "unavailable"
+            ? existing.relationshipVerificationStatus
+            : "not_checked";
+
+        transaction.update(
+          accountReference,
+          {
+            schemaVersion:
+              PROVIDER_PAYMENT_ACCOUNT_SCHEMA_VERSION,
+
+            providerId:
+              context.providerId,
+
+            ownerId:
+              context.ownerId,
+
+            linkedAccountType:
+              context.linkedAccountType,
+
+            setupStatus:
+              "ready",
+
+            payoutReady:
+              true,
+
+            paymongoAccountId:
+              accountId,
+
+            activationStatus:
+              "activated",
+
+            identityVerificationStatus:
+              "passed",
+
+            inviteCreationState:
+              "created",
+
+            gatewayMode:
+              "sandbox_mock",
+
+            gatewayLastStatusCode:
+              null,
+
+            gatewayLastCheckedAt:
+              serverTimestamp(),
+
+            relationshipId,
+
+            relationshipStatus,
+
+            relationshipVerificationStatus,
+
+            settlementTransportMode:
+              "disabled",
+
+            settlementTransportReady:
+              false,
+
+            updatedAt:
+              serverTimestamp(),
+          },
+        );
+
+        return;
+      }
+
+      transaction.create(
+        accountReference,
+        {
+          schemaVersion:
+            PROVIDER_PAYMENT_ACCOUNT_SCHEMA_VERSION,
+
+          providerId:
+            context.providerId,
+
+          ownerId:
+            context.ownerId,
+
+          linkedAccountType:
+            context.linkedAccountType,
+
+          setupStatus:
+            "ready",
+
+          payoutReady:
+            true,
+
+          invitationId:
+            null,
+
+          invitationStatus:
+            null,
+
+          paymongoAccountId:
+            sandboxPayoutAccountId(
+              context.providerId,
+            ),
+
+          activationStatus:
+            "activated",
+
+          identityVerificationStatus:
+            "passed",
+
+          inviteCreationState:
+            "created",
+
+          gatewayMode:
+            "sandbox_mock",
+
+          gatewayLastStatusCode:
+            null,
+
+          gatewayLastCheckedAt:
+            serverTimestamp(),
+
+          relationshipId:
+            null,
+
+          relationshipStatus:
+            "unknown",
+
+          relationshipVerificationStatus:
+            "not_checked",
+
+          relationshipLastCheckedAt:
+            null,
+
+          settlementTransportMode:
+            "disabled",
+
+          settlementTransportReady:
+            false,
+
+          createdAt:
+            serverTimestamp(),
+
+          updatedAt:
+            serverTimestamp(),
+        },
+      );
+    },
+  );
+
+  return accountsResult(
+    context,
+    "ready",
+    true,
+    "activated",
+    null,
+  );
+}
+
+async function refreshSandboxChildAccount(input: {
+  accountReference: {
+    update: (data: object) => Promise<unknown>;
+  };
+  context: ProviderFinanceContext;
+  accountId: string;
+}): Promise<ProviderPaymentAccountResult> {
+  await input.accountReference.update({
+    setupStatus:
+      "ready",
+
+    payoutReady:
+      true,
+
+    paymongoAccountId:
+      input.accountId,
+
+    activationStatus:
+      "activated",
+
+    identityVerificationStatus:
+      "passed",
+
+    gatewayMode:
+      "sandbox_mock",
+
+    gatewayLastStatusCode:
+      null,
+
+    gatewayLastCheckedAt:
+      serverTimestamp(),
+
+    settlementTransportMode:
+      "disabled",
+
+    settlementTransportReady:
+      false,
+
+    updatedAt:
+      serverTimestamp(),
+  });
+
+  return accountsResult(
+    input.context,
+    "ready",
+    true,
+    "activated",
+    null,
+  );
 }
 
 function activationFailureMessage(
