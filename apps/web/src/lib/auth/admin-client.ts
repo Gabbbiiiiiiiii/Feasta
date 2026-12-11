@@ -36,8 +36,14 @@ async function authorizeAdminLoginAttempt(email: string): Promise<void> {
     credentials: "same-origin",
     cache: "no-store",
   });
+  if (!csrfResponse.ok) {
+    throw new WebAuthenticationError(
+      "Sign-in could not be completed.",
+      "configuration",
+    );
+  }
   const csrfBody = await csrfResponse.json() as {token?: string};
-  if (!csrfResponse.ok || !csrfBody.token) {
+  if (!csrfBody.token) {
     throw new WebAuthenticationError(
       "Sign-in could not be completed.",
       "configuration",

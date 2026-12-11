@@ -12,7 +12,7 @@ export interface WebSecurityEvent {
 }
 
 export function logWebSecurityEvent(event: WebSecurityEvent): void {
-  console.warn("Security event", {
+  const payload = {
     eventType: "security_event",
     action: event.action,
     outcome: event.outcome,
@@ -20,7 +20,13 @@ export function logWebSecurityEvent(event: WebSecurityEvent): void {
     targetId: event.targetId ?? null,
     reasonCode: event.reasonCode,
     correlationId: event.correlationId ?? randomUUID(),
-  });
+  };
+
+  if (event.outcome === "succeeded") {
+    console.info("Security event", payload);
+  } else {
+    console.warn("Security event", payload);
+  }
 }
 
 export function requestCorrelationId(request: Request): string {

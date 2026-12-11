@@ -211,7 +211,7 @@ test("CSP denies unexpected script origins and dangerous object embedding", () =
   assert.doesNotMatch(config, /evil\.example|script-src \*/u);
 });
 
-test("web security logging contains identifiers but no credential fields", () => {
+test("web security logging contains identifiers, separates success severity, and omits credential fields", () => {
   const logging = readFileSync(
     path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),
@@ -221,6 +221,8 @@ test("web security logging contains identifiers but no credential fields", () =>
   );
   assert.match(logging, /correlationId/u);
   assert.match(logging, /actorUid/u);
+  assert.match(logging, /event\.outcome === "succeeded"[\s\S]*console\.info/u);
+  assert.match(logging, /console\.warn/u);
   assert.doesNotMatch(
     logging,
     /idToken|sessionCookie|authorization|privateKey|password/u,

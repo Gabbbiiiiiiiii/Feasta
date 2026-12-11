@@ -410,8 +410,9 @@ export async function getCsrfToken(signal?: AbortSignal): Promise<string> {
     credentials: "same-origin",
     cache: "no-store",
   });
+  if (!response.ok) throw new Error("Unable to initialize request security.");
   const body = await response.json() as {token?: string};
-  if (!response.ok || !body.token) throw new Error("Unable to initialize request security.");
+  if (!body.token) throw new Error("Unable to initialize request security.");
   return body.token;
 }
 

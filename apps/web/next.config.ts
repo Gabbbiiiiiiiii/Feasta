@@ -224,6 +224,14 @@ const nextApiCorsHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
 
+  /*
+   * Turbopack's persistent dev filesystem cache can drop nested route
+   * handlers (such as /api/auth/csrf) during Windows cache compaction.
+   */
+  experimental: {
+    turbopackFileSystemCacheForDev: false,
+  },
+
   images: {
     remotePatterns: [
       {
