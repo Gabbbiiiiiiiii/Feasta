@@ -14,6 +14,20 @@ import type {
   ProviderPaymentsReportFilters,
   ProviderPaymentsReportPayload,
 } from "@/lib/provider/reports/provider-payments-report-types";
+import {
+  createProviderReportArchive,
+  deleteProviderReportArchive,
+  getProviderReportArchiveDetail,
+  listProviderReportArchives,
+} from "@/lib/provider/reports/provider-report-archive-service";
+import type {
+  CreateProviderReportArchiveInput,
+  DeleteProviderReportArchiveResult,
+  ProviderReportArchiveDetail,
+  ProviderReportArchiveListFilters,
+  ProviderReportArchiveListItem,
+  ProviderReportArchiveListPayload,
+} from "@/lib/provider/reports/provider-report-archive-types";
 import type {ProviderReportDateFilter} from "@/lib/provider/reports/provider-report-dates";
 import {
   getProviderSubscriptionAnalytics,
@@ -44,4 +58,28 @@ export async function loadProviderAnalyticsReportAction(
 ): Promise<ProviderSubscriptionAnalytics> {
   const workspace = await getProviderSubscriptionWorkspace();
   return getProviderSubscriptionAnalytics(workspace, filters);
+}
+
+export async function loadProviderReportArchivesAction(
+  filters: Partial<ProviderReportArchiveListFilters> = {},
+): Promise<ProviderReportArchiveListPayload> {
+  return listProviderReportArchives(filters);
+}
+
+export async function createProviderReportArchiveAction(
+  input: CreateProviderReportArchiveInput,
+): Promise<ProviderReportArchiveListItem> {
+  return createProviderReportArchive(input);
+}
+
+export async function loadProviderReportArchiveDetailAction(
+  archiveId: string,
+): Promise<ProviderReportArchiveDetail> {
+  return getProviderReportArchiveDetail(archiveId);
+}
+
+export async function deleteProviderReportArchiveAction(
+  archiveId: string,
+): Promise<DeleteProviderReportArchiveResult> {
+  return deleteProviderReportArchive(archiveId);
 }

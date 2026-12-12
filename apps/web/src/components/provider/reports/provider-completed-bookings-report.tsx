@@ -1,6 +1,6 @@
 "use client";
 
-import {Eye, FileDown, Printer} from "lucide-react";
+import {Eye, Printer} from "lucide-react";
 import {useEffect, useMemo, useRef, useState} from "react";
 
 import {
@@ -12,6 +12,7 @@ import {loadProviderCompletedBookingsReportAction} from "@/app/provider/reports/
 import {CursorPagination} from "@/components/data/cursor-pagination";
 import {DataTable, type DataTableColumn} from "@/components/data/data-table";
 import {ProviderReportDateFilterBar} from "@/components/provider/reports/provider-report-date-filter-bar";
+import {ReportExportMenu} from "@/components/shared/report-export-menu";
 import {Button} from "@/components/ui/button";
 import {
   SensitiveAmount,
@@ -34,6 +35,10 @@ import {
 } from "@/lib/provider/reports/provider-completed-bookings-report-types";
 import {validateProviderDateFilter} from "@/lib/provider/reports/provider-report-dates";
 import {buildProviderCompletedBookingsReportSpec} from "@/lib/provider/reports/provider-report-specs";
+import {
+  downloadProviderCompletedBookingsReportCsv,
+  downloadProviderCompletedBookingsReportExcel,
+} from "@/lib/provider/reports/provider-report-spreadsheet";
 
 const PAGE_SIZE = 20;
 
@@ -80,7 +85,9 @@ export function ProviderCompletedBookingsReport({
   const [error, setError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<
+    "excel" | "pdf" | null
+  >(null);
   const [amountsVisible, setAmountsVisible] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(
@@ -195,9 +202,34 @@ export function ProviderCompletedBookingsReport({
     void fetchReport(DEFAULT_PROVIDER_COMPLETED_BOOKINGS_FILTERS);
   }
 
+  async function handleExportExcel() {
+    setActionError(null);
+    setExportingFormat("excel");
+    try {
+      await downloadProviderCompletedBookingsReportExcel(payload);
+    } catch {
+      setActionError(
+        "The Excel report could not be generated. Please try again.",
+      );
+    } finally {
+      setExportingFormat(null);
+    }
+  }
+
+  function handleExportCsv() {
+    setActionError(null);
+    try {
+      downloadProviderCompletedBookingsReportCsv(payload);
+    } catch {
+      setActionError(
+        "The CSV report could not be generated. Please try again.",
+      );
+    }
+  }
+
   async function handleExportPdf() {
     setActionError(null);
-    setIsExportingPdf(true);
+    setExportingFormat("pdf");
     try {
       await downloadSubModuleReportPdf({
         ...printableSpec,
@@ -206,9 +238,16 @@ export function ProviderCompletedBookingsReport({
     } catch {
       setActionError("The PDF report could not be generated. Please try again.");
     } finally {
-      setIsExportingPdf(false);
+      setExportingFormat(null);
     }
   }
+
+  const exportingLabel =
+    exportingFormat === "excel"
+      ? "Exporting Excel..."
+      : exportingFormat === "pdf"
+        ? "Exporting PDF..."
+        : null;
 
   function handlePrintValues() {
     setActionError(null);
@@ -345,17 +384,17 @@ export function ProviderCompletedBookingsReport({
             visible={amountsVisible}
             onToggle={() => setAmountsVisible((current) => !current)}
           />
-          <Button
-            type="button"
-            size="compact"
-            disabled={loading || Boolean(error) || isExportingPdf}
-            onClick={() => {
+          <ReportExportMenu
+            disabled={loading || Boolean(error)}
+            exportingLabel={exportingLabel}
+            onExportExcel={() => {
+              void handleExportExcel();
+            }}
+            onExportCsv={handleExportCsv}
+            onExportPdf={() => {
               void handleExportPdf();
             }}
-          >
-            <FileDown aria-hidden="true" className="size-4" />
-            {isExportingPdf ? "Exporting PDF..." : "Export PDF"}
-          </Button>
+          />
           <Button
             type="button"
             variant="secondary"

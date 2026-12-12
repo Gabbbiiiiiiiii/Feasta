@@ -9,6 +9,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/widgets.dart';
 import '../../../shared/models/customer_event_list.dart';
 import '../../authentication/data/repositories/feasta_repository.dart';
+import '../customer_booking_standing_banner.dart';
 import '../event_customization_screen.dart';
 import 'event_list_catalog.dart';
 import 'event_list_configuration_summary.dart';
@@ -491,6 +492,10 @@ class _CustomerEventListScreenState extends State<CustomerEventListScreen>
                 'Log in with an authorized customer account to view your Event List.',
               )
             else ...[
+              if (session.customerUid != null)
+                const CustomerBookingStandingBanner(
+                  margin: EdgeInsets.only(bottom: 12),
+                ),
               if (_busy || controller.saving)
                 const LinearProgressIndicator(
                   semanticsLabel: 'Updating Event List',

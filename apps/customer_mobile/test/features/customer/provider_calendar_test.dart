@@ -264,4 +264,33 @@ void main() {
       expect(find.textContaining('Planning date only'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Unavailable dates use distinct neutral gray cell and struck-through style from Available dates',
+    (tester) async {
+      await render(
+        tester,
+        (_, key) async => month(key, [
+          {'date': '2026-11-16', 'state': 'unavailable'},
+        ]),
+      );
+
+      final availableText = tester.widget<Text>(find.text('13'));
+      final unavailableText = tester.widget<Text>(find.text('16'));
+
+      expect(availableText.style?.color, isNot(equals(unavailableText.style?.color)));
+      expect(availableText.style?.decoration, isNull);
+      expect(unavailableText.style?.decoration, TextDecoration.lineThrough);
+
+      final availableCell = tester.widgetList<Material>(
+        find.ancestor(of: find.text('13'), matching: find.byType(Material)),
+      ).first;
+      final unavailableCell = tester.widgetList<Material>(
+        find.ancestor(of: find.text('16'), matching: find.byType(Material)),
+      ).first;
+      expect(availableCell.color, AppColors.successSubtle);
+      expect(unavailableCell.color, isNot(equals(availableCell.color)));
+      expect(unavailableCell.color, isNot(equals(AppColors.mainText)));
+    },
+  );
 }

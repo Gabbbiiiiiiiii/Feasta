@@ -13,15 +13,18 @@ import '../authentication/data/repositories/feasta_repository.dart';
 import '../chat/chat_screen.dart';
 import 'booking_details_screen.dart';
 import 'customer_booking_presentation.dart';
+import 'customer_booking_standing_banner.dart';
+import 'customer_booking_standing_client.dart';
 import 'customer_booking_status_filter.dart';
 import 'customer_bookings_controller.dart';
 import 'payment_required_screen.dart';
 import 'independent_booking_display.dart';
 
 class CustomerBookingsScreen extends StatefulWidget {
-  const CustomerBookingsScreen({super.key, this.source});
+  const CustomerBookingsScreen({super.key, this.source, this.standingLoader});
 
   final CustomerBookingsSource? source;
+  final CustomerBookingStandingLoader? standingLoader;
 
   @override
   State<CustomerBookingsScreen> createState() => _CustomerBookingsScreenState();
@@ -29,6 +32,7 @@ class CustomerBookingsScreen extends StatefulWidget {
 
 class _CustomerBookingsScreenState extends State<CustomerBookingsScreen> {
   late final CustomerBookingsController controller;
+  final ValueNotifier<int> _standingRefresh = ValueNotifier<int>(0);
   String _filter = 'All';
   String _query = '';
   bool _matches(BookingModel b) {
@@ -48,8 +52,14 @@ class _CustomerBookingsScreenState extends State<CustomerBookingsScreen> {
 
   @override
   void dispose() {
+    _standingRefresh.dispose();
     controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshBookings() async {
+    _standingRefresh.value++;
+    await controller.refresh();
   }
 
   @override
@@ -129,12 +139,20 @@ class _CustomerBookingsScreenState extends State<CustomerBookingsScreen> {
 
                 if (controller.bookings.isEmpty) {
                   return RefreshIndicator(
-                    onRefresh: controller.refresh,
+                    onRefresh: _refreshBookings,
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      children: const [
-                        SizedBox(height: 100),
-                        _BookingsEmptyState(),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.screen,
+                      ),
+                      children: [
+                        CustomerBookingStandingBanner(
+                          loader: widget.standingLoader,
+                          refreshListenable: _standingRefresh,
+                          margin: const EdgeInsets.only(top: AppSpacing.sm),
+                        ),
+                        const SizedBox(height: 100),
+                        const _BookingsEmptyState(),
                       ],
                     ),
                   );
@@ -142,7 +160,7 @@ class _CustomerBookingsScreenState extends State<CustomerBookingsScreen> {
 
                 return RefreshIndicator(
                   color: AppColors.primary,
-                  onRefresh: controller.refresh,
+                  onRefresh: _refreshBookings,
                   child: ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(
@@ -160,6 +178,13 @@ class _CustomerBookingsScreenState extends State<CustomerBookingsScreen> {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            CustomerBookingStandingBanner(
+                              loader: widget.standingLoader,
+                              refreshListenable: _standingRefresh,
+                              margin: const EdgeInsets.only(
+                                bottom: AppSpacing.md,
+                              ),
+                            ),
                             _BookingsIntro(bookingCount: bookings.length),
                             const SizedBox(height: 16),
                             SingleChildScrollView(
@@ -412,6 +437,28 @@ class BookingCard extends StatelessWidget {
     final statusLabel = label ?? this.statusLabel;
     final nextStepTitle = label ?? this.nextStepTitle;
     final nextStepDescription = message ?? this.nextStepDescription;
+    final isPaymentExpired = label == paymentExpiredLabel;
+    final isPaymentReview = label == paymentVerificationRequiredLabel;
+    final effectiveStatusTone = isPaymentExpired
+        ? FeastaStatusTone.error
+        : isPaymentReview
+        ? FeastaStatusTone.warning
+        : statusTone;
+    final effectiveNextStepIcon = isPaymentExpired
+        ? Icons.timer_off_outlined
+        : isPaymentReview
+        ? Icons.support_agent_outlined
+        : nextStepIcon;
+    final effectiveNextStepColor = isPaymentExpired
+        ? AppColors.error
+        : isPaymentReview
+        ? AppColors.warning
+        : nextStepColor;
+    final effectiveNextStepBackground = isPaymentExpired
+        ? AppColors.errorSubtle
+        : isPaymentReview
+        ? AppColors.warningSubtle
+        : nextStepBackground;
 
     final textScaler = MediaQuery.textScalerOf(context);
 
@@ -442,13 +489,14 @@ class BookingCard extends StatelessWidget {
             ? _LargeTextBookingContent(
                 booking: booking,
                 statusLabel: statusLabel,
-                statusTone: statusTone,
+                statusTone: effectiveStatusTone,
                 formattedDate: formattedDate,
                 nextStepTitle: nextStepTitle,
                 nextStepDescription: nextStepDescription,
-                nextStepIcon: nextStepIcon,
-                nextStepColor: nextStepColor,
-                nextStepBackground: nextStepBackground,
+                nextStepIcon: effectiveNextStepIcon,
+                nextStepColor: effectiveNextStepColor,
+                nextStepBackground: effectiveNextStepBackground,
+                suppressPayment: isPaymentReview,
                 onDetails: () {
                   _openDetails(context);
                 },
@@ -462,13 +510,14 @@ class BookingCard extends StatelessWidget {
             : _StandardBookingContent(
                 booking: booking,
                 statusLabel: statusLabel,
-                statusTone: statusTone,
+                statusTone: effectiveStatusTone,
                 formattedDate: formattedDate,
                 nextStepTitle: nextStepTitle,
                 nextStepDescription: nextStepDescription,
-                nextStepIcon: nextStepIcon,
-                nextStepColor: nextStepColor,
-                nextStepBackground: nextStepBackground,
+                nextStepIcon: effectiveNextStepIcon,
+                nextStepColor: effectiveNextStepColor,
+                nextStepBackground: effectiveNextStepBackground,
+                suppressPayment: isPaymentReview,
                 onDetails: () {
                   _openDetails(context);
                 },
@@ -495,6 +544,7 @@ class _StandardBookingContent extends StatelessWidget {
     required this.nextStepIcon,
     required this.nextStepColor,
     required this.nextStepBackground,
+    this.suppressPayment = false,
     required this.onDetails,
     required this.onChat,
     required this.onPayment,
@@ -511,6 +561,7 @@ class _StandardBookingContent extends StatelessWidget {
   final IconData nextStepIcon;
   final Color nextStepColor;
   final Color nextStepBackground;
+  final bool suppressPayment;
 
   final VoidCallback onDetails;
   final VoidCallback onChat;
@@ -633,6 +684,7 @@ class _StandardBookingContent extends StatelessWidget {
           ),
           child: _BookingCardActions(
             booking: booking,
+            suppressPayment: suppressPayment,
             onDetails: onDetails,
             onChat: onChat,
             onPayment: onPayment,
@@ -655,6 +707,7 @@ class _LargeTextBookingContent extends StatelessWidget {
     required this.nextStepIcon,
     required this.nextStepColor,
     required this.nextStepBackground,
+    this.suppressPayment = false,
     required this.onDetails,
     required this.onChat,
     required this.onPayment,
@@ -671,6 +724,7 @@ class _LargeTextBookingContent extends StatelessWidget {
   final IconData nextStepIcon;
   final Color nextStepColor;
   final Color nextStepBackground;
+  final bool suppressPayment;
 
   final VoidCallback onDetails;
   final VoidCallback onChat;
@@ -766,6 +820,7 @@ class _LargeTextBookingContent extends StatelessWidget {
           ),
           child: _BookingCardActions(
             booking: booking,
+            suppressPayment: suppressPayment,
             onDetails: onDetails,
             onChat: onChat,
             onPayment: onPayment,
@@ -1067,6 +1122,7 @@ class _LargeTextNextStepPanel extends StatelessWidget {
 class _BookingCardActions extends StatelessWidget {
   const _BookingCardActions({
     required this.booking,
+    this.suppressPayment = false,
     required this.onDetails,
     required this.onChat,
     required this.onPayment,
@@ -1074,6 +1130,7 @@ class _BookingCardActions extends StatelessWidget {
   });
 
   final BookingModel booking;
+  final bool suppressPayment;
 
   final VoidCallback onDetails;
   final VoidCallback onChat;
@@ -1082,7 +1139,7 @@ class _BookingCardActions extends StatelessWidget {
   final bool forceStack;
 
   bool get showPayment {
-    return BookingStatus.isWaitingForPayment(booking.status);
+    return !suppressPayment && BookingStatus.isWaitingForPayment(booking.status);
   }
 
   bool get showChat {

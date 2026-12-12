@@ -1,5 +1,6 @@
 import type {ReactNode} from "react";
 import {fireEvent, render, screen, waitFor, within} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -9,8 +10,26 @@ const mocks = vi.hoisted(() => ({
   loadBookingTimeline: vi.fn(),
   loadCompletedReport: vi.fn(),
   loadAnalyticsReport: vi.fn(),
+  loadArchives: vi.fn(),
+  createArchive: vi.fn(),
+  loadArchiveDetail: vi.fn(),
+  deleteArchive: vi.fn(),
+  downloadPaymentsExcel: vi.fn(),
+  downloadPaymentsCsv: vi.fn(),
+  downloadCompletedExcel: vi.fn(),
+  downloadCompletedCsv: vi.fn(),
+  downloadAnalyticsExcel: vi.fn(),
+  downloadAnalyticsCsv: vi.fn(),
   downloadPdf: vi.fn(),
   printReport: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    refresh: vi.fn(),
+    push: vi.fn(),
+    replace: vi.fn(),
+  }),
 }));
 
 vi.mock("@/app/provider/bookings/actions", () => ({
@@ -23,7 +42,26 @@ vi.mock("@/app/provider/reports/actions", () => ({
   loadProviderPaymentReportDetailAction: mocks.loadPaymentDetail,
   loadProviderCompletedBookingsReportAction: mocks.loadCompletedReport,
   loadProviderAnalyticsReportAction: mocks.loadAnalyticsReport,
+  loadProviderReportArchivesAction: mocks.loadArchives,
+  createProviderReportArchiveAction: mocks.createArchive,
+  loadProviderReportArchiveDetailAction: mocks.loadArchiveDetail,
+  deleteProviderReportArchiveAction: mocks.deleteArchive,
 }));
+
+vi.mock("@/lib/provider/reports/provider-report-spreadsheet", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("@/lib/provider/reports/provider-report-spreadsheet")
+  >();
+  return {
+    ...actual,
+    downloadProviderPaymentsReportExcel: mocks.downloadPaymentsExcel,
+    downloadProviderPaymentsReportCsv: mocks.downloadPaymentsCsv,
+    downloadProviderCompletedBookingsReportExcel: mocks.downloadCompletedExcel,
+    downloadProviderCompletedBookingsReportCsv: mocks.downloadCompletedCsv,
+    downloadProviderAnalyticsReportExcel: mocks.downloadAnalyticsExcel,
+    downloadProviderAnalyticsReportCsv: mocks.downloadAnalyticsCsv,
+  };
+});
 
 vi.mock("@/lib/admin/reports/admin-report-pdf", async (importOriginal) => {
   const actual = await importOriginal<
@@ -67,6 +105,7 @@ vi.mock("recharts", () => ({
 import {ProviderCompletedBookingsReport} from "@/components/provider/reports/provider-completed-bookings-report";
 import {ProviderPaymentsReport} from "@/components/provider/reports/provider-payments-report";
 import {ProviderPremiumAnalyticsPanel} from "@/components/provider/reports/provider-premium-analytics-panel";
+import {ProviderReportArchivesPanel} from "@/components/provider/reports/provider-report-archives-panel";
 import {createSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
 import {buildPrintableReportHtml} from "@/lib/admin/reports/admin-report-print";
 import type {
@@ -77,6 +116,10 @@ import type {
   ProviderPaymentsReportPayload,
   ProviderPaymentsReportRow,
 } from "@/lib/provider/reports/provider-payments-report-types";
+import {
+  DEFAULT_PROVIDER_REPORT_ARCHIVE_FILTERS,
+  type ProviderReportArchiveListPayload,
+} from "@/lib/provider/reports/provider-report-archive-types";
 import {
   buildProviderAnalyticsReportSpec,
   buildProviderCompletedBookingsReportSpec,
@@ -187,6 +230,34 @@ beforeEach(() => {
   mocks.loadBookingTimeline.mockReset();
   mocks.loadCompletedReport.mockReset();
   mocks.loadAnalyticsReport.mockReset();
+  mocks.loadArchives.mockReset();
+  mocks.createArchive.mockReset();
+  mocks.loadArchiveDetail.mockReset();
+  mocks.deleteArchive.mockReset();
+  mocks.downloadPaymentsExcel.mockReset();
+  mocks.downloadPaymentsExcel.mockResolvedValue(
+    "feasta-provider-payments-report-2026-12-06.xlsx",
+  );
+  mocks.downloadPaymentsCsv.mockReset();
+  mocks.downloadPaymentsCsv.mockReturnValue(
+    "feasta-provider-payments-report-2026-12-06.csv",
+  );
+  mocks.downloadCompletedExcel.mockReset();
+  mocks.downloadCompletedExcel.mockResolvedValue(
+    "feasta-provider-completed-bookings-report-2026-12-06.xlsx",
+  );
+  mocks.downloadCompletedCsv.mockReset();
+  mocks.downloadCompletedCsv.mockReturnValue(
+    "feasta-provider-completed-bookings-report-2026-12-06.csv",
+  );
+  mocks.downloadAnalyticsExcel.mockReset();
+  mocks.downloadAnalyticsExcel.mockResolvedValue(
+    "feasta-provider-analytics-report-2026-12-06.xlsx",
+  );
+  mocks.downloadAnalyticsCsv.mockReset();
+  mocks.downloadAnalyticsCsv.mockReturnValue(
+    "feasta-provider-analytics-report-2026-12-06.csv",
+  );
   mocks.downloadPdf.mockReset();
   mocks.downloadPdf.mockResolvedValue(
     "feasta-provider-completed-bookings-report-2026-12-06.pdf",
@@ -275,7 +346,8 @@ function buildPaymentsReportPayload(
 }
 
 describe("ProviderPaymentsReport", () => {
-  it("renders filtered-period report KPIs synced across screen, PDF, and Print without live wallet ops", async () => {
+  it("renders filtered-period report KPIs synced across screen, Excel, CSV, PDF, and Print without live wallet ops", async () => {
+    const user = userEvent.setup();
     const paidRow = buildPaymentReportRow();
     const refundedRow = buildPaymentReportRow({
       paymentId: "pay_2",
@@ -332,7 +404,7 @@ describe("ProviderPaymentsReport", () => {
       "/provider/payments",
     );
 
-    // Filter by date preset and status -> updates screen strip, PDF, and Print together.
+    // Filter by date preset and status -> updates screen strip, Excel, CSV, PDF, and Print together.
     fireEvent.change(screen.getByLabelText("Payment period"), {
       target: {value: "last_30_days"},
     });
@@ -349,7 +421,26 @@ describe("ProviderPaymentsReport", () => {
       });
     });
 
-    fireEvent.click(screen.getByRole("button", {name: "Export PDF"}));
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export Excel/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadPaymentsExcel).toHaveBeenCalledWith(filteredPayload);
+    });
+
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export CSV/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadPaymentsCsv).toHaveBeenCalledWith(filteredPayload);
+    });
+
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export PDF/i}),
+    );
     await waitFor(() => {
       expect(mocks.downloadPdf).toHaveBeenCalledOnce();
     });
@@ -371,28 +462,94 @@ describe("ProviderPaymentsReport", () => {
     expect(mocks.printReport).toHaveBeenCalledOnce();
     expect(mocks.printReport.mock.calls[0]?.[0].summary).toEqual(pdfSpec.summary);
   });
+
+  it("opens Archive report dialog and submits a payment report snapshot with retention lock", async () => {
+    const user = userEvent.setup();
+    const initialPayload = buildPaymentsReportPayload([buildPaymentReportRow()], {
+      periodLabel: "Nov 1, 2026 – Nov 30, 2026",
+      filters: {
+        datePreset: "last_30_days",
+        startDate: null,
+        endDate: null,
+        status: "all",
+      },
+    });
+    mocks.createArchive.mockResolvedValue({
+      archiveId: "parc_1",
+      providerId: "prov_1",
+      module: "payments",
+      moduleLabel: "Payments Report",
+      title: "Payments Report — Nov 1, 2026 – Nov 30, 2026",
+      notes: "",
+      periodLabel: "Nov 1, 2026 – Nov 30, 2026",
+      filterSummary: "Status: All statuses | 1 payment",
+      headlineMetricLabel: "Net earnings",
+      headlineMetricFormatted: "₱85,000.00",
+      headlineMetricInCentavos: 8_500_000,
+      rowCount: 1,
+      chunkCount: 1,
+      snapshotGeneratedAt: initialPayload.generatedAt,
+      archivedAt: "2026-12-11T08:00:00.000Z",
+      archivedAtLabel: "Dec 11, 2026, 4:00 PM",
+      archivedByUid: "provider_user_1",
+      archivedByEmail: "owner@emerald.ph",
+      retentionMode: "preset_years",
+      retentionYears: 3,
+      retainUntil: "2029-12-10T16:00:00.000Z",
+      retainUntilDateKey: "2029-12-11",
+      retainUntilLabel: "Dec 11, 2029",
+      retentionStatus: "protected",
+      retentionStatusLabel: "Protected",
+      canDelete: false,
+      daysUntilEligible: 1096,
+    });
+
+    render(
+      <ProviderPaymentsReport
+        initialPayload={initialPayload}
+        initialDefaultRetentionYears={3}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", {name: /Archive report/i}));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Eligible for deletion on/i)).toBeVisible();
+    await user.click(within(dialog).getByRole("button", {name: /Save archive/i}));
+
+    await waitFor(() => {
+      expect(mocks.createArchive).toHaveBeenCalledWith(
+        expect.objectContaining({
+          module: "payments",
+          filters: initialPayload.filters,
+          retention: {mode: "preset_years", years: 3},
+        }),
+      );
+    });
+  });
 });
 
 describe("ProviderCompletedBookingsReport", () => {
-  it("renders trusted period totals synced across screen, Export PDF, and Print", async () => {
-    render(
-      <ProviderCompletedBookingsReport
-        initialPayload={buildCompletedReportPayload([
-          buildCompletedBookingRow(),
-          buildCompletedBookingRow({
-            providerRequestId: "req_completed_2",
-            customerDisplayName: "Juan Dela Cruz",
-            packageName: "Fiesta Lechon Package",
-            guestCount: 80,
-            providerNetAmount: 45_000,
-          }),
-        ])}
-      />,
-    );
+  it("renders trusted period totals synced across screen, Excel, CSV, PDF, and Print without Archive button", async () => {
+    const user = userEvent.setup();
+    const initialPayload = buildCompletedReportPayload([
+      buildCompletedBookingRow(),
+      buildCompletedBookingRow({
+        providerRequestId: "req_completed_2",
+        customerDisplayName: "Juan Dela Cruz",
+        packageName: "Fiesta Lechon Package",
+        guestCount: 80,
+        providerNetAmount: 45_000,
+      }),
+    ]);
+
+    render(<ProviderCompletedBookingsReport initialPayload={initialPayload} />);
 
     expect(
       screen.getByRole("heading", {name: "Completed Bookings Report"}),
     ).toBeVisible();
+    expect(
+      screen.queryByRole("button", {name: /Archive report/i}),
+    ).not.toBeInTheDocument();
     const summaryStrip = screen.getByRole("region", {
       name: "Completed bookings summary",
     });
@@ -410,7 +567,26 @@ describe("ProviderCompletedBookingsReport", () => {
     expect(within(table).getByText("Juan Dela Cruz")).toBeVisible();
     expect(within(table).getByText("Grand Wedding Buffet")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", {name: "Export PDF"}));
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export Excel/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadCompletedExcel).toHaveBeenCalledWith(initialPayload);
+    });
+
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export CSV/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadCompletedCsv).toHaveBeenCalledWith(initialPayload);
+    });
+
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export PDF/i}),
+    );
     await waitFor(() => {
       expect(mocks.downloadPdf).toHaveBeenCalledOnce();
     });
@@ -432,6 +608,7 @@ describe("ProviderCompletedBookingsReport", () => {
   });
 
   it("keeps full period totals intact across paginated pages instead of summing only the visible page", async () => {
+    const user = userEvent.setup();
     const rows = Array.from({length: 25}, (_, index) =>
       buildCompletedBookingRow({
         providerRequestId: `req_completed_${index + 1}`,
@@ -465,7 +642,10 @@ describe("ProviderCompletedBookingsReport", () => {
     expect(within(summaryStrip).getByText("₱25,000.00")).toBeVisible();
 
     // PDF exports all 25 rows, not just the 5 rows on page 2.
-    fireEvent.click(screen.getByRole("button", {name: "Export PDF"}));
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export PDF/i}),
+    );
     await waitFor(() => {
       expect(mocks.downloadPdf).toHaveBeenCalledOnce();
     });
@@ -545,7 +725,7 @@ describe("ProviderCompletedBookingsReport", () => {
     );
 
     expect(screen.getByText("No completed bookings yet")).toBeVisible();
-    expect(screen.getByRole("button", {name: "Export PDF"})).toBeEnabled();
+    expect(screen.getByRole("button", {name: /^Export$/i})).toBeEnabled();
     expect(screen.getByRole("button", {name: "Print"})).toBeEnabled();
   });
 
@@ -655,14 +835,15 @@ describe("ProviderPremiumAnalyticsPanel", () => {
     ).toHaveAttribute("href", "/provider/subscription");
     expect(screen.queryByTestId("recharts-area-chart")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", {name: "Export PDF"}),
+      screen.queryByRole("button", {name: /^Export$/i}),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", {name: "Print"}),
     ).not.toBeInTheDocument();
   });
 
-  it("renders unlocked KPIs, redesigned charts, conversion funnel, period filter, Export PDF, and Print actions for Premium providers", async () => {
+  it("renders unlocked KPIs, redesigned charts, conversion funnel, period filter, Export menu, and Print actions for Premium providers", async () => {
+    const user = userEvent.setup();
     mocks.loadAnalyticsReport.mockResolvedValueOnce({
       ...detailedAnalytics,
       periodLabel: "This year",
@@ -723,7 +904,34 @@ describe("ProviderPremiumAnalyticsPanel", () => {
       });
     });
 
-    fireEvent.click(screen.getByRole("button", {name: "Export PDF"}));
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export Excel/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadAnalyticsExcel).toHaveBeenCalledWith(
+        expect.objectContaining({
+          analytics: expect.objectContaining({periodLabel: "This year"}),
+        }),
+      );
+    });
+
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export CSV/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadAnalyticsCsv).toHaveBeenCalledWith(
+        expect.objectContaining({
+          analytics: expect.objectContaining({periodLabel: "This year"}),
+        }),
+      );
+    });
+
+    await user.click(screen.getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export PDF/i}),
+    );
     await waitFor(() => {
       expect(mocks.downloadPdf).toHaveBeenCalledOnce();
     });
@@ -736,6 +944,178 @@ describe("ProviderPremiumAnalyticsPanel", () => {
     fireEvent.click(screen.getByRole("button", {name: "Print"}));
     expect(mocks.printReport).toHaveBeenCalledOnce();
     expect(mocks.printReport.mock.calls[0]?.[0].periodLabel).toBe("This year");
+  });
+});
+
+describe("ProviderReportArchivesPanel", () => {
+  it("renders archived payment reports with retention locks, view drawer exports, and deletes eligible archives after confirmation", async () => {
+    const user = userEvent.setup();
+    const protectedArchive = {
+      archiveId: "parc_protected",
+      providerId: "prov_1",
+      module: "payments" as const,
+      moduleLabel: "Payments Report",
+      title: "2026 Q4 Payments Archive",
+      notes: "Bookkeeping snapshot",
+      periodLabel: "Oct 1, 2026 – Dec 31, 2026",
+      filterSummary: "Status: All statuses | 1 payment",
+      headlineMetricLabel: "Net earnings",
+      headlineMetricFormatted: "₱85,000.00",
+      headlineMetricInCentavos: 8_500_000,
+      rowCount: 1,
+      chunkCount: 1,
+      snapshotGeneratedAt: "2026-12-11T08:00:00.000Z",
+      archivedAt: "2026-12-11T08:00:00.000Z",
+      archivedAtLabel: "Dec 11, 2026, 4:00 PM",
+      archivedByUid: "provider_user_1",
+      archivedByEmail: "owner@emerald.ph",
+      retentionMode: "preset_years" as const,
+      retentionYears: 3,
+      retainUntil: "2029-12-10T16:00:00.000Z",
+      retainUntilDateKey: "2029-12-11",
+      retainUntilLabel: "Dec 11, 2029",
+      retentionStatus: "protected" as const,
+      retentionStatusLabel: "Protected",
+      canDelete: false,
+      daysUntilEligible: 1096,
+    };
+    const expiredArchive = {
+      ...protectedArchive,
+      archiveId: "parc_expired",
+      title: "2023 Payments Archive",
+      periodLabel: "Jan 1, 2023 – Dec 31, 2023",
+      retainUntil: "2026-12-09T16:00:00.000Z",
+      retainUntilDateKey: "2026-12-10",
+      retainUntilLabel: "Dec 10, 2026",
+      retentionStatus: "eligible_for_deletion" as const,
+      retentionStatusLabel: "Eligible for deletion",
+      canDelete: true,
+      daysUntilEligible: 0,
+    };
+
+    const archivesFixture: ProviderReportArchiveListPayload = {
+      generatedAt: "2026-12-11T08:00:00.000Z",
+      filters: DEFAULT_PROVIDER_REPORT_ARCHIVE_FILTERS,
+      defaultRetentionYears: 3,
+      summary: {totalCount: 2, protectedCount: 1, eligibleCount: 1},
+      rows: [protectedArchive, expiredArchive],
+    };
+
+    const detailPayload = buildPaymentsReportPayload([buildPaymentReportRow()], {
+      periodLabel: protectedArchive.periodLabel,
+    });
+    mocks.loadArchiveDetail.mockResolvedValue({
+      archive: protectedArchive,
+      payload: detailPayload,
+    });
+    mocks.deleteArchive.mockResolvedValue({deletedArchiveId: "parc_expired"});
+    mocks.loadArchives.mockResolvedValue({
+      ...archivesFixture,
+      summary: {totalCount: 1, protectedCount: 1, eligibleCount: 0},
+      rows: [protectedArchive],
+    });
+
+    render(<ProviderReportArchivesPanel initialPayload={archivesFixture} />);
+
+    const table = screen.getByRole("table", {name: "Archived payment reports"});
+    expect(within(table).getByText("2026 Q4 Payments Archive")).toBeVisible();
+    expect(within(table).getByText("2023 Payments Archive")).toBeVisible();
+    // Amounts masked by default until Show amounts is clicked
+    expect(within(table).queryByText("₱85,000.00")).not.toBeInTheDocument();
+
+    // Open archive detail drawer and export Excel/CSV/PDF/Print with archive metadata
+    await user.click(
+      within(table).getByRole("button", {
+        name: "View 2026 Q4 Payments Archive",
+      }),
+    );
+    const drawer = await screen.findByRole("dialog", {
+      name: "2026 Q4 Payments Archive",
+    });
+    await waitFor(() => {
+      expect(mocks.loadArchiveDetail).toHaveBeenCalledWith("parc_protected");
+      expect(within(drawer).getByText("Maria Santos")).toBeVisible();
+    });
+
+    await user.click(within(drawer).getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export Excel/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadPaymentsExcel).toHaveBeenCalledWith(
+        detailPayload,
+        expect.objectContaining({
+          archiveId: "parc_protected",
+          retainUntilLabel: "Dec 11, 2029",
+        }),
+      );
+    });
+
+    await user.click(within(drawer).getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export CSV/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadPaymentsCsv).toHaveBeenCalledWith(
+        detailPayload,
+        expect.objectContaining({
+          archiveId: "parc_protected",
+          retainUntilLabel: "Dec 11, 2029",
+        }),
+      );
+    });
+
+    await user.click(within(drawer).getByRole("button", {name: /^Export$/i}));
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Export PDF/i}),
+    );
+    await waitFor(() => {
+      expect(mocks.downloadPdf).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fileSlug: "feasta-provider-payments-report-archive-parc_pro",
+          title: "Provider Payments Report (Archived Snapshot)",
+        }),
+      );
+    });
+
+    await user.click(within(drawer).getByRole("button", {name: /^Print$/i}));
+    expect(mocks.printReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileSlug: "feasta-provider-payments-report-archive-parc_pro",
+      }),
+    );
+
+    await user.click(within(drawer).getByRole("button", {name: /Close dialog/i}));
+
+    // Protected row shows locked delete item
+    await user.click(
+      screen.getByRole("button", {
+        name: "More actions for 2026 Q4 Payments Archive",
+      }),
+    );
+    const lockedItem = await screen.findByRole("menuitem", {
+      name: /Locked until Dec 11, 2029/i,
+    });
+    expect(lockedItem).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
+
+    // Eligible row allows delete with confirmation
+    await user.click(
+      screen.getByRole("button", {
+        name: "More actions for 2023 Payments Archive",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", {name: /Delete archive/i}),
+    );
+    const confirmDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(confirmDialog).getByRole("button", {name: /Delete archive/i}),
+    );
+
+    await waitFor(() => {
+      expect(mocks.deleteArchive).toHaveBeenCalledWith("parc_expired");
+    });
   });
 });
 

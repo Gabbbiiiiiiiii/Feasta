@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -12,6 +14,7 @@ import '../../shared/models/customer_payment_request.dart';
 import '../../shared/models/initial_payment_deadline.dart';
 import '../../shared/models/feasta_models.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
+import 'customer_search_screen.dart';
 import 'payment_status_screen.dart';
 import 'sandbox_checkout_screen.dart';
 
@@ -47,13 +50,17 @@ class PaymentRequiredScreen extends StatefulWidget {
   State<PaymentRequiredScreen> createState() => _PaymentRequiredScreenState();
 }
 
-class _PaymentRequiredScreenState extends State<PaymentRequiredScreen> {
+class _PaymentRequiredScreenState extends State<PaymentRequiredScreen>
+    with WidgetsBindingObserver {
+  static const _maxTimerDuration = Duration(milliseconds: 2147483647);
+
   late final FeastaRepository repository = FeastaRepository();
 
   late Future<List<CustomerProviderPaymentRequest>> _requestsFuture;
 
   String? _processingRequestId;
   CustomerPaymentChoice? _processingChoice;
+  Timer? _deadlineTimer;
 
   BookingModel get booking => widget.booking;
 
@@ -62,12 +69,55 @@ class _PaymentRequiredScreenState extends State<PaymentRequiredScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _requestsFuture = _loadRequests();
   }
 
-  Future<List<CustomerProviderPaymentRequest>> _loadRequests() {
-    return widget.loadRequests?.call() ??
-        repository.customerPaymentRequests(booking: booking);
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _deadlineTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted && !isProcessing) {
+      _reload();
+    }
+  }
+
+  Future<List<CustomerProviderPaymentRequest>> _loadRequests() async {
+    final requests =
+        await (widget.loadRequests?.call() ??
+            repository.customerPaymentRequests(booking: booking));
+    if (mounted) {
+      _scheduleDeadlineRefresh(requests);
+    }
+    return requests;
+  }
+
+  void _scheduleDeadlineRefresh(List<CustomerProviderPaymentRequest> requests) {
+    _deadlineTimer?.cancel();
+    _deadlineTimer = null;
+    final now = DateTime.now().toUtc();
+    DateTime? earliest;
+    for (final request in requests) {
+      if (!request.showInitialPaymentDeadlineReminder) continue;
+      final at = request.initialPaymentDeadline?.at;
+      if (at == null || !at.isAfter(now)) continue;
+      if (earliest == null || at.isBefore(earliest)) {
+        earliest = at;
+      }
+    }
+    if (earliest == null) return;
+    final remaining = earliest.difference(now) + const Duration(seconds: 1);
+    final delay = remaining > _maxTimerDuration ? _maxTimerDuration : remaining;
+    _deadlineTimer = Timer(delay, () {
+      if (mounted && !isProcessing) {
+        _reload();
+      }
+    });
   }
 
   void _reload() {
@@ -178,14 +228,7 @@ class _PaymentRequiredScreenState extends State<PaymentRequiredScreen> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          SnackBar(
-            content: Text(
-              error is FirebaseFunctionsException &&
-                      error.code == 'failed-precondition'
-                  ? 'Payment options have changed. Please review the refreshed options.'
-                  : 'We could not start secure checkout. Please try again.',
-            ),
-          ),
+          SnackBar(content: Text(_checkoutErrorMessage(error))),
         );
 
       _reload();
@@ -291,6 +334,12 @@ class _PaymentPageContent extends StatelessWidget {
               !request.canStartCheckout && request.canResumeProcessingCheckout,
         )
         .length;
+    final hasInitialPaymentExpired = requests.any(
+      (request) => request.initialPaymentExpired,
+    );
+    final hasInitialPaymentReview = requests.any(
+      (request) => request.initialPaymentReview,
+    );
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -305,6 +354,8 @@ class _PaymentPageContent extends StatelessWidget {
           bookingCode: booking.bookingCode,
           payableCount: payableCount,
           resumableCount: resumableCount,
+          hasInitialPaymentExpired: hasInitialPaymentExpired,
+          hasInitialPaymentReview: hasInitialPaymentReview,
         ),
 
         const SizedBox(height: AppSpacing.xl),
@@ -345,6 +396,7 @@ class _PaymentPageContent extends StatelessWidget {
         else
           for (var index = 0; index < requests.length; index++) ...[
             _ProviderPaymentCard(
+              bookingStatus: booking.status,
               request: requests[index],
               processingRequestId: processingRequestId,
               processingChoice: processingChoice,
@@ -367,21 +419,39 @@ class _PaymentHero extends StatelessWidget {
     required this.bookingCode,
     required this.payableCount,
     this.resumableCount = 0,
+    this.hasInitialPaymentExpired = false,
+    this.hasInitialPaymentReview = false,
   });
 
   final String bookingCode;
   final int payableCount;
   final int resumableCount;
+  final bool hasInitialPaymentExpired;
+  final bool hasInitialPaymentReview;
 
   @override
   Widget build(BuildContext context) {
     final hasPayment = payableCount > 0;
     final hasResumable = !hasPayment && resumableCount > 0;
+    final showReview = !hasPayment && !hasResumable && hasInitialPaymentReview;
+    final showExpired =
+        !hasPayment && !hasResumable && !showReview && hasInitialPaymentExpired;
+
+    final heroBackground = showExpired
+        ? AppColors.errorSubtle
+        : showReview
+        ? AppColors.warningSubtle
+        : AppColors.primarySubtle;
+    final heroIconColor = showExpired
+        ? AppColors.error
+        : showReview
+        ? AppColors.warning
+        : AppColors.primaryStrong;
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xl),
       decoration: BoxDecoration(
-        color: AppColors.primarySubtle,
+        color: heroBackground,
         borderRadius: BorderRadius.circular(AppRadius.card),
         border: Border.all(color: AppColors.border),
       ),
@@ -400,8 +470,12 @@ class _PaymentHero extends StatelessWidget {
                   ? Icons.account_balance_wallet_outlined
                   : hasResumable
                   ? Icons.sync_rounded
+                  : showReview
+                  ? Icons.support_agent_outlined
+                  : showExpired
+                  ? Icons.timer_off_outlined
                   : Icons.verified_outlined,
-              color: AppColors.primaryStrong,
+              color: heroIconColor,
               size: 40,
             ),
           ),
@@ -413,6 +487,10 @@ class _PaymentHero extends StatelessWidget {
                 ? 'Payment available'
                 : hasResumable
                 ? 'Payment in progress'
+                : showReview
+                ? 'Payment verification required'
+                : showExpired
+                ? 'Payment expired'
                 : 'No payment due right now',
             textAlign: TextAlign.center,
             style: AppTypography.pageTitle.copyWith(
@@ -430,6 +508,10 @@ class _PaymentHero extends StatelessWidget {
                       'ready for secure checkout.'
                 : hasResumable
                 ? 'You have an active checkout session waiting to be completed.'
+                : showReview
+                ? 'FEASTA must verify the original reservation and payment records before any new payment.'
+                : showExpired
+                ? 'The initial payment window passed. Submit a new booking request subject to current availability.'
                 : 'FEASTA found no payment action currently available.',
             textAlign: TextAlign.center,
             style: AppTypography.bodySmall.copyWith(
@@ -488,12 +570,14 @@ class _BookingSummary extends StatelessWidget {
 
 class _ProviderPaymentCard extends StatelessWidget {
   const _ProviderPaymentCard({
+    required this.bookingStatus,
     required this.request,
     required this.processingRequestId,
     required this.processingChoice,
     required this.onPay,
   });
 
+  final String bookingStatus;
   final CustomerProviderPaymentRequest request;
   final String? processingRequestId;
   final CustomerPaymentChoice? processingChoice;
@@ -562,14 +646,20 @@ class _ProviderPaymentCard extends StatelessWidget {
 
           _DetailRow(
             label: 'Request status',
-            value: request.status == 'waiting_for_down_payment'
+            value: request.initialPaymentExpired
+                ? 'Payment expired'
+                : request.initialPaymentReview
+                ? 'Payment verification required — Contact support'
+                : request.status == 'waiting_for_down_payment'
                 ? 'Accepted - payment required'
                 : _humanize(request.status),
           ),
 
-          InitialPaymentDeadlineNotice(
-            deadline: request.initialPaymentDeadline,
-          ),
+          if (!const {'cancelled', 'expired'}.contains(bookingStatus) &&
+              request.showInitialPaymentDeadlineReminder)
+            InitialPaymentDeadlineNotice(
+              deadline: request.initialPaymentDeadline,
+            ),
 
           const Divider(height: AppSpacing.lg, color: AppColors.border),
 
@@ -686,7 +776,92 @@ class _ProviderPaymentCard extends StatelessWidget {
               ),
             ),
 
-          if (request.checkoutOptions.isNotEmpty) ...[
+          if (request.initialPaymentExpired) ...[
+            const SizedBox(height: AppSpacing.md),
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.errorSubtle,
+                  borderRadius: BorderRadius.circular(AppRadius.medium),
+                  border: Border.all(
+                    color: AppColors.error.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Payment expired — Submit a new booking request',
+                      style: AppTypography.label.copyWith(
+                        color: AppColors.mainText,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'The previous reservation is no longer valid. A new request is subject to current availability, prices and policies.',
+                      style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.mainText,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    FeastaSecondaryButton(
+                      label: 'Submit a new booking request',
+                      icon: const Icon(Icons.search_rounded),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => const CustomerSearchScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ] else if (request.initialPaymentReview) ...[
+            const SizedBox(height: AppSpacing.md),
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: AppColors.warningSubtle,
+                  borderRadius: BorderRadius.circular(AppRadius.medium),
+                  border: Border.all(
+                    color: AppColors.warningBorder.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Payment verification required — Contact support',
+                      style: AppTypography.label.copyWith(
+                        color: AppColors.mainText,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      'FEASTA must verify the original reservation and payment records. Do not start another payment for this request.',
+                      style: AppTypography.bodySmall.copyWith(
+                        color: AppColors.mainText,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ] else if (request.canStartCheckout) ...[
             const SizedBox(height: AppSpacing.lg),
             if (request.checkoutOptions.length > 1) ...[
               const Text(
@@ -725,7 +900,8 @@ class _ProviderPaymentCard extends StatelessWidget {
               if (index != request.checkoutOptions.length - 1)
                 const SizedBox(height: AppSpacing.sm),
             ],
-          ] else if (request.resumableProcessingOption case final resumable?) ...[
+          ] else if (request.canResumeProcessingCheckout &&
+              request.resumableProcessingOption != null) ...[
             const SizedBox(height: AppSpacing.md),
 
             Container(
@@ -751,15 +927,16 @@ class _ProviderPaymentCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
 
             FeastaPrimaryButton(
-              label: 'Continue checkout · ${_peso(resumable.amount)}',
+              label:
+                  'Continue checkout · ${_peso(request.resumableProcessingOption!.amount)}',
               loadingLabel: 'Opening checkout',
               isLoading:
                   processingRequestId == request.id &&
-                  processingChoice == resumable.choice,
+                  processingChoice == request.resumableProcessingOption!.choice,
               icon: const Icon(Icons.payment_rounded),
               onPressed: anyCheckoutRunning
                   ? null
-                  : () => onPay(request, resumable),
+                  : () => onPay(request, request.resumableProcessingOption!),
             ),
           ] else ...[
             const SizedBox(height: AppSpacing.md),
@@ -898,12 +1075,32 @@ class InitialPaymentDeadlineNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = deadline?.manilaLabel;
     if (label == null) return const SizedBox.shrink();
-    return Column(
-      children: [
-        const SizedBox(height: AppSpacing.sm),
-        _DetailRow(label: 'Initial payment deadline', value: label),
-        const Text('FEASTA checks the payment window when you continue.'),
-      ],
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: AppColors.warningSubtle,
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+        border: Border.all(
+          color: AppColors.warningBorder.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _DetailRow(label: 'Initial payment deadline', value: label),
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            'Complete your initial payment before this deadline to keep your reservation. '
+            'FEASTA checks the payment window when you continue.',
+            style: AppTypography.caption.copyWith(
+              color: AppColors.mainText,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -947,7 +1144,39 @@ class _DetailRow extends StatelessWidget {
   }
 }
 
+String _checkoutErrorMessage(Object error) {
+  if (error is FirebaseFunctionsException &&
+      error.code == 'failed-precondition') {
+    final details = error.details;
+    if (details is Map &&
+        details['reason'] == 'initial_payment_reservation_unavailable') {
+      final issues = details['issues'];
+      if (issues is List && issues.isNotEmpty && issues.first is Map) {
+        final first = issues.first as Map;
+        final rawMessage = first['message'];
+        final message = rawMessage is String ? rawMessage.trim() : '';
+        if (first['code'] == 'TIME_CONFLICT' &&
+            message.isNotEmpty &&
+            message.length <= 180) {
+          return '$message Choose another event time, or wait until the conflicting reservation is released.';
+        }
+      }
+      return 'This provider reservation is no longer available for payment. Refresh the booking or choose another time.';
+    }
+    return 'Payment options have changed. Please review the refreshed options.';
+  }
+  return 'We could not start secure checkout. Please try again.';
+}
+
 String _noPaymentMessage(CustomerProviderPaymentRequest request) {
+  if (request.status == 'accepted') {
+    return 'Acceptance verification pending. The provider must verify the original acceptance before payment can become available. An elapsed reservation cannot be renewed.';
+  }
+
+  if (request.isInitialPaymentWindowElapsed(DateTime.now().toUtc())) {
+    return 'The initial payment deadline has passed. FEASTA is updating this booking\'s reservation status.';
+  }
+
   switch (request.paymentStatus) {
     case 'processing':
       return 'Payment confirmation is currently in progress.';

@@ -7,6 +7,8 @@ import '../../../core/theme/app_typography.dart';
 import '../../../shared/models/customer_event_list.dart';
 import '../booking_refund_policy_terms.dart';
 import '../booking_attempt_coordinator.dart';
+import '../customer_booking_standing_banner.dart';
+import '../customer_booking_standing_client.dart';
 import 'event_list_configuration_summary.dart';
 import 'event_review_card.dart';
 import '../../../core/widgets/widgets.dart';
@@ -19,16 +21,20 @@ class EventListSubmissionScreen extends StatefulWidget {
   const EventListSubmissionScreen({
     this.call = callEventListFunction,
     this.store = const SecureBookingAttemptStore(),
+    this.standingLoader,
     super.key,
   });
   final EventListCallable call;
   final BookingAttemptStore store;
+  final CustomerBookingStandingLoader? standingLoader;
   @override
   State<EventListSubmissionScreen> createState() =>
       _EventListSubmissionScreenState();
 }
 
 class _EventListSubmissionScreenState extends State<EventListSubmissionScreen> {
+  final ValueNotifier<int> _standingRefresh = ValueNotifier<int>(0);
+  String? _lastRestrictionMessage;
   EventListController? _list;
   EventListSubmissionController? _submission;
   EventListAuthSession? _session;
@@ -86,6 +92,15 @@ class _EventListSubmissionScreenState extends State<EventListSubmissionScreen> {
       _cleanupStarted = true;
       scheduleMicrotask(_removeSubmitted);
     }
+    final nextMessage = _submission?.message;
+    if (nextMessage != _lastRestrictionMessage &&
+        nextMessage != null &&
+        nextMessage.startsWith('New bookings are restricted')) {
+      _lastRestrictionMessage = nextMessage;
+      _standingRefresh.value++;
+    } else if (nextMessage == null) {
+      _lastRestrictionMessage = null;
+    }
     if (mounted) setState(() {});
   }
 
@@ -105,6 +120,7 @@ class _EventListSubmissionScreenState extends State<EventListSubmissionScreen> {
 
   @override
   void dispose() {
+    _standingRefresh.dispose();
     _list?.removeListener(_changed);
     _list?.authentication.removeListener(_changed);
     _submission?.removeListener(_changed);
@@ -129,6 +145,11 @@ class _EventListSubmissionScreenState extends State<EventListSubmissionScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                CustomerBookingStandingBanner(
+                  loader: widget.standingLoader,
+                  refreshListenable: _standingRefresh,
+                  margin: const EdgeInsets.only(bottom: 12),
+                ),
                 const Text(
                   'Review all selected providers for the same event. Submitting sends one coordinated request for provider review. Payment is not collected here.',
                 ),

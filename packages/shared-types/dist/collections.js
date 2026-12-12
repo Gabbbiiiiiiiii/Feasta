@@ -25,6 +25,7 @@ export const FIRESTORE_COLLECTIONS = {
     complaints: "complaints",
     reports: "reports",
     adminReportArchives: "adminReportArchives",
+    providerReportArchives: "providerReportArchives",
     adminLogs: "adminLogs",
     announcements: "announcements",
     bookingRecoveryOffers: "bookingRecoveryOffers",

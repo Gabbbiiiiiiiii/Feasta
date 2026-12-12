@@ -27,6 +27,8 @@ import '../../shared/models/event_customization_data.dart';
 import '../../shared/models/feasta_models.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
 import 'booking_submitted_screen.dart';
+import 'customer_booking_standing_banner.dart';
+import 'customer_booking_standing_client.dart';
 import 'plan_matching_services_screen.dart';
 import 'booking_details_screen.dart';
 import 'widgets/booking_preparation_price.dart';
@@ -829,6 +831,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
   );
   bool _savingAttempt = false;
   String? _attemptMessage;
+  final ValueNotifier<int> _standingRefresh = ValueNotifier<int>(0);
   StreamSubscription<User?>? _attemptAuth;
   late final _session = widget.session;
   bool _sessionClosed = false;
@@ -887,6 +890,7 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
 
   @override
   void dispose() {
+    _standingRefresh.dispose();
     _refunds.removeListener(_reviewChanged);
     if (widget.refunds == null) _refunds.dispose();
     if (_session != null &&
@@ -1174,9 +1178,16 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
         return;
       }
 
-      final message = dispatchedId != null || error is StateError
-          ? 'We couldn’t confirm whether your booking request went through. Check its status above before trying again.'
-          : 'Booking could not be prepared. Check your connection, verification, and current refund policies, then retry.';
+      final restrictionMessage = customerBookingRestrictionMessage(error);
+      if (restrictionMessage != null) {
+        _standingRefresh.value++;
+      }
+
+      final message =
+          restrictionMessage ??
+          (dispatchedId != null || error is StateError
+              ? 'We couldn’t confirm whether your booking request went through. Check its status above before trying again.'
+              : 'Booking could not be prepared. Check your connection, verification, and current refund policies, then retry.');
       setState(() {
         _attemptResolved = false;
         if (error is StateError) {
@@ -1256,6 +1267,11 @@ class _BookingSummaryScreenState extends State<BookingSummaryScreen> {
                 icon: const Icon(Icons.arrow_back),
                 label: const Text('Back to Best Fit'),
               ),
+            ),
+          if (_session?.isGuest != true)
+            CustomerBookingStandingBanner(
+              refreshListenable: _standingRefresh,
+              margin: const EdgeInsets.only(bottom: AppSpacing.md),
             ),
           const CustomizationProgress(step: 2),
           if (!submissionEnabled)

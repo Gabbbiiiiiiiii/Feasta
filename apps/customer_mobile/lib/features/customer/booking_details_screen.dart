@@ -28,6 +28,7 @@ import 'independent_booking_display.dart';
 import 'customer_cancellation_dialog.dart';
 import 'customer_payment_receipt_screen.dart';
 import 'customer_payment_tax_breakdown.dart';
+import 'customer_search_screen.dart';
 
 class BookingDetailsScreen extends StatelessWidget {
   const BookingDetailsScreen({
@@ -133,7 +134,10 @@ class BookingDetailsScreen extends StatelessWidget {
 
               const SizedBox(height: AppSpacing.xl),
 
-              ActionButtons(booking: booking),
+              ActionButtons(
+                booking: booking,
+                paymentRequestsFuture: paymentRequestsFuture,
+              ),
             ],
           );
         },
@@ -155,16 +159,31 @@ class _BookingOverviewCard extends StatelessWidget {
       booking: booking,
       builder: (context, lifecycleLabel, lifecycleMessage) {
         final hasOverride = lifecycleLabel != null;
+        final isPaymentExpired = lifecycleLabel == paymentExpiredLabel;
+        final isPaymentReview =
+            lifecycleLabel == paymentVerificationRequiredLabel;
         final statusLabel = lifecycleLabel ?? presentation.label;
         final statusTitle = hasOverride ? lifecycleLabel : presentation.title;
         final statusMessage = lifecycleMessage ?? presentation.message;
-        final accent = hasOverride
+        final accent = isPaymentExpired
+            ? AppColors.error
+            : isPaymentReview
+            ? AppColors.warning
+            : hasOverride
             ? AppColors.primaryStrong
             : presentation.foreground;
-        final tint = hasOverride
+        final tint = isPaymentExpired
+            ? AppColors.errorSubtle
+            : isPaymentReview
+            ? AppColors.warningSubtle
+            : hasOverride
             ? AppColors.primarySubtle
             : presentation.background;
-        final statusIcon = hasOverride
+        final statusIcon = isPaymentExpired
+            ? Icons.timer_off_outlined
+            : isPaymentReview
+            ? Icons.support_agent_outlined
+            : hasOverride
             ? Icons.info_outline_rounded
             : presentation.icon;
         final showSeparateTitle =
@@ -621,6 +640,8 @@ class TimelineItem extends StatelessWidget {
         return 'Payment Failed';
       case 'payment_expired':
         return 'Payment Expired';
+      case 'initial_payment_expired':
+        return 'Payment window expired';
       case 'payment_refunded':
         return 'Payment Refunded';
       case 'in_progress':
@@ -664,6 +685,8 @@ class TimelineItem extends StatelessWidget {
         return 'The payment could not be completed.';
       case 'payment_expired':
         return 'The payment window expired before confirmation.';
+      case 'initial_payment_expired':
+        return 'The original initial-payment deadline passed without any recorded payment attempt.';
       case 'payment_refunded':
         return 'A refund update was recorded for this booking.';
       case 'in_progress':
@@ -728,6 +751,7 @@ class TimelineItem extends StatelessWidget {
       'rejected',
       'payment_failed',
       'payment_expired',
+      'initial_payment_expired',
       'cancelled',
     };
 
@@ -1021,6 +1045,206 @@ class _PaymentDetailsCardState extends State<PaymentDetailsCard> {
       const {'rejected', 'cancelled', 'expired'}.contains(booking.status) &&
       booking.paymentStatus == 'unpaid';
 
+  List<Widget> _initialPaymentStatusNotices(
+    BuildContext context,
+    List<CustomerProviderPaymentRequest> requests,
+  ) {
+    final notices = <Widget>[];
+    final hideDeadlineReminder = const {
+      'cancelled',
+      'expired',
+    }.contains(booking.status);
+    final deadlineRequests = hideDeadlineReminder
+        ? const <CustomerProviderPaymentRequest>[]
+        : requests
+              .where((request) => request.showInitialPaymentDeadlineReminder)
+              .toList(growable: false);
+    final expiredRequests = requests
+        .where((request) => request.initialPaymentExpired)
+        .toList(growable: false);
+    final reviewRequests = requests
+        .where((request) => request.initialPaymentReview)
+        .toList(growable: false);
+
+    if (deadlineRequests.length == 1) {
+      final deadlineLabel =
+          deadlineRequests.single.initialPaymentDeadline!.manilaDisplayLabel;
+      if (deadlineLabel != null) {
+        notices.add(
+          Container(
+            margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+            padding: const EdgeInsets.all(AppSpacing.sm + 2),
+            decoration: BoxDecoration(
+              color: AppColors.warningSubtle,
+              borderRadius: BorderRadius.circular(AppRadius.medium),
+              border: Border.all(
+                color: AppColors.warningBorder.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.schedule_rounded,
+                    size: 18,
+                    color: AppColors.warning,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Initial payment deadline',
+                        style: AppTypography.label.copyWith(
+                          color: AppColors.mainText,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        deadlineLabel,
+                        style: AppTypography.bodySmall.copyWith(
+                          color: AppColors.mainText,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Complete your initial payment before this deadline to keep your reservation.',
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.secondaryTextAccessible,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+    } else if (deadlineRequests.length > 1) {
+      notices.add(
+        Container(
+          margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+          padding: const EdgeInsets.all(AppSpacing.sm + 2),
+          decoration: BoxDecoration(
+            color: AppColors.warningSubtle,
+            borderRadius: BorderRadius.circular(AppRadius.medium),
+            border: Border.all(
+              color: AppColors.warningBorder.withValues(alpha: 0.45),
+            ),
+          ),
+          child: Text(
+            'Each booked service has its own payment deadline. Open Manage Payments to review the deadlines.',
+            style: AppTypography.bodySmall.copyWith(
+              color: AppColors.mainText,
+              height: 1.4,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (expiredRequests.isNotEmpty) {
+      notices.add(
+        Semantics(
+          liveRegion: true,
+          child: Container(
+            margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.errorSubtle,
+              borderRadius: BorderRadius.circular(AppRadius.medium),
+              border: Border.all(
+                color: AppColors.error.withValues(alpha: 0.25),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Payment expired — Submit a new booking request',
+                  style: AppTypography.label.copyWith(
+                    color: AppColors.mainText,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'The previous reservation is no longer valid. A new request is subject to current availability, prices and policies.',
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.mainText,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                FeastaSecondaryButton(
+                  label: 'Submit a new booking request',
+                  icon: const Icon(Icons.search_rounded),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const CustomerSearchScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (reviewRequests.isNotEmpty) {
+      notices.add(
+        Semantics(
+          liveRegion: true,
+          child: Container(
+            margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.warningSubtle,
+              borderRadius: BorderRadius.circular(AppRadius.medium),
+              border: Border.all(
+                color: AppColors.warningBorder.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Payment verification required — Contact support',
+                  style: AppTypography.label.copyWith(
+                    color: AppColors.mainText,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'FEASTA must verify the original reservation and payment records. Do not start another payment for this request.',
+                  style: AppTypography.bodySmall.copyWith(
+                    color: AppColors.mainText,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return notices;
+  }
+
   String _statusFromSnapshot(
     AsyncSnapshot<List<CustomerProviderPaymentRequest>> snapshot,
   ) {
@@ -1234,6 +1458,7 @@ class _PaymentDetailsCardState extends State<PaymentDetailsCard> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (snapshot.hasData && requests.isNotEmpty) ...[
+                      ..._initialPaymentStatusNotices(context, requests),
                       for (var index = 0; index < requests.length; index++) ...[
                         if (requests[index].discountSnapshot != null)
                           Container(
@@ -1964,9 +2189,14 @@ class _MarketplaceAddOnCard extends StatelessWidget {
 }
 
 class ActionButtons extends StatelessWidget {
-  const ActionButtons({required this.booking, super.key});
+  const ActionButtons({
+    required this.booking,
+    this.paymentRequestsFuture,
+    super.key,
+  });
 
   final BookingModel booking;
+  final Future<List<CustomerProviderPaymentRequest>>? paymentRequestsFuture;
 
   Future<void> _cancelBooking(BuildContext context) async {
     try {
@@ -2111,8 +2341,10 @@ class ActionButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Server eligibility is checked when cancellation options are opened.
-    // Do not hide status/history merely because a booking is terminal.
-    final hasCancellationRequests = booking.providerRequestIds.isNotEmpty;
+    // Match Web: suppress cancellation entry on expired bookings.
+    final hasCancellationRequests =
+        booking.providerRequestIds.isNotEmpty &&
+        booking.status != BookingStatus.expired;
 
     final hasRecovery =
         booking.recoveryStatus == BookingRecoveryStatus.open ||
@@ -2169,13 +2401,24 @@ class ActionButtons extends StatelessWidget {
           },
         ),
 
-        _ProviderPaymentAction(booking: booking),
+        _ProviderPaymentAction(
+          booking: booking,
+          paymentRequestsFuture: paymentRequestsFuture,
+        ),
         const SizedBox(height: AppSpacing.sm),
         BookingComplaintAction(
           key: ValueKey('complaint-${booking.id}'),
           loadServices: () =>
               FeastaRepository().bookingComplaintServices(booking),
-          submit: FeastaRepository().submitBookingComplaint,
+          submit: ({
+            required providerRequestId,
+            required category,
+            required description,
+          }) => FeastaRepository().submitBookingComplaint(
+            providerRequestId: providerRequestId,
+            category: category,
+            description: description,
+          ),
         ),
 
         if (booking.status == BookingStatus.completed) ...[
@@ -2236,9 +2479,13 @@ class ActionButtons extends StatelessWidget {
 }
 
 class _ProviderPaymentAction extends StatefulWidget {
-  const _ProviderPaymentAction({required this.booking});
+  const _ProviderPaymentAction({
+    required this.booking,
+    this.paymentRequestsFuture,
+  });
 
   final BookingModel booking;
+  final Future<List<CustomerProviderPaymentRequest>>? paymentRequestsFuture;
 
   @override
   State<_ProviderPaymentAction> createState() => _ProviderPaymentActionState();
@@ -2257,15 +2504,18 @@ class _ProviderPaymentActionState extends State<_ProviderPaymentAction> {
   void didUpdateWidget(covariant _ProviderPaymentAction oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (oldWidget.booking.id != widget.booking.id ||
+    if (oldWidget.paymentRequestsFuture != widget.paymentRequestsFuture ||
+        oldWidget.booking.id != widget.booking.id ||
         oldWidget.booking.status != widget.booking.status ||
-        oldWidget.booking.paymentStatus != widget.booking.paymentStatus) {
+        oldWidget.booking.paymentStatus != widget.booking.paymentStatus ||
+        oldWidget.booking.updatedAt != widget.booking.updatedAt) {
       _future = _load();
     }
   }
 
   Future<List<CustomerProviderPaymentRequest>> _load() {
-    return FeastaRepository().customerPaymentRequests(booking: widget.booking);
+    return widget.paymentRequestsFuture ??
+        FeastaRepository().customerPaymentRequests(booking: widget.booking);
   }
 
   @override

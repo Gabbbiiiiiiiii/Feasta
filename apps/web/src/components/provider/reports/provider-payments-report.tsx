@@ -1,9 +1,9 @@
 "use client";
 
 import {
+  Archive,
   ArrowUpRight,
   Eye,
-  FileDown,
   Printer,
 } from "lucide-react";
 import Link from "next/link";
@@ -12,6 +12,7 @@ import {PAYMENT_STATUSES} from "@feasta/shared-types";
 
 import {ProviderPaymentDetailDrawer} from "@/app/provider/payments/provider-payment-detail-drawer";
 import {
+  createProviderReportArchiveAction,
   loadProviderPaymentReportDetailAction,
   loadProviderPaymentsReportAction,
 } from "@/app/provider/reports/actions";
@@ -20,7 +21,10 @@ import {
   DataTable,
   type DataTableColumn,
 } from "@/components/data";
+import {feastaToast} from "@/components/feedback/toast";
+import {ArchiveProviderPaymentsReportDialog} from "@/components/provider/reports/archive-provider-payments-report-dialog";
 import {ProviderReportDateFilterBar} from "@/components/provider/reports/provider-report-date-filter-bar";
+import {ReportExportMenu} from "@/components/shared/report-export-menu";
 import {StatusBadge} from "@/components/shared/status-badge";
 import {Button} from "@/components/ui/button";
 import {Select} from "@/components/ui/select";
@@ -31,6 +35,7 @@ import {
 } from "@/components/ui/sensitive-amount";
 import {downloadSubModuleReportPdf} from "@/lib/admin/reports/admin-report-pdf";
 import {printSubModuleReport} from "@/lib/admin/reports/admin-report-print";
+import {DEFAULT_REVENUE_REPORT_RETENTION_YEARS} from "@/lib/admin/settings/admin-report-retention-policy-types";
 import {computeTotalPages, formatPageLabel} from "@/lib/pagination";
 import type {
   ProviderPaymentDetail,
@@ -42,17 +47,24 @@ import {
   type ProviderPaymentsReportPayload,
   type ProviderPaymentsReportRow,
 } from "@/lib/provider/reports/provider-payments-report-types";
+import type {ProviderReportArchiveRetentionInput} from "@/lib/provider/reports/provider-report-archive-types";
 import {validateProviderDateFilter} from "@/lib/provider/reports/provider-report-dates";
 import {buildProviderPaymentsReportSpec} from "@/lib/provider/reports/provider-report-specs";
+import {
+  downloadProviderPaymentsReportCsv,
+  downloadProviderPaymentsReportExcel,
+} from "@/lib/provider/reports/provider-report-spreadsheet";
 
 const PAGE_SIZE = 10;
 
 type ProviderPaymentsReportProps = {
   initialPayload: ProviderPaymentsReportPayload;
+  initialDefaultRetentionYears?: number;
 };
 
 export function ProviderPaymentsReport({
   initialPayload,
+  initialDefaultRetentionYears = DEFAULT_REVENUE_REPORT_RETENTION_YEARS,
 }: ProviderPaymentsReportProps) {
   const [payload, setPayload] = useState(initialPayload);
   const [draftFilters, setDraftFilters] =
@@ -62,8 +74,16 @@ export function ProviderPaymentsReport({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<
+    "excel" | "pdf" | null
+  >(null);
   const [amountsVisible, setAmountsVisible] = useState(false);
+
+  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const [archiveSubmitting, setArchiveSubmitting] = useState(false);
+  const [archiveSubmitError, setArchiveSubmitError] = useState<string | null>(
+    null,
+  );
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
@@ -184,9 +204,34 @@ export function ProviderPaymentsReport({
     void fetchReport(DEFAULT_PROVIDER_PAYMENTS_REPORT_FILTERS);
   };
 
+  const handleExportExcel = async () => {
+    setExportError(null);
+    setExportingFormat("excel");
+    try {
+      await downloadProviderPaymentsReportExcel(payload);
+    } catch {
+      setExportError(
+        "The Excel report could not be generated. Please try again.",
+      );
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const handleExportCsv = () => {
+    setExportError(null);
+    try {
+      downloadProviderPaymentsReportCsv(payload);
+    } catch {
+      setExportError(
+        "The CSV report could not be generated. Please try again.",
+      );
+    }
+  };
+
   const handleExportPdf = async () => {
     setExportError(null);
-    setIsExportingPdf(true);
+    setExportingFormat("pdf");
     try {
       await downloadSubModuleReportPdf({
         ...printableSpec,
@@ -195,7 +240,7 @@ export function ProviderPaymentsReport({
     } catch {
       setExportError("The PDF report could not be generated. Please try again.");
     } finally {
-      setIsExportingPdf(false);
+      setExportingFormat(null);
     }
   };
 
@@ -210,6 +255,48 @@ export function ProviderPaymentsReport({
       setExportError("Print preview could not be opened. Please try again.");
     }
   };
+
+  const handleSubmitArchive = async (values: {
+    title: string;
+    notes: string;
+    retention: ProviderReportArchiveRetentionInput;
+  }) => {
+    setArchiveSubmitError(null);
+    setArchiveSubmitting(true);
+    try {
+      const created = await createProviderReportArchiveAction({
+        module: "payments",
+        filters: payload.filters,
+        title: values.title,
+        notes: values.notes,
+        retention: values.retention,
+      });
+      setArchiveDialogOpen(false);
+      feastaToast.success(
+        `Archived "${created.title}" until ${created.retainUntilLabel}. View it in the Archives tab.`,
+      );
+    } catch (err: unknown) {
+      setArchiveSubmitError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : "This payment report could not be archived. Please try again.",
+      );
+    } finally {
+      setArchiveSubmitting(false);
+    }
+  };
+
+  const hasUnappliedFilterChanges = useMemo(
+    () => JSON.stringify(draftFilters) !== JSON.stringify(payload.filters),
+    [draftFilters, payload.filters],
+  );
+
+  const exportingLabel =
+    exportingFormat === "excel"
+      ? "Exporting Excel..."
+      : exportingFormat === "pdf"
+        ? "Exporting PDF..."
+        : null;
 
   const openPaymentDetail = async (paymentId: string) => {
     const requestId = ++detailRequestId.current;
@@ -355,17 +442,17 @@ export function ProviderPaymentsReport({
               <ArrowUpRight aria-hidden="true" className="size-4" />
             </Link>
           </Button>
-          <Button
-            type="button"
-            size="compact"
-            disabled={loading || loadError !== null || isExportingPdf}
-            onClick={() => {
+          <ReportExportMenu
+            disabled={loading || loadError !== null}
+            exportingLabel={exportingLabel}
+            onExportExcel={() => {
+              void handleExportExcel();
+            }}
+            onExportCsv={handleExportCsv}
+            onExportPdf={() => {
               void handleExportPdf();
             }}
-          >
-            <FileDown aria-hidden="true" className="size-4" />
-            {isExportingPdf ? "Exporting PDF..." : "Export PDF"}
-          </Button>
+          />
           <Button
             type="button"
             variant="secondary"
@@ -375,6 +462,19 @@ export function ProviderPaymentsReport({
           >
             <Printer aria-hidden="true" className="size-4" />
             Print
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="compact"
+            disabled={loading || loadError !== null}
+            onClick={() => {
+              setArchiveSubmitError(null);
+              setArchiveDialogOpen(true);
+            }}
+          >
+            <Archive aria-hidden="true" className="size-4" />
+            Archive report
           </Button>
         </div>
       </div>
@@ -639,6 +739,21 @@ export function ProviderPaymentsReport({
           />
         ) : null}
       </section>
+
+      <ArchiveProviderPaymentsReportDialog
+        open={archiveDialogOpen}
+        payload={payload}
+        filterSummary={printableSpec.filterSummary}
+        defaultRetentionYears={initialDefaultRetentionYears}
+        amountsVisible={amountsVisible}
+        hasUnappliedFilterChanges={hasUnappliedFilterChanges}
+        submitting={archiveSubmitting}
+        error={archiveSubmitError}
+        onOpenChange={setArchiveDialogOpen}
+        onSubmit={(values) => {
+          void handleSubmitArchive(values);
+        }}
+      />
 
       <ProviderPaymentDetailDrawer
         detail={selectedPayment}

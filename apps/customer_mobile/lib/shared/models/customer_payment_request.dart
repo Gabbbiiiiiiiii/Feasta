@@ -352,6 +352,9 @@ class CustomerProviderPaymentRequest {
     this.resumableProcessingOption,
     this.initialPaymentDeadline,
     this.initialPaymentExplanation,
+    this.initialPaymentExpired = false,
+    this.initialPaymentReview = false,
+    this.initialPaymentExpiredAt,
     this.serviceVat,
     this.agreedPackagePriceInCentavos,
     this.agreedTotalInCentavos,
@@ -387,6 +390,9 @@ class CustomerProviderPaymentRequest {
   final CustomerPaymentOption? resumableProcessingOption;
   final InitialPaymentDeadline? initialPaymentDeadline;
   final String? initialPaymentExplanation;
+  final bool initialPaymentExpired;
+  final bool initialPaymentReview;
+  final DateTime? initialPaymentExpiredAt;
   final CustomerBookingVat? serviceVat;
   final int? agreedPackagePriceInCentavos;
   final int? agreedTotalInCentavos;
@@ -404,9 +410,42 @@ class CustomerProviderPaymentRequest {
   final CustomerArrangedPayment? arrangedPayment;
   final BookingDiscountSnapshotModel? discountSnapshot;
 
-  bool get canStartCheckout => checkoutOptions.isNotEmpty;
+  bool get canStartCheckout =>
+      !initialPaymentExpired &&
+      !initialPaymentReview &&
+      status != 'expired' &&
+      checkoutOptions.isNotEmpty;
 
-  bool get canResumeProcessingCheckout => resumableProcessingOption != null;
+  bool get canResumeProcessingCheckout =>
+      !initialPaymentExpired &&
+      !initialPaymentReview &&
+      status != 'expired' &&
+      resumableProcessingOption != null;
+
+  /// Mirrors Web's initialPaymentReminderDeadline in customer-booking-initial-payment-deadline.ts.
+  bool get showInitialPaymentDeadlineReminder =>
+      status == 'waiting_for_down_payment' &&
+      _retryPaymentStatuses.contains(paymentStatus) &&
+      paidAt == null &&
+      !initialPaymentReview &&
+      !initialPaymentExpired &&
+      (grossSettledAmountInCentavos ?? 0) <= 0 &&
+      initialPaymentDeadline?.hasValidEvidence == true &&
+      initialPaymentDeadline?.at != null;
+
+  /// True when the frozen deadline has elapsed before the server worker transitions status.
+  bool isInitialPaymentWindowElapsed(DateTime now) {
+    final deadline = initialPaymentDeadline;
+    return status == 'waiting_for_down_payment' &&
+        !initialPaymentExpired &&
+        !initialPaymentReview &&
+        paidAt == null &&
+        (grossSettledAmountInCentavos ?? 0) <= 0 &&
+        deadline != null &&
+        deadline.hasValidEvidence &&
+        deadline.at != null &&
+        !now.isBefore(deadline.at!);
+  }
 
   /// Customer-readable receipt entry when settlement or a payment id exists.
   bool get canViewPaymentReceipt {
@@ -484,6 +523,19 @@ class CustomerProviderPaymentRequest {
         financial['currency'] == 'PHP' &&
         financial['grossAmountInCentavos'] == total;
 
+    final status = _string(data['status']) ?? '';
+    final initialPaymentExpired =
+        status == 'expired' &&
+        data['initialPaymentExpirationReason'] ==
+            'no_attempt_original_deadline_elapsed';
+    final initialPaymentReview =
+        data['initialPaymentReview'] != null &&
+        const {
+          'accepted',
+          'waiting_for_down_payment',
+          'payment_processing',
+        }.contains(status);
+
     return CustomerProviderPaymentRequest(
       id: document.id,
       mainEventId:
@@ -491,7 +543,7 @@ class CustomerProviderPaymentRequest {
       providerId: _string(data['providerId']) ?? '',
       providerBusinessName: _string(data['providerBusinessName']) ?? 'Provider',
       packageName: _string(data['packageName']) ?? 'Event service',
-      status: _string(data['status']) ?? '',
+      status: status,
       paymentStatus: resolveCustomerProviderPaymentStatus(data),
       settlementStatus: _string(data['settlementStatus']),
       grossSettledAmountInCentavos: _centavos(
@@ -509,6 +561,11 @@ class CustomerProviderPaymentRequest {
       ),
       initialPaymentDeadline: InitialPaymentDeadline.fromRecord(data),
       initialPaymentExplanation: customerInitialPaymentExplanation(data),
+      initialPaymentExpired: initialPaymentExpired,
+      initialPaymentReview: initialPaymentReview,
+      initialPaymentExpiredAt:
+          _timestampDate(data['initialPaymentExpiredAt']) ??
+          _timestampDate(data['expiredAt']),
       serviceVat: customerBookingVatFromRequest(data),
       agreedPackagePriceInCentavos: hasQuote ? subtotal : null,
       agreedTotalInCentavos: hasQuote ? total : null,

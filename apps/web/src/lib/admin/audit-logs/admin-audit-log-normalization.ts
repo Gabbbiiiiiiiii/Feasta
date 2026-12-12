@@ -520,6 +520,7 @@ const GOVERNANCE_COLLECTIONS = new Set([
   "providerVerifications",
   "providerOccasionSuggestions",
   "adminReportArchives",
+  "providerReportArchives",
 ]);
 
 const ACTION_LABELS: Record<string, string> = {
@@ -589,6 +590,8 @@ const ACTION_LABELS: Record<string, string> = {
   admin_report_archive_created: "Archived revenue report",
   admin_report_archive_deleted: "Deleted expired revenue report archive",
   admin_report_retention_policy_updated: "Updated revenue report retention policy",
+  provider_report_archive_created: "Archived provider payment report",
+  provider_report_archive_deleted: "Deleted expired provider payment report archive",
 };
 
 export function isMeaningfulAuditLog(auditLog: Pick<AdminAuditLog, "action">): boolean {

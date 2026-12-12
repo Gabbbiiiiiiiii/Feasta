@@ -49,4 +49,30 @@ class InitialPaymentDeadline {
     return '${local.year}-${two(local.month)}-${two(local.day)} '
         '${two(local.hour)}:${two(local.minute)}';
   }
+
+  /// Human-readable Asia/Manila deadline matching Web's formatInitialPaymentDeadline.
+  String? get manilaDisplayLabel {
+    final deadline = at;
+    if (deadline == null) return null;
+    const months = <String>[
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final local = deadline.toUtc().add(const Duration(hours: 8));
+    final hour12 = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final minute = local.minute.toString().padLeft(2, '0');
+    final meridiem = local.hour < 12 ? 'AM' : 'PM';
+    return '${months[local.month - 1]} ${local.day}, ${local.year} '
+        '· $hour12:$minute $meridiem';
+  }
 }

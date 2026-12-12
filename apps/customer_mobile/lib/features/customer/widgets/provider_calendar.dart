@@ -118,23 +118,87 @@ class _ProviderCalendarState extends State<ProviderCalendar> {
         current != CalendarAvailability.unknown;
   }
 
-  Color color(CalendarAvailability state) => switch (state) {
-    CalendarAvailability.available => AppColors.success,
-    CalendarAvailability.booked => AppColors.error,
-    CalendarAvailability.onHold => AppColors.warningBorder,
-    CalendarAvailability.unavailable => AppColors.mainText,
-    CalendarAvailability.unknown => AppColors.placeholder,
-  };
+  // Distinct semantic palette designed to stay separable across screen qualities
+  // and brightness levels (Available vivid green vs Unavailable neutral gray).
+  static const Color _availableIndicator = Color(0xFF16A34A);
+  static const Color _unavailableIndicator = Color(0xFF94A3B8);
+  static const Color _unavailableSurface = Color(0xFFF1F5F9);
+  static const Color _unavailableText = Color(0xFF64748B);
 
-  Widget dot(CalendarAvailability state) => Container(
-    width: 6,
-    height: 6,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: state == CalendarAvailability.unknown ? null : color(state),
-      border: Border.all(color: color(state)),
-    ),
-  );
+  Color color(CalendarAvailability state, {bool onPrimary = false}) {
+    if (onPrimary) {
+      return switch (state) {
+        CalendarAvailability.available => const Color(0xFF4ADE80),
+        CalendarAvailability.booked => const Color(0xFFFCA5A5),
+        CalendarAvailability.onHold => const Color(0xFFFCD34D),
+        CalendarAvailability.unavailable => const Color(0xFFCBD5E1),
+        CalendarAvailability.unknown => const Color(0xFFCBD5E1),
+      };
+    }
+    return switch (state) {
+      CalendarAvailability.available => _availableIndicator,
+      CalendarAvailability.booked => AppColors.error,
+      CalendarAvailability.onHold => AppColors.warningBorder,
+      CalendarAvailability.unavailable => _unavailableIndicator,
+      CalendarAvailability.unknown => _unavailableIndicator,
+    };
+  }
+
+  Color _cellSurface(CalendarAvailability state, {required bool chosen, required bool past}) {
+    if (chosen) return AppColors.primary;
+    if (past) return AppColors.surface;
+    return switch (state) {
+      CalendarAvailability.available => AppColors.successSubtle,
+      CalendarAvailability.booked => AppColors.errorSubtle,
+      CalendarAvailability.onHold => AppColors.warningSubtle,
+      CalendarAvailability.unavailable => _unavailableSurface,
+      CalendarAvailability.unknown => AppColors.surface,
+    };
+  }
+
+  Color _cellTextColor(CalendarAvailability state, {required bool chosen}) {
+    if (chosen) return AppColors.primaryForeground;
+    return switch (state) {
+      CalendarAvailability.available => AppColors.mainText,
+      CalendarAvailability.booked => AppColors.error,
+      CalendarAvailability.onHold => AppColors.warning,
+      CalendarAvailability.unavailable => _unavailableText,
+      CalendarAvailability.unknown => AppColors.mainText,
+    };
+  }
+
+  /// Uses both color AND shape (dash for Unavailable vs filled dot for Available/Booked/On hold)
+  /// so statuses remain unmistakable at low brightness or for color-vision differences.
+  Widget dot(CalendarAvailability state, {bool onPrimary = false}) {
+    final indicatorColor = color(state, onPrimary: onPrimary);
+    if (state == CalendarAvailability.unavailable) {
+      return SizedBox(
+        height: 8,
+        child: Center(
+          child: Container(
+            width: 12,
+            height: 3,
+            decoration: BoxDecoration(
+              color: indicatorColor,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        ),
+      );
+    }
+    return Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: state == CalendarAvailability.unknown ? null : indicatorColor,
+        border: Border.all(
+          color: indicatorColor,
+          width: state == CalendarAvailability.unknown ? 1.5 : 1,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -261,42 +325,66 @@ class _ProviderCalendarState extends State<ProviderCalendar> {
                               button: true,
                               enabled: selectable(date),
                               excludeSemantics: true,
-                              child: SizedBox(
-                                height: 48,
-                                child: Material(
-                                  color: chosen
-                                      ? AppColors.primary
-                                      : AppColors.surface,
-                                  borderRadius: BorderRadius.circular(10),
-                                  child: InkWell(
+                              child: Padding(
+                                padding: const EdgeInsets.all(2),
+                                child: SizedBox(
+                                  height: 46,
+                                  child: Material(
+                                    color: _cellSurface(
+                                      state,
+                                      chosen: chosen,
+                                      past: past,
+                                    ),
                                     borderRadius: BorderRadius.circular(10),
-                                    onTap: selectable(date)
-                                        ? () => setState(() => selected = date)
-                                        : null,
-                                    child: Opacity(
-                                      opacity: past ? .4 : 1,
-                                      child: Column(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.center,
-                                        children: [
-                                          Flexible(
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              child: Text(
-                                                '$day',
-                                                style: AppTypography.bodySmall
-                                                    .copyWith(
-                                                      color: chosen
-                                                          ? AppColors
-                                                                .primaryForeground
-                                                          : AppColors.mainText,
-                                                    ),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(10),
+                                      onTap: selectable(date)
+                                          ? () =>
+                                                setState(() => selected = date)
+                                          : null,
+                                      child: Opacity(
+                                        opacity: past ? .4 : 1,
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Flexible(
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  '$day',
+                                                  style: AppTypography.bodySmall
+                                                      .copyWith(
+                                                        fontWeight:
+                                                            chosen ||
+                                                                state ==
+                                                                    CalendarAvailability
+                                                                        .available
+                                                            ? FontWeight.w700
+                                                            : FontWeight.w500,
+                                                        color: _cellTextColor(
+                                                          state,
+                                                          chosen: chosen,
+                                                        ),
+                                                        decoration:
+                                                            !chosen &&
+                                                                !past &&
+                                                                state ==
+                                                                    CalendarAvailability
+                                                                        .unavailable
+                                                            ? TextDecoration
+                                                                  .lineThrough
+                                                            : null,
+                                                        decorationColor:
+                                                            _unavailableIndicator,
+                                                      ),
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          dot(state),
-                                        ],
+                                            const SizedBox(height: 3),
+                                            dot(state, onPrimary: chosen),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),

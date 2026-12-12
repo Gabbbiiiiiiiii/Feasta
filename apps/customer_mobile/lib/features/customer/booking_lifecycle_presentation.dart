@@ -7,10 +7,18 @@ import '../authentication/data/repositories/customer_provider_requests_source.da
 const bookingReviewLabel = 'Booking review required';
 const completionOnHoldLabel = 'Completion on hold';
 const awaitingCompletionLabel = 'Awaiting completion';
+const initialPaymentExpiredReason = 'no_attempt_original_deadline_elapsed';
+const paymentExpiredLabel = 'Payment expired';
+const paymentVerificationRequiredLabel =
+    'Payment verification required — Contact support';
 const bookingReviewMessage =
     'FEASTA needs to resolve a booking review before progression.';
 const endedBookingReviewMessage =
     "The event has ended. FEASTA must verify the booking's completion records before marking it completed.";
+const paymentExpiredMessage =
+    'The previous reservation is no longer valid. A new request is subject to current availability, prices and policies.';
+const paymentVerificationRequiredMessage =
+    'FEASTA must verify the original reservation and payment records. Do not start another payment for this request.';
 
 DateTime? scheduledBookingEnd(Map<String, dynamic> data) {
   DateTime? date(dynamic value) => value is Timestamp
@@ -62,8 +70,24 @@ bool bookingReconciliationBlocked(Map<String, dynamic> data) {
           enforcement['status'] == 'reconciliation_required');
 }
 
+bool initialPaymentReviewApplies(Map<String, dynamic> data) {
+  return data['initialPaymentReview'] != null &&
+      const {
+        'accepted',
+        'waiting_for_down_payment',
+        'payment_processing',
+      }.contains(data['status']);
+}
+
+bool initialPaymentExpiredApplies(Map<String, dynamic> data) {
+  return data['status'] == 'expired' &&
+      data['initialPaymentExpirationReason'] == initialPaymentExpiredReason;
+}
+
 bool bookingReviewBlocked(Map<String, dynamic> data) =>
-    bookingCancellationBlocked(data) || bookingReconciliationBlocked(data);
+    bookingCancellationBlocked(data) ||
+    bookingReconciliationBlocked(data) ||
+    initialPaymentReviewApplies(data);
 String? bookingLifecycleLabel(
   Map<String, dynamic> data,
   Iterable<Map<String, dynamic>> requests,
@@ -71,6 +95,16 @@ String? bookingLifecycleLabel(
   bool incomplete = false,
 }) {
   final status = data['status'];
+  if (status == 'expired') {
+    final requestList = requests.toList(growable: false);
+    if (initialPaymentExpiredApplies(data) ||
+        (!incomplete &&
+            requestList.isNotEmpty &&
+            requestList.every(initialPaymentExpiredApplies))) {
+      return paymentExpiredLabel;
+    }
+    return null;
+  }
   if (['completed', 'cancelled', 'expired', 'rejected'].contains(status)) {
     return null;
   }
@@ -82,6 +116,10 @@ String? bookingLifecycleLabel(
       'rejected',
     ].contains(r['status']),
   );
+  if (initialPaymentReviewApplies(data) ||
+      active.any(initialPaymentReviewApplies)) {
+    return paymentVerificationRequiredLabel;
+  }
   final end = scheduledBookingEnd(data);
   final ended = end != null && !now.isBefore(end);
   if (bookingCancellationBlocked(data) ||
@@ -98,6 +136,8 @@ String? bookingLifecycleLabel(
 }
 
 String? bookingLifecycleMessage(String? label) => switch (label) {
+  paymentExpiredLabel => paymentExpiredMessage,
+  paymentVerificationRequiredLabel => paymentVerificationRequiredMessage,
   completionOnHoldLabel => endedBookingReviewMessage,
   bookingReviewLabel => bookingReviewMessage,
   awaitingCompletionLabel =>

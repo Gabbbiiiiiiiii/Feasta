@@ -361,11 +361,9 @@ class _PackageDetailsScreenState extends State<PackageDetailsScreen> {
           ),
         ),
       if (themes.isNotEmpty)
-        _PackageSectionCard(
-          title: 'Theme Options',
-          subtitle: 'Explore the available visual styles.',
-          icon: Icons.palette_outlined,
-          child: PackageThemeCards(package: eventPackage),
+        CollapsibleThemeOptionsSection(
+          package: eventPackage,
+          readOnly: true,
         ),
       if (eventPackage.description.trim().isNotEmpty)
         _PackageSectionCard(

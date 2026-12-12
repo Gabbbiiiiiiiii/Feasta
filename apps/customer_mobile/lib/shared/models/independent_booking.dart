@@ -1,4 +1,5 @@
 import 'feasta_models.dart';
+import 'initial_payment_deadline.dart';
 
 Never _invalid() => throw const FormatException(
   'Provider booking information is incomplete. Refresh this booking or contact FEASTA support.',
@@ -136,12 +137,30 @@ class IndependentProviderBooking {
     this.settledInCentavos,
     this.outstandingInCentavos,
     this.reviewRequired,
+    this.initialPaymentExpired,
+    this.initialPaymentReview,
+    this.initialPaymentDeadline,
+    this.hasPaidAt,
   );
   final IndependentBookingAssignment assignment;
   final String providerName, serviceName, category;
   final String? status, paymentStatus, settlementStatus;
   final int? settledInCentavos, outstandingInCentavos;
   final bool reviewRequired;
+  final bool initialPaymentExpired;
+  final bool initialPaymentReview;
+  final InitialPaymentDeadline initialPaymentDeadline;
+  final bool hasPaidAt;
+
+  bool get showInitialPaymentDeadlineReminder =>
+      status == 'waiting_for_down_payment' &&
+      const {'unpaid', 'pending', 'failed', 'expired'}.contains(paymentStatus) &&
+      !hasPaidAt &&
+      !initialPaymentReview &&
+      !initialPaymentExpired &&
+      (settledInCentavos ?? 0) <= 0 &&
+      initialPaymentDeadline.hasValidEvidence &&
+      initialPaymentDeadline.at != null;
 
   static IndependentProviderBooking _read(
     BookingModel booking,
@@ -229,12 +248,26 @@ class IndependentProviderBooking {
       'partially_refunded',
       'refunded',
     };
+    final parsedStatus = statuses.contains(row['status'])
+        ? row['status'] as String
+        : null;
+    final initialPaymentExpired =
+        parsedStatus == 'expired' &&
+        row['initialPaymentExpirationReason'] ==
+            'no_attempt_original_deadline_elapsed';
+    final initialPaymentReview =
+        row['initialPaymentReview'] != null &&
+        const {
+          'accepted',
+          'waiting_for_down_payment',
+          'payment_processing',
+        }.contains(parsedStatus);
     return IndependentProviderBooking._(
       assignment,
       _text(row['providerBusinessName']),
       _text(service['name']),
       _text(service['category']),
-      statuses.contains(row['status']) ? row['status'] as String : null,
+      parsedStatus,
       payments.contains(row['paymentStatus'])
           ? row['paymentStatus'] as String
           : null,
@@ -243,8 +276,12 @@ class IndependentProviderBooking {
       outstanding,
       row['reconciliationRequired'] == true ||
           row['lifecycleReconciliationRequired'] == true ||
-          row['initialPaymentReview'] != null ||
+          initialPaymentReview ||
           row['activeCancellationRequestId'] != null,
+      initialPaymentExpired,
+      initialPaymentReview,
+      InitialPaymentDeadline.fromRecord(row),
+      row['paidAt'] != null,
     );
   }
 }

@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Crown,
-  FileDown,
   Image as ImageIcon,
   Infinity as InfinityIcon,
   Lock,
@@ -31,6 +30,7 @@ import {
 import {loadProviderAnalyticsReportAction} from "@/app/provider/reports/actions";
 import {ChartContainer, SummaryCard} from "@/components/data";
 import {ProviderReportDateFilterBar} from "@/components/provider/reports/provider-report-date-filter-bar";
+import {ReportExportMenu} from "@/components/shared/report-export-menu";
 import {Button} from "@/components/ui/button";
 import {
   SensitiveAmount,
@@ -45,6 +45,10 @@ import {
   type ProviderReportDateFilter,
 } from "@/lib/provider/reports/provider-report-dates";
 import {buildProviderAnalyticsReportSpec} from "@/lib/provider/reports/provider-report-specs";
+import {
+  downloadProviderAnalyticsReportCsv,
+  downloadProviderAnalyticsReportExcel,
+} from "@/lib/provider/reports/provider-report-spreadsheet";
 import type {ProviderSubscriptionAnalytics} from "@/lib/provider/subscription/provider-subscription-analytics-service";
 import type {ProviderPremiumPromo} from "@/lib/provider/subscription/provider-subscription-service";
 
@@ -182,7 +186,9 @@ export function ProviderPremiumAnalyticsPanel({
   const [loading, setLoading] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<
+    "excel" | "pdf" | null
+  >(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [amountsVisible, setAmountsVisible] = useState(false);
   const requestIdRef = useRef(0);
@@ -449,10 +455,43 @@ export function ProviderPremiumAnalyticsPanel({
     }
   }
 
+  async function handleExportExcel() {
+    if (!analytics.available) return;
+    setActionError(null);
+    setExportingFormat("excel");
+    try {
+      await downloadProviderAnalyticsReportExcel({
+        analytics,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch {
+      setActionError(
+        "The Excel report could not be generated. Please try again.",
+      );
+    } finally {
+      setExportingFormat(null);
+    }
+  }
+
+  function handleExportCsv() {
+    if (!analytics.available) return;
+    setActionError(null);
+    try {
+      downloadProviderAnalyticsReportCsv({
+        analytics,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch {
+      setActionError(
+        "The CSV report could not be generated. Please try again.",
+      );
+    }
+  }
+
   async function handleExportPdf() {
     if (!printableSpec) return;
     setActionError(null);
-    setIsExportingPdf(true);
+    setExportingFormat("pdf");
     try {
       await downloadSubModuleReportPdf({
         ...printableSpec,
@@ -461,9 +500,16 @@ export function ProviderPremiumAnalyticsPanel({
     } catch {
       setActionError("The PDF report could not be generated. Please try again.");
     } finally {
-      setIsExportingPdf(false);
+      setExportingFormat(null);
     }
   }
+
+  const exportingLabel =
+    exportingFormat === "excel"
+      ? "Exporting Excel..."
+      : exportingFormat === "pdf"
+        ? "Exporting PDF..."
+        : null;
 
   function handlePrintValues() {
     if (!printableSpec) return;
@@ -500,17 +546,17 @@ export function ProviderPremiumAnalyticsPanel({
             visible={amountsVisible}
             onToggle={() => setAmountsVisible((current) => !current)}
           />
-          <Button
-            type="button"
-            size="compact"
-            disabled={!printableSpec || loading || isExportingPdf}
-            onClick={() => {
+          <ReportExportMenu
+            disabled={!printableSpec || loading}
+            exportingLabel={exportingLabel}
+            onExportExcel={() => {
+              void handleExportExcel();
+            }}
+            onExportCsv={handleExportCsv}
+            onExportPdf={() => {
               void handleExportPdf();
             }}
-          >
-            <FileDown aria-hidden="true" className="size-4" />
-            {isExportingPdf ? "Exporting PDF..." : "Export PDF"}
-          </Button>
+          />
           <Button
             type="button"
             variant="secondary"

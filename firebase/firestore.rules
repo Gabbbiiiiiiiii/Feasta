@@ -1489,6 +1489,15 @@ service cloud.firestore {
       }
     }
 
+    // Server-only immutable archived provider payment reports (Admin SDK only).
+    match /providerReportArchives/{archiveId} {
+      allow read, create, update, delete: if false;
+
+      match /chunks/{chunkId} {
+        allow read, create, update, delete: if false;
+      }
+    }
+
     // ============================================================
     // adminLogs
     // ============================================================

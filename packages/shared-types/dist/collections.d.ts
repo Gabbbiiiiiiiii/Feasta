@@ -25,6 +25,7 @@ export declare const FIRESTORE_COLLECTIONS: {
     readonly complaints: "complaints";
     readonly reports: "reports";
     readonly adminReportArchives: "adminReportArchives";
+    readonly providerReportArchives: "providerReportArchives";
     readonly adminLogs: "adminLogs";
     readonly announcements: "announcements";
     readonly bookingRecoveryOffers: "bookingRecoveryOffers";

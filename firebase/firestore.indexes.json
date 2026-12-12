@@ -2686,6 +2686,14 @@
         {"fieldPath": "module", "order": "ASCENDING"},
         {"fieldPath": "archivedAt", "order": "DESCENDING"}
       ]
+    },
+    {
+      "collectionGroup": "providerReportArchives",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "providerId", "order": "ASCENDING"},
+        {"fieldPath": "archivedAt", "order": "DESCENDING"}
+      ]
     }
   ],
   "fieldOverrides": [

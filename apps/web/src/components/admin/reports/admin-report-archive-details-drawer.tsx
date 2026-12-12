@@ -114,6 +114,9 @@ export function AdminReportArchiveDetailsDrawer({
     <div className="flex w-full flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <AdminReportExportMenu
+          portal={false}
+          align="start"
+          side="top"
           disabled={!detail || loading}
           exportingLabel={exportingLabel}
           onExportExcel={() => {

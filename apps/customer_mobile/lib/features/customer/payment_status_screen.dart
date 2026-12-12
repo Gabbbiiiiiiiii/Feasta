@@ -12,6 +12,7 @@ import 'booking_details_screen.dart';
 import 'customer_main_screen.dart';
 import 'customer_payment_receipt_screen.dart';
 import 'customer_payment_tax_breakdown.dart';
+import 'customer_search_screen.dart';
 import 'payment_required_screen.dart';
 
 class PaymentStatusScreen extends StatelessWidget {
@@ -129,6 +130,7 @@ enum _PaymentStateKind {
   confirmed,
   failed,
   expired,
+  review,
   cancelled,
   refunded,
 }
@@ -141,6 +143,7 @@ class _PaymentDisplayState {
     required this.icon,
     required this.foreground,
     required this.background,
+    this.isReservationExpired = false,
   });
 
   final _PaymentStateKind kind;
@@ -149,13 +152,15 @@ class _PaymentDisplayState {
   final IconData icon;
   final Color foreground;
   final Color background;
+  final bool isReservationExpired;
 
   bool get isSuccess => kind == _PaymentStateKind.confirmed;
 
   bool get canRetry =>
-      kind == _PaymentStateKind.failed ||
-      kind == _PaymentStateKind.expired ||
-      kind == _PaymentStateKind.waiting;
+      !isReservationExpired &&
+      (kind == _PaymentStateKind.failed ||
+          kind == _PaymentStateKind.expired ||
+          kind == _PaymentStateKind.waiting);
 
   bool get showProgress =>
       kind == _PaymentStateKind.processing || kind == _PaymentStateKind.waiting;
@@ -166,6 +171,33 @@ class _PaymentDisplayState {
   }) {
     final paymentStatus = request.paymentStatus;
     final settlementStatus = request.settlementStatus;
+
+    if (request.initialPaymentExpired) {
+      return const _PaymentDisplayState(
+        kind: _PaymentStateKind.expired,
+        title: 'Payment expired — Submit a new booking request',
+        description:
+            'The previous reservation is no longer valid. '
+            'A new request is subject to current availability, prices and policies.',
+        icon: Icons.timer_off_outlined,
+        foreground: AppColors.error,
+        background: AppColors.errorSubtle,
+        isReservationExpired: true,
+      );
+    }
+
+    if (request.initialPaymentReview) {
+      return const _PaymentDisplayState(
+        kind: _PaymentStateKind.review,
+        title: 'Payment verification required — Contact support',
+        description:
+            'FEASTA must verify the original reservation and payment records. '
+            'Do not start another payment for this request.',
+        icon: Icons.support_agent_outlined,
+        foreground: AppColors.warning,
+        background: AppColors.warningSubtle,
+      );
+    }
 
     if (paymentStatus == 'refunded' || paymentStatus == 'partially_refunded') {
       return _PaymentDisplayState(
@@ -359,6 +391,22 @@ class _PaymentStatusContent extends StatelessWidget {
         _PaymentConfirmationNotice(state: state),
 
         const SizedBox(height: AppSpacing.xl),
+
+        if (state.isReservationExpired) ...[
+          FeastaPrimaryButton(
+            label: 'Submit a new booking request',
+            icon: const Icon(Icons.search_rounded),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const CustomerSearchScreen(),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.sm),
+        ],
 
         if (state.canRetry) ...[
           FeastaPrimaryButton(

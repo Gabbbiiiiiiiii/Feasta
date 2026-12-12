@@ -9,6 +9,7 @@ import '../../../shared/models/customer_event_list.dart';
 import '../../../shared/models/feasta_models.dart';
 import '../../authentication/data/repositories/feasta_repository.dart';
 import '../booking_attempt_coordinator.dart';
+import '../customer_booking_standing_client.dart';
 import 'event_list_submission_contract.dart';
 
 typedef EventListCallable =
@@ -108,13 +109,17 @@ class EventListSubmissionController extends ChangeNotifier {
       await action();
     } catch (error) {
       if (current) {
-        message = pending
-            ? 'We couldn’t confirm whether your previous event request went through. Check its status before submitting again. Your selections are still saved.'
-            : error is FormatException
-            ? error.message.toString()
-            : error is FirebaseFunctionsException && error.code == 'not-found'
-            ? 'Event booking review is unavailable for these selections. Your selections remain saved. Please retry later.'
-            : 'Could not verify this event request. Review availability, verification and current terms, then retry.';
+        final restrictionMessage = customerBookingRestrictionMessage(error);
+        message =
+            restrictionMessage ??
+            (pending
+                ? 'We couldn’t confirm whether your previous event request went through. Check its status before submitting again. Your selections are still saved.'
+                : error is FormatException
+                ? error.message.toString()
+                : error is FirebaseFunctionsException &&
+                      error.code == 'not-found'
+                ? 'Event booking review is unavailable for these selections. Your selections remain saved. Please retry later.'
+                : 'Could not verify this event request. Review availability, verification and current terms, then retry.');
       }
     } finally {
       busy = false;

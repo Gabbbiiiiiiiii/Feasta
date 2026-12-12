@@ -19,6 +19,8 @@ import '../../shared/models/provider_calendar_month.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
 import 'booking_details_screen.dart';
 import 'booking_refund_policy_terms.dart';
+import 'customer_booking_standing_banner.dart';
+import 'customer_booking_standing_client.dart';
 import 'event_list/event_list_scope.dart';
 import 'event_list/shared_event_details.dart';
 import 'event_list/shared_event_details_card.dart';
@@ -99,6 +101,7 @@ class _SpecialRequestFormState extends State<SpecialRequestForm> {
   String? _sharedDetailsBusySignature;
   String? _sharedDetailsNotice;
   int _sharedDetailsOp = 0;
+  final ValueNotifier<int> _standingRefresh = ValueNotifier<int>(0);
 
   TimeOfDay? _parseClock(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
@@ -236,6 +239,7 @@ class _SpecialRequestFormState extends State<SpecialRequestForm> {
 
   @override
   void dispose() {
+    _standingRefresh.dispose();
     _quantity.dispose();
     _address.dispose();
     _instructions.dispose();
@@ -373,9 +377,16 @@ class _SpecialRequestFormState extends State<SpecialRequestForm> {
         MaterialPageRoute(builder: (_) => const SpecialRequestTracker()),
       );
     } on FirebaseFunctionsException catch (error) {
+      final restrictionMessage = customerBookingRestrictionMessage(error);
+      if (restrictionMessage != null) {
+        _standingRefresh.value++;
+      }
       if (mounted) {
         setState(
-          () => _error = error.message ?? 'Unable to submit the request.',
+          () => _error =
+              restrictionMessage ??
+              error.message ??
+              'Unable to submit the request.',
         );
       }
     } catch (_) {
@@ -422,6 +433,10 @@ class _SpecialRequestFormState extends State<SpecialRequestForm> {
           child: ListView(
             padding: const EdgeInsets.all(AppSpacing.screen),
             children: [
+              CustomerBookingStandingBanner(
+                refreshListenable: _standingRefresh,
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
+              ),
               Text(
                 package.name,
                 style: AppTypography.sectionTitle.copyWith(
@@ -747,9 +762,16 @@ class _SpecialRequestTrackerState extends State<SpecialRequestTracker> {
         );
       }
     } on FirebaseFunctionsException catch (error) {
+      final restrictionMessage = customerBookingRestrictionMessage(error);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(error.message ?? 'Unable to update request.')),
+          SnackBar(
+            content: Text(
+              restrictionMessage ??
+                  error.message ??
+                  'Unable to update request.',
+            ),
+          ),
         );
       }
     } catch (_) {

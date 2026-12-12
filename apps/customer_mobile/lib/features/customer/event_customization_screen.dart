@@ -5,6 +5,7 @@ import 'event_list/shared_event_details.dart';
 import 'event_list/shared_event_details_card.dart';
 import 'booking_refund_policy_controller.dart';
 import 'booking_submission_deadline_notice.dart';
+import 'customer_booking_standing_banner.dart';
 import '../../shared/models/food_choice_v2.dart';
 import '../../shared/models/customer_event_list.dart';
 import 'dart:async';
@@ -223,6 +224,7 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
       : 1;
   String? selectedThemeId;
   String? themeChoice;
+  bool _themeOptionsExpanded = false;
   final customThemeController = TextEditingController();
   bool _checking = false;
   int _step = 0;
@@ -2515,6 +2517,10 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                       child: const Text('Discard unfinished draft'),
                     ),
                   ),
+                if (!_guestPlanning)
+                  const CustomerBookingStandingBanner(
+                    margin: EdgeInsets.only(bottom: AppSpacing.md),
+                  ),
                 const SizedBox(height: AppSpacing.xxs),
                 _PackageSummaryCard(
                   provider: widget.provider,
@@ -2933,6 +2939,7 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                           if (tier == 'drop_off') {
                             selectedThemeId = null;
                             themeChoice = null;
+                            _themeOptionsExpanded = false;
                             customThemeController.clear();
                           } else {
                             selectedOrderQuantity = 1;
@@ -2961,16 +2968,14 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                     'full_service',
                   ].contains(selectedServiceTier)) ...[
                     const SizedBox(height: AppSpacing.md),
-                    const _SectionHeading(
-                      title: 'Theme Options',
-                      subtitle:
-                          'Choose a published visual style or request a custom look.',
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    PackageThemeCards(
+                    CollapsibleThemeOptionsSection(
                       package: _eventPackage,
-                      selected: selectedThemeId,
-                      onSelected: (theme) {
+                      expanded: _themeOptionsExpanded,
+                      onExpandedChanged: (expanded) =>
+                          setState(() => _themeOptionsExpanded = expanded),
+                      selectedThemeId: selectedThemeId,
+                      themeChoice: themeChoice,
+                      onThemeSelected: (theme) {
                         setState(() {
                           selectedThemeId = selectedThemeId == theme
                               ? null
@@ -2980,50 +2985,14 @@ class _EventCustomizationScreenState extends State<EventCustomizationScreen>
                         });
                         _saveDraft();
                       },
-                    ),
-                    ThemeChoiceCard(
-                      selected: themeChoice == 'none',
-                      title: 'No theme needed',
-                      onTap: () => _chooseTheme('none'),
-                    ),
-                    ThemeChoiceCard(
-                      selected: themeChoice == 'custom',
-                      title: 'Request a custom theme',
-                      subtitle:
-                          'Provider confirmation required. Price is not yet confirmed.',
-                      onTap: () => _chooseTheme('custom'),
-                    ),
-                    if (themeChoice == 'custom') ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      _SectionCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Describe your requested theme',
-                              style: AppTypography.label,
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            TextField(
-                              controller: customThemeController,
-                              maxLines: 3,
-                              decoration: _inputDecoration(
-                                hintText:
-                                    'E.g., Rustic outdoor, fairytale, modern glam...',
-                              ),
-                              onChanged: (_) => _saveDraft(),
-                            ),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: TextButton(
-                                onPressed: () => _chooseTheme(null),
-                                child: const Text('Cancel request'),
-                              ),
-                            ),
-                          ],
-                        ),
+                      onThemeChoiceChanged: _chooseTheme,
+                      customThemeController: customThemeController,
+                      onCustomThemeChanged: (_) => _saveDraft(),
+                      customThemeInputDecoration: _inputDecoration(
+                        hintText:
+                            'E.g., Rustic outdoor, fairytale, modern glam...',
                       ),
-                    ],
+                    ),
                   ],
                   ..._eventPackage.foodChoiceGroups.map((group) {
                     final current = foodChoiceSelections.where(

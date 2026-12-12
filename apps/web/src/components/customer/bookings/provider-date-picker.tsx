@@ -164,12 +164,12 @@ function CalendarPicker({providerId, value, onChange, invalid, revision, allowUn
   function close() { setOpen(false); trigger.current?.focus(); }
   const navigationClass = "inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-input bg-card text-primary transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35";
   const indicatorClass = (status: string) => cn(
-    "inline-block size-1.5 shrink-0 rounded-full",
-    status === "Available" && "border border-primary bg-secondary",
-    status === "Booked" && "bg-destructive",
-    status === "On hold" && "bg-amber-500",
-    status === "Unavailable" && "bg-muted-foreground",
-    status === "Availability unknown" && "border border-dashed border-muted-foreground",
+    "inline-block shrink-0 rounded-full",
+    status === "Available" && "size-2 bg-emerald-600",
+    status === "Booked" && "size-2 bg-destructive",
+    status === "On hold" && "size-2 bg-amber-500",
+    status === "Unavailable" && "h-0.5 w-3 bg-slate-400",
+    status === "Availability unknown" && "size-2 border border-dashed border-slate-400",
   );
   return <div className="relative min-w-0" data-invalid={invalid || undefined}>
     <button ref={trigger} type="button" aria-label={`Event date${value ? `: ${formatPhilippineDate(value)}` : ""}`}
@@ -237,16 +237,28 @@ function CalendarPicker({providerId, value, onChange, invalid, revision, allowUn
               ? (past || beforeMinimum || label === "Availability unknown")
               : label !== "Available";
             const advisoryOnly = allowUnavailableSelection && !disabled && label !== "Available";
+            const cellToneClass = past
+              ? "text-muted-foreground"
+              : label === "Available"
+                ? "bg-emerald-50/75 text-primary-strong hover:bg-emerald-100/80"
+                : label === "Booked"
+                  ? "bg-destructive-subtle/50 text-destructive"
+                  : label === "On hold"
+                    ? "bg-warning-subtle/60 text-warning"
+                    : label === "Unavailable"
+                      ? "bg-slate-100 text-slate-500 line-through"
+                      : "text-muted-foreground";
             return <button key={date} data-day data-date={date} type="button" aria-disabled={disabled} aria-pressed={value === date}
               tabIndex={date === (focusedDate.startsWith(month) ? focusedDate : value.startsWith(month) ? value : month + "-01") ? 0 : -1}
               aria-label={formatPhilippineDate(date) + ", " + label}
               className={cn("flex h-10 min-w-0 flex-col items-center justify-center gap-1 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 sm:h-11",
-                disabled ? "cursor-not-allowed text-muted-foreground" : advisoryOnly ? "text-foreground hover:bg-warning-subtle/60" : "text-primary-strong hover:bg-secondary",
-                past && "opacity-40", value === date && "bg-secondary ring-1 ring-primary")}
+                cellToneClass,
+                disabled ? "cursor-not-allowed" : advisoryOnly ? "hover:ring-1 hover:ring-warning/60" : "",
+                past && "opacity-40", value === date && "ring-2 ring-primary")}
               onFocus={() => setFocusedDate(date)}
               onClick={() => {if (!disabled) {onChange(date); close();}}}>
               <span>{i + 1}</span>
-              <span aria-hidden="true" className={past ? "size-1.5" : indicatorClass(label)} />
+              <span aria-hidden="true" className={past ? "size-2" : indicatorClass(label)} />
             </button>;
           })}
         </div>

@@ -1,5 +1,6 @@
 import {PAYMENT_STATUSES} from "@feasta/shared-types";
 import {
+  Archive,
   BarChart3,
   CalendarCheck2,
   Crown,
@@ -11,9 +12,12 @@ import {PageHeading} from "@/components/layout/page-heading";
 import {ProviderCompletedBookingsReport} from "@/components/provider/reports/provider-completed-bookings-report";
 import {ProviderPaymentsReport} from "@/components/provider/reports/provider-payments-report";
 import {ProviderPremiumAnalyticsPanel} from "@/components/provider/reports/provider-premium-analytics-panel";
+import {ProviderReportArchivesPanel} from "@/components/provider/reports/provider-report-archives-panel";
+import {getPlatformDefaultReportRetentionYears} from "@/lib/admin/settings/admin-report-retention-policy-service";
 import type {ProviderPaymentFilter} from "@/lib/provider/payments/provider-payment-types";
 import {getProviderCompletedBookingsReport} from "@/lib/provider/reports/provider-completed-bookings-report-service";
 import {getProviderPaymentsReport} from "@/lib/provider/reports/provider-payments-report-service";
+import {listProviderReportArchives} from "@/lib/provider/reports/provider-report-archive-service";
 import {parseProviderDateFilterFromParams} from "@/lib/provider/reports/provider-report-dates";
 import {getProviderSubscriptionAnalytics} from "@/lib/provider/subscription/provider-subscription-analytics-service";
 import {getProviderSubscriptionWorkspace} from "@/lib/provider/subscription/provider-subscription-service";
@@ -23,7 +27,7 @@ type ProviderReportsPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-type ReportTab = "payments" | "completed" | "analytics";
+type ReportTab = "payments" | "completed" | "analytics" | "archives";
 
 const PAYMENT_FILTERS: readonly ProviderPaymentFilter[] = [
   "all",
@@ -35,7 +39,9 @@ function firstParam(value: string | string[] | undefined): string | undefined {
 }
 
 function parseReportTab(raw: string | undefined): ReportTab {
-  if (raw === "completed" || raw === "analytics") return raw;
+  if (raw === "completed" || raw === "analytics" || raw === "archives") {
+    return raw;
+  }
   return "payments";
 }
 
@@ -83,17 +89,31 @@ export default async function ProviderReportsPage({
         promo={workspace.promo}
       />
     );
-  } else {
-    const [resolvedWorkspace, initialPaymentsReport] = await Promise.all([
+  } else if (activeTab === "archives") {
+    const [resolvedWorkspace, initialArchives] = await Promise.all([
       getProviderSubscriptionWorkspace(),
-      getProviderPaymentsReport({
-        ...initialDateFilter,
-        status: paymentStatus,
-      }),
+      listProviderReportArchives(),
     ]);
     workspace = resolvedWorkspace;
     tabContent = (
-      <ProviderPaymentsReport initialPayload={initialPaymentsReport} />
+      <ProviderReportArchivesPanel initialPayload={initialArchives} />
+    );
+  } else {
+    const [resolvedWorkspace, initialPaymentsReport, defaultRetentionYears] =
+      await Promise.all([
+        getProviderSubscriptionWorkspace(),
+        getProviderPaymentsReport({
+          ...initialDateFilter,
+          status: paymentStatus,
+        }),
+        getPlatformDefaultReportRetentionYears(),
+      ]);
+    workspace = resolvedWorkspace;
+    tabContent = (
+      <ProviderPaymentsReport
+        initialPayload={initialPaymentsReport}
+        initialDefaultRetentionYears={defaultRetentionYears}
+      />
     );
   }
 
@@ -123,13 +143,19 @@ export default async function ProviderReportsPage({
       icon: BarChart3,
       showPremiumBadge: workspace.features.analyticsLevel !== "detailed",
     },
+    {
+      id: "archives",
+      label: "Archives",
+      href: "/provider/reports?tab=archives",
+      icon: Archive,
+    },
   ];
 
   return (
     <div className="grid min-w-0 gap-6">
       <PageHeading
         title="Reports"
-        description="Track customer payments, review completed bookings, monitor analytics, and export or print structured reports."
+        description="Track customer payments, review completed bookings, monitor analytics, export to Excel, CSV, or PDF, print, and archive payment report snapshots."
       />
 
       <nav

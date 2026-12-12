@@ -7,6 +7,7 @@ import type {StructuredReportSpec} from "@/lib/reports/structured-report-types";
 
 import type {ProviderCompletedBookingsReportPayload} from "./provider-completed-bookings-report-types";
 import type {ProviderPaymentsReportPayload} from "./provider-payments-report-types";
+import type {ProviderReportArchiveExportMetadata} from "./provider-report-archive-types";
 
 const PROVIDER_FOOTER_LABEL = "FEASTA Provider Report — Confidential";
 
@@ -85,15 +86,40 @@ function paymentStatusLabel(payment: ProviderPayment): string {
   return formatLabel(payment.status);
 }
 
+function applyArchiveMetadataToProviderSpec(
+  spec: StructuredReportSpec,
+  archiveMetadata?: ProviderReportArchiveExportMetadata,
+): StructuredReportSpec {
+  if (!archiveMetadata) return spec;
+  const archivedDateLabel = (() => {
+    const parsed = new Date(archiveMetadata.archivedAt);
+    if (Number.isNaN(parsed.getTime())) return archiveMetadata.archivedAt;
+    return new Intl.DateTimeFormat("en-PH", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "Asia/Manila",
+    }).format(parsed);
+  })();
+  return {
+    ...spec,
+    fileSlug: `${spec.fileSlug}-archive-${archiveMetadata.archiveId.slice(0, 8)}`,
+    title: `${spec.title} (Archived Snapshot)`,
+    filterSummary: `${spec.filterSummary} | Archived: ${archivedDateLabel} | Retain until: ${archiveMetadata.retainUntilLabel}`,
+    footerLabel: `FEASTA Provider Archived Payment Report (${archiveMetadata.archiveId}) - Retain until ${archiveMetadata.retainUntilLabel}`,
+  };
+}
+
 export function buildProviderPaymentsReportSpec(
   payload: ProviderPaymentsReportPayload,
+  archiveMetadata?: ProviderReportArchiveExportMetadata,
 ): StructuredReportSpec {
   const statusLabel =
     payload.filters.status === "all"
       ? "All statuses"
       : formatLabel(payload.filters.status);
 
-  return {
+  const baseSpec: StructuredReportSpec = {
     fileSlug: "feasta-provider-payments-report",
     title: "Provider Payments Report",
     subtitle:
@@ -148,6 +174,8 @@ export function buildProviderPaymentsReportSpec(
       ),
     })),
   };
+
+  return applyArchiveMetadataToProviderSpec(baseSpec, archiveMetadata);
 }
 
 export function buildProviderCompletedBookingsReportSpec(

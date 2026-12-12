@@ -69,6 +69,15 @@ function mapPolicy(
   };
 }
 
+export async function getPlatformDefaultReportRetentionYears(): Promise<number> {
+  try {
+    const snapshot = await policyReference().get();
+    return mapPolicy(snapshot).defaultRetentionYears;
+  } catch {
+    return DEFAULT_REVENUE_REPORT_RETENTION_YEARS;
+  }
+}
+
 export async function getAdminReportRetentionPolicy(): Promise<AdminReportRetentionPolicySettings> {
   await requireAdmin();
   const snapshot = await policyReference().get();

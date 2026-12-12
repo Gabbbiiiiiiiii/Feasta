@@ -1777,6 +1777,18 @@ void main() {
       await tester.tap(find.text('Full-Service Catering').first);
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('theme-options-header')),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(const ValueKey('theme-options-header'))),
+        alignment: 0.2,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('theme-options-header')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
         find.text('Garden'),
         150,
         scrollable: find.byType(Scrollable).first,

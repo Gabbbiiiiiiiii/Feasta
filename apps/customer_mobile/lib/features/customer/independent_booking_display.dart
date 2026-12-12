@@ -1,11 +1,16 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_radius.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/widgets/widgets.dart';
 import '../../shared/models/customer_payment_request.dart';
 import '../../shared/models/feasta_models.dart';
 import '../../shared/models/independent_booking.dart';
 import '../authentication/data/repositories/customer_provider_requests_source.dart';
 import 'booking_lifecycle_presentation.dart';
+import 'customer_search_screen.dart';
 import 'payment_required_screen.dart';
 import 'customer_booking_change_status_card.dart';
 import 'customer_cancellation_dialog.dart';
@@ -196,13 +201,157 @@ class _IndependentBookingDetailsState extends State<IndependentBookingDetails> {
                           ),
                           Text(request.serviceName),
                           Text(
-                            'Request status: ${request.status == null ? 'Status unavailable' : _label(request.status!)}',
+                            'Request status: ${request.initialPaymentExpired ? 'Payment expired' : request.initialPaymentReview ? 'Payment verification required — Contact support' : request.status == null ? 'Status unavailable' : _label(request.status!)}',
                           ),
-                          if (request.reviewRequired ||
+                          if (request.initialPaymentReview)
+                            Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(top: AppSpacing.sm),
+                              padding: const EdgeInsets.all(AppSpacing.sm),
+                              decoration: BoxDecoration(
+                                color: AppColors.warningSubtle,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.medium,
+                                ),
+                                border: Border.all(
+                                  color: AppColors.warningBorder.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Payment verification required — Contact support',
+                                    style: AppTypography.label.copyWith(
+                                      color: AppColors.mainText,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'FEASTA must verify the original reservation and payment records. Do not start another payment for this request.',
+                                    style: AppTypography.bodySmall.copyWith(
+                                      color: AppColors.mainText,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else if (request.reviewRequired ||
                               bookingReviewBlocked(
                                 records[request.assignment.requestId]!,
                               ))
                             const Text('Booking review required'),
+                          if (!const {
+                                'cancelled',
+                                'expired',
+                              }.contains(widget.booking.status) &&
+                              request.showInitialPaymentDeadlineReminder &&
+                              request
+                                      .initialPaymentDeadline
+                                      .manilaDisplayLabel !=
+                                  null)
+                            Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(top: AppSpacing.sm),
+                              padding: const EdgeInsets.all(AppSpacing.sm),
+                              decoration: BoxDecoration(
+                                color: AppColors.warningSubtle,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.medium,
+                                ),
+                                border: Border.all(
+                                  color: AppColors.warningBorder.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Initial payment deadline',
+                                    style: AppTypography.label.copyWith(
+                                      color: AppColors.mainText,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    request
+                                        .initialPaymentDeadline
+                                        .manilaDisplayLabel!,
+                                    style: AppTypography.bodySmall.copyWith(
+                                      color: AppColors.mainText,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Complete your initial payment before this deadline to keep your reservation.',
+                                    style: AppTypography.caption.copyWith(
+                                      color: AppColors.secondaryTextAccessible,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (request.initialPaymentExpired)
+                            Container(
+                              width: double.infinity,
+                              margin: const EdgeInsets.only(top: AppSpacing.sm),
+                              padding: const EdgeInsets.all(AppSpacing.sm),
+                              decoration: BoxDecoration(
+                                color: AppColors.errorSubtle,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.medium,
+                                ),
+                                border: Border.all(
+                                  color: AppColors.error.withValues(
+                                    alpha: 0.25,
+                                  ),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Payment expired — Submit a new booking request',
+                                    style: AppTypography.label.copyWith(
+                                      color: AppColors.mainText,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'The previous reservation is no longer valid. A new request is subject to current availability, prices and policies.',
+                                    style: AppTypography.bodySmall.copyWith(
+                                      color: AppColors.mainText,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  OutlinedButton(
+                                    onPressed: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              const CustomerSearchScreen(),
+                                        ),
+                                      );
+                                    },
+                                    child: const Text(
+                                      'Submit a new booking request',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           const Text('Provider amount'),
                           FeastaPriceText(
                             amount: request.assignment.amountInCentavos / 100,
@@ -238,18 +387,21 @@ class _IndependentBookingDetailsState extends State<IndependentBookingDetails> {
                             ),
                             const SizedBox(height: 8),
                           ],
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.event_busy_outlined),
-                            label: const Text('Cancellation options'),
-                            onPressed: () => showDialog<void>(
-                              context: context,
-                              builder: (_) => CustomerCancellationDialog(
-                                providerRequestId: request.assignment.requestId,
-                                providerName: request.providerName,
-                                serviceName: request.serviceName,
+                          if (!request.initialPaymentReview &&
+                              request.status != 'expired')
+                            OutlinedButton.icon(
+                              icon: const Icon(Icons.event_busy_outlined),
+                              label: const Text('Cancellation options'),
+                              onPressed: () => showDialog<void>(
+                                context: context,
+                                builder: (_) => CustomerCancellationDialog(
+                                  providerRequestId:
+                                      request.assignment.requestId,
+                                  providerName: request.providerName,
+                                  serviceName: request.serviceName,
+                                ),
                               ),
                             ),
-                          ),
                         ],
                       ),
                     ),

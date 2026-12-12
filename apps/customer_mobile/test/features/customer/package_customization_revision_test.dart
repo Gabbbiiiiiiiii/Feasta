@@ -267,6 +267,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Selected'), findsOneWidget);
       await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('theme-options-header')),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(const ValueKey('theme-options-header'))),
+        alignment: 0.2,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('theme-options-header')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
         find.text('Published garden'),
         150,
         scrollable: find.byType(Scrollable).first,
@@ -367,6 +379,18 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Published staffed service'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('theme-options-header')),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.byKey(const ValueKey('theme-options-header'))),
+        alignment: 0.2,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('theme-options-header')));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Published garden'),
@@ -480,6 +504,9 @@ void main() {
       await tester.pumpAndSettle();
       await show('Published staffed service');
       await tester.tap(find.text('Published staffed service'));
+      await tester.pumpAndSettle();
+      await show('Theme Options');
+      await tester.tap(find.byKey(const ValueKey('theme-options-header')));
       await tester.pumpAndSettle();
       await show('Published garden');
       await tester.tap(find.text('Published garden'));
