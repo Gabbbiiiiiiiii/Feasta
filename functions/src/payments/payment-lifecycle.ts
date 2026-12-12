@@ -15,6 +15,7 @@ import {
 
 import {
   parseCustomerPaymentChoice,
+  parseStoredCustomInitialAmountInCentavos,
   paymentIdForProviderRequestChoice,
   providerPaymentObligationForChoice,
   type CustomerPaymentChoice,
@@ -380,6 +381,8 @@ export function canonicalPaymentLinkageReason(
       >;
 
     try {
+      const customInitialAmountInCentavos =
+        parseStoredCustomInitialAmountInCentavos(providerRequest);
       obligation =
         providerPaymentObligationForChoice(
           {
@@ -388,6 +391,8 @@ export function canonicalPaymentLinkageReason(
                 .financialSnapshot,
 
             paymentChoice,
+
+            customInitialAmountInCentavos,
           },
         );
     } catch {

@@ -538,6 +538,8 @@ function samePackagePaymentTerms(
       right.paymentPolicy &&
     (left.fullPaymentAllowed ?? true) ===
       (right.fullPaymentAllowed ?? true) &&
+    (left.customAmountAllowed ?? false) ===
+      (right.customAmountAllowed ?? false) &&
     left.depositRateBps ===
       right.depositRateBps &&
     left

@@ -1951,6 +1951,7 @@ class FeastaRepository {
   createProviderPaymentSession({
     required String providerRequestId,
     required CustomerPaymentChoice paymentChoice,
+    int? customAmountInCentavos,
   }) async {
     final normalizedProviderRequestId = providerRequestId.trim();
 
@@ -1958,6 +1959,12 @@ class FeastaRepository {
       r'^[A-Za-z0-9_-]{8,160}$',
     ).hasMatch(normalizedProviderRequestId)) {
       throw Exception('The selected payment request is invalid.');
+    }
+
+    if (customAmountInCentavos != null &&
+        (customAmountInCentavos <= 0 ||
+            paymentChoice == CustomerPaymentChoice.remainingBalance)) {
+      throw Exception('The selected custom payment amount is invalid.');
     }
 
     final random = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
@@ -1970,6 +1977,8 @@ class FeastaRepository {
         .call({
           'providerRequestId': normalizedProviderRequestId,
           'paymentChoice': paymentChoice.apiValue,
+          if (customAmountInCentavos != null)
+            'customAmountInCentavos': customAmountInCentavos,
           'idempotencyKey':
               'customer-mobile-checkout:'
               '$normalizedProviderRequestId:'

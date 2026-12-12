@@ -59,6 +59,7 @@ import {
 import {
   initialPaymentSelectionReason,
   parseCustomerPaymentChoice,
+  parseStoredCustomInitialAmountInCentavos,
   paymentIdForProviderRequestChoice,
   providerPaymentObligationForChoice,
   type InitialPaymentChoice,
@@ -144,6 +145,7 @@ export const createPaymentSession = onCall(
     rejectUnknownFields(input, [
       "providerRequestId",
       "paymentChoice",
+      "customAmountInCentavos",
       "idempotencyKey",
     ]);
 
@@ -178,10 +180,37 @@ export const createPaymentSession = onCall(
       },
     );
 
+    let customAmountInCentavos: number | undefined;
+    if (
+      input.customAmountInCentavos !== undefined &&
+      input.customAmountInCentavos !== null
+    ) {
+      if (
+        typeof input.customAmountInCentavos !== "number" ||
+        !Number.isSafeInteger(input.customAmountInCentavos) ||
+        input.customAmountInCentavos <= 0
+      ) {
+        throw new HttpsError(
+          "invalid-argument",
+          "Custom payment amount must be a valid positive amount.",
+          {reason: "invalid_custom_amount"},
+        );
+      }
+      if (paymentChoice === "remaining_balance") {
+        throw new HttpsError(
+          "invalid-argument",
+          "Custom payment amount is only available for initial payments.",
+          {reason: "invalid_custom_amount"},
+        );
+      }
+      customAmountInCentavos = input.customAmountInCentavos;
+    }
+
     return createPaymentSessionForCustomer({
       customerId: user.uid,
       providerRequestId,
       paymentChoice,
+      ...(customAmountInCentavos !== undefined ? {customAmountInCentavos} : {}),
       clientKey,
       secretKey:
         isSandboxMockPaymentMode()
@@ -203,6 +232,7 @@ export async function createPaymentSessionForCustomer(
     providerRequestId: string;
     paymentChoice:
       CustomerPaymentChoice;
+    customAmountInCentavos?: number;
     clientKey: string;
     secretKey: string;
     successUrl: string;
@@ -214,7 +244,23 @@ export async function createPaymentSessionForCustomer(
     customerId,
     providerRequestId,
     paymentChoice,
+    customAmountInCentavos,
   } = input;
+
+  if (customAmountInCentavos !== undefined) {
+    if (
+      typeof customAmountInCentavos !== "number" ||
+      !Number.isSafeInteger(customAmountInCentavos) ||
+      customAmountInCentavos <= 0 ||
+      paymentChoice === "remaining_balance"
+    ) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Custom payment amount must be a valid positive amount for an initial payment.",
+        {reason: "invalid_custom_amount"},
+      );
+    }
+  }
 
   const createCheckout =
     input.createCheckout ??
@@ -231,6 +277,7 @@ export async function createPaymentSessionForCustomer(
       payload: {
         providerRequestId,
         paymentChoice,
+        ...(customAmountInCentavos !== undefined ? {customAmountInCentavos} : {}),
       },
     });
 
@@ -418,7 +465,80 @@ export async function createPaymentSessionForCustomer(
         throw invalidLinkage();
       }
 
-      enforceInitialPaymentEligibility(providerRequest, paymentChoice);
+      enforceInitialPaymentEligibility(
+        providerRequest,
+        paymentChoice,
+        {viaCustomAmount: customAmountInCentavos !== undefined},
+      );
+
+      const snapshotRecord =
+        providerRequest.financialSnapshot &&
+        typeof providerRequest.financialSnapshot === "object" &&
+        !Array.isArray(providerRequest.financialSnapshot)
+          ? (providerRequest.financialSnapshot as Record<string, unknown>)
+          : null;
+      const snapshotTerms =
+        snapshotRecord?.packagePaymentTerms &&
+        typeof snapshotRecord.packagePaymentTerms === "object" &&
+        !Array.isArray(snapshotRecord.packagePaymentTerms)
+          ? (snapshotRecord.packagePaymentTerms as Record<string, unknown>)
+          : null;
+      const storedCustomInitialAmount =
+        parseStoredCustomInitialAmountInCentavos(providerRequest);
+
+      if (customAmountInCentavos !== undefined) {
+        if (snapshotTerms?.customAmountAllowed !== true) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Custom payment amount is not enabled for this booking.",
+            {reason: "custom_amount_not_allowed"},
+          );
+        }
+        const gross = snapshotRecord?.grossAmountInCentavos;
+        const upfront = snapshotRecord?.requiredUpfrontAmountInCentavos;
+        if (
+          typeof gross !== "number" ||
+          typeof upfront !== "number" ||
+          !Number.isSafeInteger(gross) ||
+          !Number.isSafeInteger(upfront) ||
+          upfront <= 0 ||
+          upfront >= gross
+        ) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Custom payment amount is only available when a deposit is enabled.",
+            {reason: "custom_amount_not_allowed"},
+          );
+        }
+        if (customAmountInCentavos < upfront) {
+          throw new HttpsError(
+            "invalid-argument",
+            "Custom payment amount cannot be below the required deposit amount.",
+            {reason: "custom_amount_below_deposit"},
+          );
+        }
+        if (customAmountInCentavos > gross) {
+          throw new HttpsError(
+            "invalid-argument",
+            "Custom payment amount cannot exceed the full payment amount.",
+            {reason: "custom_amount_above_full"},
+          );
+        }
+        if (customAmountInCentavos === gross && paymentChoice !== "full") {
+          throw new HttpsError(
+            "invalid-argument",
+            "Full payment amount must use the full payment option.",
+            {reason: "invalid_custom_amount"},
+          );
+        }
+        if (customAmountInCentavos < gross && paymentChoice !== "minimum") {
+          throw new HttpsError(
+            "invalid-argument",
+            "Partial custom amount must use the deposit payment option.",
+            {reason: "invalid_custom_amount"},
+          );
+        }
+      }
 
       let selectingInitialPayment = false;
       if (paymentChoice !== "remaining_balance") {
@@ -519,11 +639,53 @@ export async function createPaymentSessionForCustomer(
           throw invalidLinkage();
         }
         const balanceObligation = providerPaymentObligationForChoice({
-          financialSnapshot: providerRequest.financialSnapshot, paymentChoice,
+          financialSnapshot: providerRequest.financialSnapshot,
+          paymentChoice,
+          customInitialAmountInCentavos: storedCustomInitialAmount,
         });
         if (balanceObligation.amountInCentavos !==
           paymentSet.settlement.outstandingAmountInCentavos) throw invalidLinkage();
       }
+
+      const snapshotUpfront =
+        typeof snapshotRecord?.requiredUpfrontAmountInCentavos === "number"
+          ? snapshotRecord.requiredUpfrontAmountInCentavos
+          : null;
+      const snapshotGross =
+        typeof snapshotRecord?.grossAmountInCentavos === "number"
+          ? snapshotRecord.grossAmountInCentavos
+          : null;
+
+      if (
+        !selectingInitialPayment &&
+        paymentChoice !== "remaining_balance" &&
+        customAmountInCentavos !== undefined
+      ) {
+        const lockedAmount =
+          paymentChoice === "full"
+            ? snapshotGross
+            : (storedCustomInitialAmount ?? snapshotUpfront);
+        if (customAmountInCentavos !== lockedAmount) {
+          throw new HttpsError(
+            "failed-precondition",
+            "A different initial payment amount has already been selected.",
+            {reason: "initial_payment_choice_locked"},
+          );
+        }
+      }
+
+      const effectiveCustomInitialAmount =
+        paymentChoice === "full"
+          ? null
+          : paymentChoice === "remaining_balance"
+            ? storedCustomInitialAmount
+            : selectingInitialPayment
+              ? (customAmountInCentavos !== undefined &&
+                snapshotUpfront !== null &&
+                customAmountInCentavos > snapshotUpfront
+                  ? customAmountInCentavos
+                  : null)
+              : storedCustomInitialAmount;
 
       const obligation =
         providerPaymentObligationForChoice({
@@ -532,6 +694,9 @@ export async function createPaymentSessionForCustomer(
               .financialSnapshot,
 
           paymentChoice,
+
+          customInitialAmountInCentavos:
+            effectiveCustomInitialAmount,
         });
 
       const providerOwnerId = stringValue(
@@ -792,6 +957,10 @@ export async function createPaymentSessionForCustomer(
             initialPaymentChoice:
               paymentChoice,
 
+            ...(effectiveCustomInitialAmount !== null
+              ? {customInitialAmountInCentavos: effectiveCustomInitialAmount}
+              : {}),
+
             initialPaymentId:
               paymentId,
 
@@ -861,6 +1030,11 @@ export async function createPaymentSessionForCustomer(
 
           paymentChoice:
             obligation.paymentChoice,
+
+          ...(effectiveCustomInitialAmount !== null &&
+            paymentChoice === "minimum"
+            ? {customInitialAmountInCentavos: effectiveCustomInitialAmount}
+            : {}),
 
           obligationKey:
             obligation.obligationKey,
@@ -1344,7 +1518,21 @@ async function persistCheckout(
 
       requireSelectedRequestPaymentSafety(providerRequest);
       const choice = parseCustomerPaymentChoice(payment.paymentChoice);
-      if (choice) enforceInitialPaymentEligibility(providerRequest, choice);
+      const persistSnapshotTerms =
+        providerRequest.financialSnapshot &&
+        typeof providerRequest.financialSnapshot === "object" &&
+        !Array.isArray(providerRequest.financialSnapshot)
+          ? ((providerRequest.financialSnapshot as Record<string, unknown>)
+              .packagePaymentTerms as Record<string, unknown> | undefined)
+          : undefined;
+      if (choice) {
+        enforceInitialPaymentEligibility(providerRequest, choice, {
+          viaCustomAmount:
+            payment.customInitialAmountInCentavos != null ||
+            (choice === "full" &&
+              persistSnapshotTerms?.customAmountAllowed === true),
+        });
+      }
       const payout = await transaction.get(db.collection("providerPaymentAccounts").doc(input.providerId));
       if (providerPayoutReadinessReason({payoutSetupRequired: true, providerId: input.providerId,
         account: payout.exists ? payout.data() ?? {} : null})) throw providerUnavailable();

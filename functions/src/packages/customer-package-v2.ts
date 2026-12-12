@@ -16,7 +16,7 @@ import {projectPublicOccasionV2} from "./provider-package-v2-public-occasion-con
 import {parseV2DraftWrite} from "./provider-package-drafts-v2.js";
 import {exact, documentId, positiveRevision} from "./v2-validation.js";
 const fields = ["name", "description", "serviceCategoryCode", "price", "serviceOptions",
-  "themeOptions", "paymentPolicy", "fullPaymentAllowed", "depositPercentage", "minimumGuests", "maximumGuests",
+  "themeOptions", "paymentPolicy", "fullPaymentAllowed", "customAmountAllowed", "depositPercentage", "minimumGuests", "maximumGuests",
   "imageUrl", "imageUrls", "foodInclusions", "decorInclusions", "furnitureInclusions",
   "serviceInclusions", "occasionSchemaVersion", "occasionScope", "occasionIds",
   "offerSchemaVersion",

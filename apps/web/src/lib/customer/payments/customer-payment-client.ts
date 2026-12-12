@@ -116,6 +116,7 @@ export async function completeCustomerSandboxCheckout(
 export async function createCustomerPaymentCheckout(
   providerRequestId: string,
   paymentChoice: CustomerPaymentChoice,
+  customAmountInCentavos?: number,
 ): Promise<CreateCustomerPaymentSessionResult> {
   try {
     await auth.authStateReady();
@@ -132,6 +133,15 @@ export async function createCustomerPaymentCheckout(
     );
     if (!parseCustomerPaymentChoice(paymentChoice)) {
       throw new Error("The selected payment request is invalid.");
+    }
+    if (customAmountInCentavos !== undefined) {
+      if (
+        !Number.isSafeInteger(customAmountInCentavos) ||
+        customAmountInCentavos <= 0 ||
+        paymentChoice === "remaining_balance"
+      ) {
+        throw new Error("The selected payment request is invalid.");
+      }
     }
     const idempotencyKey = createPaymentIdempotencyKey(
       normalizedProviderRequestId,
@@ -152,6 +162,7 @@ export async function createCustomerPaymentCheckout(
     const response = await callable({
       providerRequestId: normalizedProviderRequestId,
       paymentChoice,
+      ...(customAmountInCentavos !== undefined ? {customAmountInCentavos} : {}),
       idempotencyKey,
     });
 
@@ -387,11 +398,22 @@ function paymentErrorMessage(error: unknown): string {
           }
           return "This provider reservation is no longer available for payment. Refresh the booking or choose another time.";
         }
+        if (details?.reason === "custom_amount_not_allowed") {
+          return "Custom payment amount is not enabled for this booking.";
+        }
         return "This payment is no longer available. Refresh the booking to see its latest status.";
       }
 
-      case "invalid-argument":
+      case "invalid-argument": {
+        const details = paymentErrorDetails(error);
+        if (details?.reason === "custom_amount_below_deposit") {
+          return "Custom payment amount cannot be below the required deposit amount.";
+        }
+        if (details?.reason === "custom_amount_above_full") {
+          return "Custom payment amount cannot exceed the full payment amount.";
+        }
         return "The payment request contains invalid information.";
+      }
 
       case "already-exists":
         return "A payment session already exists for this provider request. Refresh the page and try again.";

@@ -599,4 +599,88 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'validates custom amount between deposit and full payment and submits customAmountInCentavos',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final customDoc = canonical();
+      (customDoc['financialSnapshot'] as Map<String, dynamic>)['packagePaymentTerms'] = {
+        'schemaVersion': 2,
+        'source': 'canonical_package',
+        'paymentPolicy': 'deposit_then_balance',
+        'fullPaymentAllowed': true,
+        'customAmountAllowed': true,
+        'depositRateBps': 3000,
+        'balanceDueDaysBeforeEvent': null,
+        'balanceDueHoursBeforeEvent': 24,
+        'usesLegacyPaymentTerms': false,
+      };
+      final request = read(customDoc);
+      expect(request.canPayCustomAmount, isTrue);
+      expect(request.customPaymentMinInCentavos, 30000);
+      expect(request.customPaymentMaxInCentavos, 100000);
+
+      final booking = BookingModel.fromDoc(
+        PaymentDocument({'bookingCode': 'CUSTOM'}),
+      );
+      final submitted = <(CustomerPaymentChoice, int?)>[];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PaymentRequiredScreen(
+            booking: booking,
+            loadRequests: () async => [request],
+            createCustomSession: ({
+              required providerRequestId,
+              required paymentChoice,
+              int? customAmountInCentavos,
+            }) async {
+              submitted.add((paymentChoice, customAmountInCentavos));
+              throw FirebaseFunctionsException(
+                code: 'invalid-argument',
+                message: 'test stop',
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scrollable = find.byType(Scrollable).first;
+      final field = find.byType(TextField);
+      await tester.scrollUntilVisible(field, 250, scrollable: scrollable);
+
+      // Below deposit (₱300.00) -> shows error
+      await tester.enterText(field, '250');
+      await tester.pump();
+      expect(
+        find.text('Amount cannot be below the required deposit of ₱300.00.'),
+        findsOneWidget,
+      );
+
+      // Above full payment (₱1,000.00) -> shows error
+      await tester.enterText(field, '1200');
+      await tester.pump();
+      expect(
+        find.text('Amount cannot exceed the full payment amount of ₱1,000.00.'),
+        findsOneWidget,
+      );
+
+      // Valid amount between deposit and full (₱600.00) -> submits minimum + 60000 centavos
+      await tester.enterText(field, '600');
+      await tester.pump();
+      expect(find.textContaining('Remaining after payment: ₱400.00'), findsOneWidget);
+
+      final payBtn = find.text('Pay custom amount · ₱600.00');
+      await tester.scrollUntilVisible(payBtn, 250, scrollable: scrollable);
+      await tester.tap(payBtn);
+      await tester.pumpAndSettle();
+      expect(submitted, [(CustomerPaymentChoice.minimum, 60000)]);
+    },
+  );
 }

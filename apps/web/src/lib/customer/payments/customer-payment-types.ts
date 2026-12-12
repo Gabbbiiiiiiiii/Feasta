@@ -167,6 +167,7 @@ export type CustomerPaymentReceiptLoadResult =
 export type CreateCustomerPaymentSessionInput = {
   providerRequestId: string;
   paymentChoice: CustomerPaymentChoice;
+  customAmountInCentavos?: number;
   idempotencyKey: string;
 };
 

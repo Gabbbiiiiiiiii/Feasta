@@ -398,15 +398,19 @@ export function ProviderPackageForm({
   const maximumDepositPercentageAllowed = depositRateBpsToPercentage(paymentPolicyBounds.maximumDepositRateBps);
   const initialPaymentPolicy = initialEditorProgress?.progress.paymentPolicy ?? initialPackage?.paymentPolicy ?? "full_payment";
   const initialFullPaymentAllowed = initialEditorProgress?.progress.fullPaymentAllowed ?? initialPackage?.fullPaymentAllowed;
+  const initialCustomAmountAllowed = initialEditorProgress?.progress.customAmountAllowed ?? initialPackage?.customAmountAllowed;
   const [allowFullPayment, setAllowFullPayment] = useState(
     initialPaymentPolicy === "full_payment" || initialFullPaymentAllowed !== false,
   );
   const [allowDownPayment, setAllowDownPayment] = useState(
     initialPaymentPolicy === "deposit_then_balance",
   );
+  const [allowCustomAmount, setAllowCustomAmount] = useState(
+    initialPaymentPolicy === "deposit_then_balance" && initialCustomAmountAllowed === true,
+  );
   const paymentPolicy: ProviderPackagePaymentPolicy = allowDownPayment ? "deposit_then_balance" : "full_payment";
   const paymentTermsError = !allowFullPayment && !allowDownPayment
-    ? "Select at least one payment option: Full Payment, Down Payment, or both."
+    ? "Select at least one payment option: Full Payment, Down Payment, or Custom Amount."
     : undefined;
   const [depositPercentage, setDepositPercentage] = useState(
     initialEditorProgress?.progress.depositPercentageText ?? (initialPackage?.paymentPolicy === "deposit_then_balance" ? String(initialPackage.depositPercentage) : ""),
@@ -691,7 +695,10 @@ export function ProviderPackageForm({
       marketingAssetIds: [],
       ...(allowFullPayment || allowDownPayment ? {
         paymentPolicy,
-        ...(paymentPolicy === "deposit_then_balance" ? {fullPaymentAllowed: allowFullPayment} : {}),
+        ...(paymentPolicy === "deposit_then_balance" ? {
+          fullPaymentAllowed: allowFullPayment,
+          customAmountAllowed: allowCustomAmount,
+        } : {}),
       } : {}),
       depositPercentageText: depositPercentage,
     };
@@ -964,7 +971,10 @@ export function ProviderPackageForm({
             uploadedThemes,
 
           paymentPolicy,
-          ...(paymentPolicy === "deposit_then_balance" ? {fullPaymentAllowed: allowFullPayment} : {}),
+          ...(paymentPolicy === "deposit_then_balance" ? {
+            fullPaymentAllowed: allowFullPayment,
+            customAmountAllowed: allowCustomAmount,
+          } : {}),
           depositPercentage: paymentPolicy === "full_payment" ? 100 : parsedDepositPercentage,
 
           minimumGuests:
@@ -1452,11 +1462,27 @@ export function ProviderPackageForm({
                   className="accent-primary"
                   checked={allowDownPayment}
                   onChange={(event) => {
-                    setAllowDownPayment(event.target.checked);
+                    const next = event.target.checked;
+                    setAllowDownPayment(next);
+                    if (!next) setAllowCustomAmount(false);
                     setError(null);
                   }}
                 />
                 Down Payment
+              </label>
+              <label className="flex min-h-10 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="accent-primary"
+                  checked={allowCustomAmount}
+                  onChange={(event) => {
+                    const next = event.target.checked;
+                    setAllowCustomAmount(next);
+                    if (next) setAllowDownPayment(true);
+                    setError(null);
+                  }}
+                />
+                Custom Amount
               </label>
             </div>
             {paymentTermsError ? (
@@ -1465,11 +1491,15 @@ export function ProviderPackageForm({
               </p>
             ) : (
               <p className="text-xs leading-5 text-muted-foreground">
-                {allowFullPayment && allowDownPayment
-                  ? "Customers can pay the required down payment first (with the remaining balance due 24 hours before the scheduled event start) or pay the full amount upfront."
-                  : allowDownPayment
-                    ? "Customers pay the required down payment first, with the remaining balance due 24 hours before the scheduled event start."
-                    : "Customers pay the full amount after you accept their booking request."}
+                {allowFullPayment && allowDownPayment && allowCustomAmount
+                  ? "Customers can pay the required down payment, pay a custom amount between the down payment and full payment, or pay the full amount upfront. Any remaining balance is due 24 hours before the scheduled event start."
+                  : allowDownPayment && allowCustomAmount
+                    ? "Customers can pay the required down payment or send a custom amount between the down payment and full payment. Any remaining balance is due 24 hours before the scheduled event start."
+                    : allowFullPayment && allowDownPayment
+                      ? "Customers can pay the required down payment first (with the remaining balance due 24 hours before the scheduled event start) or pay the full amount upfront."
+                      : allowDownPayment
+                        ? "Customers pay the required down payment first, with the remaining balance due 24 hours before the scheduled event start."
+                        : "Customers pay the full amount after you accept their booking request."}
               </p>
             )}
             <p className="text-xs leading-5 text-muted-foreground">
@@ -1479,7 +1509,9 @@ export function ProviderPackageForm({
           {allowDownPayment ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Down payment required (%)" error={depositError} required
-                description={`Current FEASTA policy allows ${minimumDepositPercentageAllowed}%–${maximumDepositPercentageAllowed}%.`}>
+                description={allowCustomAmount
+                  ? `Current FEASTA policy allows ${minimumDepositPercentageAllowed}%–${maximumDepositPercentageAllowed}%. This also sets the minimum for custom amount payments.`
+                  : `Current FEASTA policy allows ${minimumDepositPercentageAllowed}%–${maximumDepositPercentageAllowed}%.`}>
                 <Input type="number" min={minimumDepositPercentageAllowed} max={maximumDepositPercentageAllowed}
                   step="any" value={depositPercentage} onChange={(event) => setDepositPercentage(event.target.value)} />
               </FormField>
@@ -1642,7 +1674,7 @@ export function ProviderPackageForm({
           maxDropOffOrderQuantity={canSetDropOffLimit && isDropOffOrderQuantity(dropOffLimit) ? dropOffLimit : undefined}
           serviceOptions={offerConfiguration.serviceOptions} food={foodInclusions} foodChoiceGroups={usesV2 ? foodChoiceGroups : []} decor={decorInclusionsText}
           furniture={furnitureInclusionsText} services={serviceInclusionsText} offerDraft={offerDraft}
-          images={images} paymentPolicy={paymentPolicy} fullPaymentAllowed={allowFullPayment} depositPercentage={depositPercentage}
+          images={images} paymentPolicy={paymentPolicy} fullPaymentAllowed={allowFullPayment} customAmountAllowed={allowCustomAmount} depositPercentage={depositPercentage}
           canPublish={!publishBlockedReason}
           editingPublished={editingPublished}
           />

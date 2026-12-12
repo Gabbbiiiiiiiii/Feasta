@@ -5,7 +5,7 @@ import {HttpsError} from "firebase-functions/v2/https";
 type Row = Record<string, unknown>;
 const content = [
   "name", "description", "serviceCategoryCode", "price", "serviceOptions",
-  "themeOptions", "paymentPolicy", "fullPaymentAllowed", "depositPercentage", "minimumGuests", "maximumGuests",
+  "themeOptions", "paymentPolicy", "fullPaymentAllowed", "customAmountAllowed", "depositPercentage", "minimumGuests", "maximumGuests",
   "imageUrl", "imageUrls", "foodInclusions", "decorInclusions", "furnitureInclusions",
   "serviceInclusions", "equipmentInclusions", "foodChoiceGroups", "pricingModel", "maxDropOffOrderQuantity",
   "offerStructure", "packageStyle", "downPaymentPercentage", "balanceDueDaysBeforeEvent",

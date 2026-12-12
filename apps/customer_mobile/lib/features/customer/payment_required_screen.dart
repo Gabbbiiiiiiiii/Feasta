@@ -23,6 +23,7 @@ class PaymentRequiredScreen extends StatefulWidget {
     required this.booking,
     this.loadRequests,
     this.createSession,
+    this.createCustomSession,
     this.completeSandboxCheckout,
     this.onSandboxAuthorized,
     super.key,
@@ -43,6 +44,20 @@ class PaymentRequiredScreen extends StatefulWidget {
     required CustomerPaymentChoice paymentChoice,
   })?
   createSession;
+  final Future<
+    ({
+      String paymentId,
+      String checkoutUrl,
+      String providerRequestId,
+      String bookingId,
+    })
+  >
+  Function({
+    required String providerRequestId,
+    required CustomerPaymentChoice paymentChoice,
+    int? customAmountInCentavos,
+  })?
+  createCustomSession;
   final CompleteSandboxCheckoutCallback? completeSandboxCheckout;
   final VoidCallback? onSandboxAuthorized;
 
@@ -140,12 +155,18 @@ class _PaymentRequiredScreenState extends State<PaymentRequiredScreen>
     });
 
     try {
-      final createSession =
-          widget.createSession ?? repository.createProviderPaymentSession;
-      final session = await createSession(
-        providerRequestId: request.id,
-        paymentChoice: option.choice,
-      );
+      final session = option.isCustomAmount
+          ? await (widget.createCustomSession ??
+              repository.createProviderPaymentSession)(
+              providerRequestId: request.id,
+              paymentChoice: option.choice,
+              customAmountInCentavos: option.amountInCentavos,
+            )
+          : await (widget.createSession ??
+              repository.createProviderPaymentSession)(
+              providerRequestId: request.id,
+              paymentChoice: option.choice,
+            );
 
       if (session.bookingId != booking.id) {
         throw Exception(
@@ -863,14 +884,19 @@ class _ProviderPaymentCard extends StatelessWidget {
             ),
           ] else if (request.canStartCheckout) ...[
             const SizedBox(height: AppSpacing.lg),
-            if (request.checkoutOptions.length > 1) ...[
+            if (request.checkoutOptions.length > 1 ||
+                request.canPayCustomAmount) ...[
               const Text(
                 'Payment options',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: AppSpacing.xxs),
               Text(
-                'Choose a deposit or pay the entire service price now.',
+                request.canPayCustomAmount
+                    ? request.checkoutOptions.length > 1
+                          ? 'Choose a deposit, enter a custom amount between the deposit and full payment, or pay in full now.'
+                          : 'Pay the required deposit or enter a custom amount between the deposit and full payment.'
+                    : 'Choose a deposit or pay the entire service price now.',
                 style: AppTypography.bodySmall.copyWith(
                   color: AppColors.secondaryTextAccessible,
                 ),
@@ -888,6 +914,7 @@ class _ProviderPaymentCard extends StatelessWidget {
                 option: request.checkoutOptions[index],
                 onlyFullPayment:
                     request.checkoutOptions.length == 1 &&
+                    !request.canPayCustomAmount &&
                     request.checkoutOptions[index].choice ==
                         CustomerPaymentChoice.full,
                 disabled: anyCheckoutRunning,
@@ -897,9 +924,18 @@ class _ProviderPaymentCard extends StatelessWidget {
                 primary: index == 0,
                 onPay: onPay,
               ),
-              if (index != request.checkoutOptions.length - 1)
+              if (index != request.checkoutOptions.length - 1 ||
+                  request.canPayCustomAmount)
                 const SizedBox(height: AppSpacing.sm),
             ],
+
+            if (request.canPayCustomAmount)
+              _CustomPaymentAmountSection(
+                request: request,
+                disabled: anyCheckoutRunning,
+                isLoading: processingRequestId == request.id,
+                onPay: onPay,
+              ),
           ] else if (request.canResumeProcessingCheckout &&
               request.resumableProcessingOption != null) ...[
             const SizedBox(height: AppSpacing.md),
@@ -1034,6 +1070,170 @@ class _PaymentOptionButton extends StatelessWidget {
   }
 }
 
+class _CustomPaymentAmountSection extends StatefulWidget {
+  const _CustomPaymentAmountSection({
+    required this.request,
+    required this.disabled,
+    required this.isLoading,
+    required this.onPay,
+  });
+
+  final CustomerProviderPaymentRequest request;
+  final bool disabled;
+  final bool isLoading;
+  final Future<void> Function(
+    CustomerProviderPaymentRequest request,
+    CustomerPaymentOption option,
+  )
+  onPay;
+
+  @override
+  State<_CustomPaymentAmountSection> createState() =>
+      _CustomPaymentAmountSectionState();
+}
+
+class _CustomPaymentAmountSectionState
+    extends State<_CustomPaymentAmountSection> {
+  final TextEditingController _controller = TextEditingController();
+  bool _submittingCustom = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  ({int? centavos, String? error}) _validate(int minCentavos, int maxCentavos) {
+    final cleaned = _controller.text.replaceAll(',', '').trim();
+    if (cleaned.isEmpty) {
+      return (centavos: null, error: null);
+    }
+    if (!RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(cleaned)) {
+      return (
+        centavos: null,
+        error: 'Enter a valid amount in pesos (up to 2 decimal places).',
+      );
+    }
+    final parsed = double.tryParse(cleaned);
+    if (parsed == null || !parsed.isFinite || parsed <= 0) {
+      return (centavos: null, error: 'Enter a valid positive amount.');
+    }
+    final centavos = (parsed * 100).round();
+    if (centavos < minCentavos) {
+      return (
+        centavos: null,
+        error:
+            'Amount cannot be below the required deposit of ${_peso(minCentavos / 100)}.',
+      );
+    }
+    if (centavos > maxCentavos) {
+      return (
+        centavos: null,
+        error:
+            'Amount cannot exceed the full payment amount of ${_peso(maxCentavos / 100)}.',
+      );
+    }
+    return (centavos: centavos, error: null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final minCentavos = widget.request.customPaymentMinInCentavos!;
+    final maxCentavos = widget.request.customPaymentMaxInCentavos!;
+    final result = _validate(minCentavos, maxCentavos);
+    final validCentavos = result.centavos;
+    final remainingCentavos = validCentavos != null
+        ? maxCentavos - validCentavos
+        : null;
+
+    if (!widget.isLoading && _submittingCustom) {
+      _submittingCustom = false;
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceMuted,
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Pay custom amount',
+            style: AppTypography.label.copyWith(
+              color: AppColors.mainText,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            'Enter an amount between ${_peso(minCentavos / 100)} (deposit) and ${_peso(maxCentavos / 100)} (full payment).',
+            style: AppTypography.bodySmall.copyWith(
+              color: AppColors.secondaryTextAccessible,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextField(
+            controller: _controller,
+            enabled: !widget.disabled,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Custom amount (PHP)',
+              prefixText: '₱ ',
+              hintText:
+                  '${(minCentavos / 100).toStringAsFixed(2)} – ${(maxCentavos / 100).toStringAsFixed(2)}',
+              errorText: result.error,
+              filled: true,
+              fillColor: AppColors.surface,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(AppRadius.small),
+              ),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          if (validCentavos != null && remainingCentavos != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              remainingCentavos == 0
+                  ? 'Settles the full booking amount now. No remaining balance after this payment.'
+                  : 'Remaining after payment: ${_peso(remainingCentavos / 100)}${widget.request.isCustomerPaidFee ? ' (₱0.00 FEASTA fee)' : ''}',
+              style: AppTypography.bodySmall.copyWith(
+                color: AppColors.secondaryTextAccessible,
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          FeastaSecondaryButton(
+            label: validCentavos != null
+                ? 'Pay custom amount · ${_peso(validCentavos / 100)}'
+                : 'Pay custom amount',
+            loadingLabel: 'Preparing secure checkout',
+            isLoading: widget.isLoading && _submittingCustom,
+            icon: const Icon(Icons.payment_rounded),
+            onPressed: widget.disabled || validCentavos == null
+                ? null
+                : () {
+                    setState(() => _submittingCustom = true);
+                    final option = CustomerPaymentOption(
+                      choice: validCentavos == maxCentavos
+                          ? CustomerPaymentChoice.full
+                          : CustomerPaymentChoice.minimum,
+                      amountInCentavos: validCentavos,
+                      isCustomAmount: true,
+                    );
+                    widget.onPay(widget.request, option);
+                  },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SecureCheckoutNotice extends StatelessWidget {
   const _SecureCheckoutNotice();
 
@@ -1146,8 +1346,23 @@ class _DetailRow extends StatelessWidget {
 
 String _checkoutErrorMessage(Object error) {
   if (error is FirebaseFunctionsException &&
+      error.code == 'invalid-argument') {
+    final details = error.details;
+    if (details is Map) {
+      if (details['reason'] == 'custom_amount_below_deposit') {
+        return 'Custom payment amount cannot be below the required deposit amount.';
+      }
+      if (details['reason'] == 'custom_amount_above_full') {
+        return 'Custom payment amount cannot exceed the full payment amount.';
+      }
+    }
+  }
+  if (error is FirebaseFunctionsException &&
       error.code == 'failed-precondition') {
     final details = error.details;
+    if (details is Map && details['reason'] == 'custom_amount_not_allowed') {
+      return 'Custom payment amount is not enabled for this booking.';
+    }
     if (details is Map &&
         details['reason'] == 'initial_payment_reservation_unavailable') {
       final issues = details['issues'];

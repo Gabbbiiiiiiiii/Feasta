@@ -56,4 +56,5 @@ export type SaveProviderDiscountPayload = {
   maxBookings: number | null;
   targetPackageIds: string[];
   targetAddonIds: string[];
+  reactivate?: boolean;
 };

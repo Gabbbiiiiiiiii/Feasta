@@ -44,6 +44,10 @@ export type CustomerBookingProviderRequest = {
   lifecycle?: import("@/lib/presentation/booking-lifecycle").LifecycleEvidence;
   bookingPolicy?: import("@/lib/payments/booking-policy-v3-presentation").BookingPolicyPresentation | null;
   checkoutOptions: CustomerBookingPaymentOption[];
+  customPaymentBounds?: {
+    minInCentavos: number;
+    maxInCentavos: number;
+  } | null;
   initialPaymentExplanation?: string | null;
   balanceEnforcement?: {label: string; explanation: string | null} | null;
   id: string;

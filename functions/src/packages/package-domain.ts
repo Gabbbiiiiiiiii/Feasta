@@ -87,6 +87,8 @@ export type PackageInput = {
 
   fullPaymentAllowed?: boolean;
 
+  customAmountAllowed?: boolean;
+
   depositPercentage: number;
 
   balanceDueDaysBeforeEvent:
@@ -1178,6 +1180,7 @@ function parsePackagePaymentTerms(
   paymentPolicy:
     PackagePaymentPolicy | null;
   fullPaymentAllowed?: boolean;
+  customAmountAllowed?: boolean;
   depositPercentage: number;
   balanceDueDaysBeforeEvent:
     number | null;
@@ -1239,6 +1242,16 @@ function parsePackagePaymentTerms(
   }
 
   if (
+    data.customAmountAllowed !== undefined &&
+    typeof data.customAmountAllowed !== "boolean"
+  ) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Custom-amount availability must be a boolean.",
+    );
+  }
+
+  if (
     paymentPolicy ===
     "full_payment"
   ) {
@@ -1246,6 +1259,12 @@ function parsePackagePaymentTerms(
       throw new HttpsError(
         "invalid-argument",
         "Full-payment packages must allow full payment.",
+      );
+    }
+    if (data.customAmountAllowed === true) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Custom payment amount requires Down Payment to set the minimum deposit.",
       );
     }
     const depositPercentage =
@@ -1379,6 +1398,9 @@ function parsePackagePaymentTerms(
     paymentPolicy,
     ...(typeof data.fullPaymentAllowed === "boolean"
       ? {fullPaymentAllowed: data.fullPaymentAllowed}
+      : {}),
+    ...(typeof data.customAmountAllowed === "boolean"
+      ? {customAmountAllowed: data.customAmountAllowed}
       : {}),
     depositPercentage,
     balanceDueDaysBeforeEvent,

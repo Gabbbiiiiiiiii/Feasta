@@ -4,6 +4,7 @@ import {
 
 import {
   parseInitialPaymentChoice,
+  parseStoredCustomInitialAmountInCentavos,
   paymentIdForProviderRequestChoice,
   providerPaymentObligationForChoice,
   type CustomerPaymentChoice,
@@ -452,6 +453,9 @@ export function resolveProviderRequestSettlement(
     throw settlementInvalid();
   }
 
+  const customInitialAmountInCentavos =
+    optionalStoredCustomInitialAmount(providerRequest);
+
   const initialObligation =
     providerPaymentObligationForChoice({
       financialSnapshot:
@@ -460,6 +464,8 @@ export function resolveProviderRequestSettlement(
 
       paymentChoice:
         initialChoice,
+
+      customInitialAmountInCentavos,
     });
 
   if (!initialObligation) {
@@ -472,9 +478,13 @@ export function resolveProviderRequestSettlement(
    * would make a valid zero-balance request
    * unreadable.
    */
+  const effectiveRemainingBalance =
+    customInitialAmountInCentavos !== null
+      ? financial.grossAmountInCentavos - customInitialAmountInCentavos
+      : financial.remainingBalanceInCentavos;
+
   const balanceObligation =
-    financial
-      .remainingBalanceInCentavos > 0
+    effectiveRemainingBalance > 0
       ? providerPaymentObligationForChoice({
           financialSnapshot:
             providerRequest
@@ -482,6 +492,8 @@ export function resolveProviderRequestSettlement(
 
           paymentChoice:
             "remaining_balance",
+
+          customInitialAmountInCentavos,
         })
       : null;
 
@@ -775,6 +787,9 @@ export function providerRequestSettlementUpdateForPaymentOutcome(
     throw settlementInvalid();
   }
 
+  const customInitialAmountInCentavos =
+    optionalStoredCustomInitialAmount(providerRequest);
+
   const initialObligation =
     providerPaymentObligationForChoice({
       financialSnapshot:
@@ -783,6 +798,8 @@ export function providerRequestSettlementUpdateForPaymentOutcome(
 
       paymentChoice:
         initialChoice,
+
+      customInitialAmountInCentavos,
     });
 
   if (!initialObligation) {
@@ -877,6 +894,8 @@ export function providerRequestSettlementUpdateForPaymentOutcome(
 
         paymentChoice:
           "remaining_balance",
+
+        customInitialAmountInCentavos,
       });
 
     if (!balanceObligation) {
@@ -962,6 +981,9 @@ function validatePayment(
       CustomerPaymentChoice;
   },
 ): "settled" | "unresolved" | "not_settled" {
+  const customInitialAmountInCentavos =
+    optionalStoredCustomInitialAmount(input.providerRequest);
+
   const obligation =
     providerPaymentObligationForChoice({
       financialSnapshot:
@@ -970,6 +992,8 @@ function validatePayment(
 
       paymentChoice:
         input.paymentChoice,
+
+      customInitialAmountInCentavos,
     });
 
   if (!obligation) {
@@ -1127,6 +1151,16 @@ function optionalStoredId(
   }
 
   return value;
+}
+
+function optionalStoredCustomInitialAmount(
+  providerRequest: UnknownRecord,
+): number | null {
+  try {
+    return parseStoredCustomInitialAmountInCentavos(providerRequest);
+  } catch {
+    throw settlementInvalid();
+  }
 }
 
 function settlementInvalid(): Error {

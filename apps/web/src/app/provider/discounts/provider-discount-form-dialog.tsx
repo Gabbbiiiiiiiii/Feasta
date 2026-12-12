@@ -8,7 +8,7 @@ import {
   MIN_DISCOUNTED_SUBTOTAL_CENTAVOS,
   type ProviderDiscountType,
 } from "@feasta/shared-types";
-import {AlertCircle, Check, Percent, Tag} from "lucide-react";
+import {AlertCircle, Check, Info, Percent, Tag} from "lucide-react";
 import {useId, useMemo, useState, type FormEvent} from "react";
 
 import {Button} from "@/components/ui/button";
@@ -62,7 +62,7 @@ export function manilaDateTimeInputToIso(value: string): string | null {
   return new Date(utcMs).toISOString();
 }
 
-function offeringHasOtherActiveConflict(
+export function offeringHasOtherActiveConflict(
   offering: ProviderDiscountableOffering,
   editingDiscountId: string | null,
   nowMs: number,
@@ -93,10 +93,14 @@ function safeCallableMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+export type ProviderDiscountFormMode = "create" | "edit" | "reactivate";
+
 export function ProviderDiscountFormDialog({
   open,
   onOpenChange,
   editing,
+  mode,
+  reactivateReason,
   packages,
   addons,
   onSaved,
@@ -104,10 +108,16 @@ export function ProviderDiscountFormDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editing: ProviderDiscountRecord | null;
+  mode?: ProviderDiscountFormMode;
+  reactivateReason?: string | null;
   packages: readonly ProviderDiscountableOffering[];
   addons: readonly ProviderDiscountableOffering[];
   onSaved: (message: string) => void;
 }) {
+  const effectiveMode: ProviderDiscountFormMode =
+    mode ?? (editing ? "edit" : "create");
+  const isReactivating = effectiveMode === "reactivate" && Boolean(editing);
+
   const titleId = useId();
   const valueId = useId();
   const startsId = useId();
@@ -144,12 +154,29 @@ export function ProviderDiscountFormDialog({
       ? String(editing.maxBookings)
       : "",
   );
-  const [selectedPackageIds, setSelectedPackageIds] = useState<string[]>(() =>
-    editing ? [...editing.targetPackageIds] : [],
-  );
-  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>(() =>
-    editing ? [...editing.targetAddonIds] : [],
-  );
+  const [selectedPackageIds, setSelectedPackageIds] = useState<string[]>(() => {
+    if (!editing) return [];
+    const eligibleIds = new Set(
+      packages
+        .filter(
+          (pkg) => !offeringHasOtherActiveConflict(pkg, editing.id, nowMs).conflict,
+        )
+        .map((pkg) => pkg.id),
+    );
+    return editing.targetPackageIds.filter((id) => eligibleIds.has(id));
+  });
+  const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>(() => {
+    if (!editing) return [];
+    const eligibleIds = new Set(
+      addons
+        .filter(
+          (addon) =>
+            !offeringHasOtherActiveConflict(addon, editing.id, nowMs).conflict,
+        )
+        .map((addon) => addon.id),
+    );
+    return editing.targetAddonIds.filter((id) => eligibleIds.has(id));
+  });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -182,11 +209,16 @@ export function ProviderDiscountFormDialog({
     ) {
       return {valid: false, value: null as number | null};
     }
-    if (editing && n < editing.usedBookings) {
-      return {valid: false, value: n};
+    if (editing) {
+      if (isReactivating && n <= editing.usedBookings) {
+        return {valid: false, value: n};
+      }
+      if (n < editing.usedBookings) {
+        return {valid: false, value: n};
+      }
     }
     return {valid: true, value: n};
-  }, [maxBookingsInput, editing]);
+  }, [maxBookingsInput, editing, isReactivating]);
 
   const selectedOfferings = useMemo(() => {
     const pkgSet = new Set(selectedPackageIds);
@@ -247,8 +279,13 @@ export function ProviderDiscountFormDialog({
       return "End date and time must be in the future.";
     }
     if (!parsedMaxBookings.valid) {
-      if (editing && parsedMaxBookings.value !== null && parsedMaxBookings.value < editing.usedBookings) {
-        return `Maximum bookings cannot be lower than ${editing.usedBookings} already used.`;
+      if (editing && parsedMaxBookings.value !== null) {
+        if (isReactivating && parsedMaxBookings.value <= editing.usedBookings) {
+          return `Maximum bookings must be greater than ${editing.usedBookings} already used, or left blank for unlimited, to activate this promo again.`;
+        }
+        if (parsedMaxBookings.value < editing.usedBookings) {
+          return `Maximum bookings cannot be lower than ${editing.usedBookings} already used.`;
+        }
       }
       return `Maximum bookings must be between 1 and ${MAX_DISCOUNT_BOOKINGS_CAP}, or left blank for unlimited.`;
     }
@@ -268,6 +305,7 @@ export function ProviderDiscountFormDialog({
     endsAtInput,
     parsedMaxBookings,
     editing,
+    isReactivating,
     selectedPackageIds,
     selectedAddonIds,
     fixedOverflowItems,
@@ -340,8 +378,13 @@ export function ProviderDiscountFormDialog({
         await updateProviderDiscount({
           discountId: editing.id,
           ...payload,
+          ...(isReactivating ? {reactivate: true} : {}),
         });
-        onSaved(`Updated "${payload.title}".`);
+        onSaved(
+          isReactivating
+            ? `Activated "${payload.title}" again.`
+            : `Updated "${payload.title}".`,
+        );
       } else {
         await createProviderDiscount(payload);
         onSaved(`Created "${payload.title}".`);
@@ -368,16 +411,30 @@ export function ProviderDiscountFormDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            {editing ? "Edit discount promo" : "Create discount promo"}
+            {isReactivating
+              ? "Activate discount again"
+              : editing
+                ? "Edit discount promo"
+                : "Create discount promo"}
           </DialogTitle>
           <DialogDescription>
-            Discounts apply automatically during the promo dates based on when
-            the customer submits their booking. Existing bookings always keep
-            the price they booked at.
+            {isReactivating
+              ? "Review the promo dates, booking limit, and offerings before making this discount active again. Existing bookings always keep the price they booked at."
+              : "Discounts apply automatically during the promo dates based on when the customer submits their booking. Existing bookings always keep the price they booked at."}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="grid gap-5 pt-2">
+          {isReactivating && reactivateReason ? (
+            <div
+              role="note"
+              className="flex items-start gap-2.5 rounded-xl border border-info/25 bg-info-subtle p-3 text-sm text-info"
+            >
+              <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span>{reactivateReason}</span>
+            </div>
+          ) : null}
+
           {submitError ? (
             <div
               role="alert"
@@ -509,7 +566,16 @@ export function ProviderDiscountFormDialog({
               <Input
                 id={capId}
                 type="number"
-                min={editing ? Math.max(1, editing.usedBookings) : 1}
+                min={
+                  editing
+                    ? Math.max(
+                        1,
+                        isReactivating
+                          ? editing.usedBookings + 1
+                          : editing.usedBookings,
+                      )
+                    : 1
+                }
                 max={MAX_DISCOUNT_BOOKINGS_CAP}
                 step={1}
                 value={maxBookingsInput}
@@ -814,9 +880,19 @@ export function ProviderDiscountFormDialog({
               type="submit"
               disabled={Boolean(validationError) || submitting}
               loading={submitting}
-              loadingLabel={editing ? "Saving changes…" : "Creating promo…"}
+              loadingLabel={
+                isReactivating
+                  ? "Activating promo…"
+                  : editing
+                    ? "Saving changes…"
+                    : "Creating promo…"
+              }
             >
-              {editing ? "Save changes" : "Create discount"}
+              {isReactivating
+                ? "Activate discount"
+                : editing
+                  ? "Save changes"
+                  : "Create discount"}
             </Button>
           </div>
         </form>

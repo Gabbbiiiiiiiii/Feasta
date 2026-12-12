@@ -124,7 +124,7 @@ function CustomerBookingDetailsDrawer({
     onOpenChange(nextOpen);
   };
 
-  const startCheckout = async (providerRequestId: string, paymentChoice: CustomerPaymentChoice) => {
+  const startCheckout = async (providerRequestId: string, paymentChoice: CustomerPaymentChoice, customAmountInCentavos?: number) => {
     if (checkoutInFlightRef.current) return;
 
     checkoutInFlightRef.current = true;
@@ -133,7 +133,7 @@ function CustomerBookingDetailsDrawer({
     setPaymentError(undefined);
 
     try {
-      const checkout = await createCustomerPaymentCheckout(providerRequestId, paymentChoice);
+      const checkout = await createCustomerPaymentCheckout(providerRequestId, paymentChoice, customAmountInCentavos);
       redirectToCustomerPaymentCheckout(checkout);
     } catch (error: unknown) {
       setPaymentError(paymentErrorMessage(error));
@@ -191,7 +191,7 @@ function CustomerBookingDetailsDrawer({
             paymentRequestId={paymentRequestId}
             paymentRequestChoice={paymentRequestChoice}
             paymentError={paymentError}
-            onPay={(providerRequestId, paymentChoice) => void startCheckout(providerRequestId, paymentChoice)}
+            onPay={(providerRequestId, paymentChoice, customAmountInCentavos) => void startCheckout(providerRequestId, paymentChoice, customAmountInCentavos)}
             onArrangementUpdated={() => loadDetails(true)}
           />
         </>
@@ -212,7 +212,7 @@ function BookingDetailsContent({
   paymentRequestId: string | null;
   paymentRequestChoice: CustomerPaymentChoice | null;
   paymentError?: string;
-  onPay: (providerRequestId: string, paymentChoice: CustomerPaymentChoice) => void;
+  onPay: (providerRequestId: string, paymentChoice: CustomerPaymentChoice, customAmountInCentavos?: number) => void;
   onArrangementUpdated?: () => void | Promise<void>;
 }) {
   const {booking} = details;

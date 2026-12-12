@@ -6,7 +6,10 @@ import {createProviderPackageOfferDraft} from "@/app/provider/packages/provider-
 import {PackagePaymentTerms, PackagePaymentTermsBadge, PackagePaymentTermsCardHint} from "@/components/shared/package-payment-terms";
 import {CustomerBookingPaymentAction} from "@/components/customer/bookings/customer-booking-payment-action";
 import {customerInitialPaymentEligibility} from "@/lib/customer/bookings/customer-booking-initial-payment-eligibility";
-import {customerBookingCheckoutOptions} from "@/lib/customer/bookings/customer-booking-checkout-options";
+import {
+  customerBookingCheckoutOptions,
+  customerBookingCustomPaymentBounds,
+} from "@/lib/customer/bookings/customer-booking-checkout-options";
 import {providerInitialPaymentPresentation} from "@/lib/provider/requests/provider-request-payment-presentation";
 import type {CustomerBookingDetails} from "@/lib/customer/bookings/customer-booking-types";
 import type {ProviderPackage} from "@/lib/provider/provider-package-client";
@@ -136,16 +139,54 @@ describe("ProviderPackageForm multi-select payment options", () => {
     expect(screen.getByRole("checkbox", {name: "Full Payment"})).not.toBeChecked();
     expect(downBox).not.toBeChecked();
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Select at least one payment option: Full Payment, Down Payment, or both.",
+      "Select at least one payment option: Full Payment, Down Payment, or Custom Amount.",
     );
 
     fireEvent.click(screen.getByRole("button", {name: "Next"}));
     expect(screen.getByRole("heading", {name: "Step 2: Pricing & capacity"})).toBeVisible();
 
     fireEvent.click(screen.getByRole("checkbox", {name: "Full Payment"}));
-    expect(screen.queryByText("Select at least one payment option: Full Payment, Down Payment, or both.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Select at least one payment option: Full Payment, Down Payment, or Custom Amount.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Next"}));
     expect(screen.getByRole("heading", {name: "Step 3: Food menu"})).toBeVisible();
+  });
+
+  it("supports Custom Amount checkbox, automatically enables Down Payment, and saves customAmountAllowed: true", async () => {
+    const fullOnlyPkg: ProviderPackage = {
+      ...basePackage,
+      paymentPolicy: "full_payment",
+      fullPaymentAllowed: undefined,
+      customAmountAllowed: undefined,
+      depositPercentage: 100,
+      downPaymentPercentage: 100,
+    };
+    render(<ProviderPackageForm {...formProps} initialPackage={fullOnlyPkg} onSaved={vi.fn()} onCancel={vi.fn()} />);
+    advanceSteps(1);
+
+    const fullBox = screen.getByRole("checkbox", {name: "Full Payment"});
+    const downBox = screen.getByRole("checkbox", {name: "Down Payment"});
+    const customBox = screen.getByRole("checkbox", {name: "Custom Amount"});
+    expect(fullBox).toBeChecked();
+    expect(downBox).not.toBeChecked();
+    expect(customBox).not.toBeChecked();
+
+    // Selecting Custom Amount auto-enables Down Payment so the minimum deposit % can be set
+    fireEvent.click(customBox);
+    expect(customBox).toBeChecked();
+    expect(downBox).toBeChecked();
+
+    const depositInput = screen.getByLabelText(/Down payment required/);
+    fireEvent.change(depositInput, {target: {value: "30"}});
+
+    advanceSteps(3);
+    expect(screen.getByText("Full Payment, Down Payment (30%), or Custom Amount")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name: "Save as Draft"}));
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledWith(fullOnlyPkg.id, expect.objectContaining({
+      paymentPolicy: "deposit_then_balance",
+      fullPaymentAllowed: true,
+      customAmountAllowed: true,
+      depositPercentage: 30,
+    })));
   });
 });
 
@@ -227,6 +268,13 @@ describe("PackagePaymentTerms & ProviderPackageReview payment-option badges", ()
 
     rerender(<ProviderPackageReview {...common} paymentPolicy="deposit_then_balance" fullPaymentAllowed={true} />);
     expect(screen.getByText("Full Payment or Down Payment (30% + Remaining Balance)")).toBeVisible();
+
+    rerender(<ProviderPackageReview {...common} paymentPolicy="deposit_then_balance" fullPaymentAllowed={true} customAmountAllowed={true} />);
+    expect(screen.getByText("Full Payment, Down Payment (30%), or Custom Amount")).toBeVisible();
+
+    rerender(<PackagePaymentTerms source={{paymentPolicy: "deposit_then_balance", fullPaymentAllowed: true, customAmountAllowed: true, depositPercentage: 30}} />);
+    expect(screen.getByText("Down Payment, Custom Amount & Full Payment")).toBeVisible();
+    expect(screen.getByText(/any amount between the down payment and full payment/i)).toBeVisible();
   });
 });
 
@@ -352,5 +400,117 @@ describe("minimum_only eligibility, checkout options, and UI", () => {
     expect(screen.getByRole("button", {name: /Pay deposit ₱9,000\.00/})).toBeVisible();
     expect(screen.queryByRole("button", {name: /Pay full/})).not.toBeInTheDocument();
     expect(screen.queryByText("Full payment required")).not.toBeInTheDocument();
+  });
+
+  it("exposes custom payment bounds and validates customer custom amount between deposit and full payment", () => {
+    const doc = makeMinimumOnlyDoc({
+      financialSnapshot: {
+        schemaVersion: 1,
+        currency: "PHP",
+        grossAmountInCentavos: 3_000_000,
+        requiredUpfrontAmountInCentavos: 900_000,
+        remainingBalanceInCentavos: 2_100_000,
+        packagePaymentTerms: {
+          schemaVersion: 2,
+          source: "canonical_package",
+          paymentPolicy: "deposit_then_balance",
+          fullPaymentAllowed: false,
+          customAmountAllowed: true,
+          depositRateBps: 3000,
+          balanceDueDaysBeforeEvent: null,
+          balanceDueHoursBeforeEvent: 24,
+          usesLegacyPaymentTerms: false,
+        },
+      },
+    });
+    expect(
+      customerBookingCustomPaymentBounds("req_custom", doc, "waiting_for_down_payment"),
+    ).toEqual({minInCentavos: 900_000, maxInCentavos: 3_000_000});
+
+    const onPay = vi.fn();
+    const request: CustomerBookingDetails["providerRequests"][number] = {
+      id: "req_custom",
+      providerRequestId: "req_custom",
+      mainEventId: "evt_1",
+      providerId: "prov_1",
+      providerName: "Gabriel Catering",
+      type: "catering",
+      packageId: "pkg_1",
+      packageName: "Fiesta Package",
+      services: [],
+      amount: 30000,
+      downPaymentAmount: 9000,
+      remainingBalance: 21000,
+      downPaymentPercentage: 30,
+      status: "waiting_for_down_payment",
+      paymentStatus: "unpaid",
+      paymentId: null,
+      settlementStatus: null,
+      grossSettledAmountInCentavos: null,
+      outstandingAmountInCentavos: null,
+      remainingBalanceStatus: null,
+      remainingBalanceDueAt: "2027-06-18T10:00:00.000Z",
+      remainingBalanceGraceEndsAt: null,
+      rejectionReason: null,
+      cancellationReason: null,
+      requestedAt: null,
+      respondedAt: null,
+      acceptedAt: null,
+      rejectedAt: null,
+      replacementStatus: null,
+      confirmedAt: null,
+      paidAt: null,
+      refundedAt: null,
+      completedAt: null,
+      cancelledAt: null,
+      expiresAt: null,
+      reviewStatus: "not_submitted",
+      checkoutOptions: [{choice: "minimum", amount: 9000}],
+      customPaymentBounds: {minInCentavos: 900_000, maxInCentavos: 3_000_000},
+      initialPaymentExplanation: null,
+      arrangedPayment: null,
+    };
+
+    render(
+      <CustomerBookingPaymentAction
+        request={request}
+        bookingId="evt_1"
+        paymentRequestId={null}
+        paymentRequestChoice={null}
+        onPay={onPay}
+      />,
+    );
+
+    const input = screen.getByLabelText("Custom amount (PHP)");
+    const submitBtn = screen.getByRole("button", {name: /Pay custom amount/i});
+    expect(submitBtn).toBeDisabled();
+
+    // Below deposit amount -> rejected
+    fireEvent.change(input, {target: {value: "8999.99"}});
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Amount cannot be below the required deposit of ₱9,000.00.",
+    );
+    expect(submitBtn).toBeDisabled();
+
+    // Above full payment amount -> rejected
+    fireEvent.change(input, {target: {value: "30000.01"}});
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Amount cannot exceed the full payment amount of ₱30,000.00.",
+    );
+    expect(submitBtn).toBeDisabled();
+
+    // Valid custom amount between deposit and full -> enables button and sends minimum + centavos
+    fireEvent.change(input, {target: {value: "15000"}});
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/Remaining after payment: ₱15,000\.00/)).toBeVisible();
+    expect(submitBtn).toBeEnabled();
+    fireEvent.click(submitBtn);
+    expect(onPay).toHaveBeenCalledWith("req_custom", "minimum", 1_500_000);
+
+    // Valid custom amount equal to full -> sends full + centavos
+    fireEvent.change(input, {target: {value: "30000"}});
+    expect(screen.getByText(/Settles the full booking amount now/)).toBeVisible();
+    fireEvent.click(submitBtn);
+    expect(onPay).toHaveBeenCalledWith("req_custom", "full", 3_000_000);
   });
 });

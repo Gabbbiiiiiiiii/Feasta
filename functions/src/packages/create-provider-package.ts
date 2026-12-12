@@ -60,6 +60,7 @@ const ALLOWED_FIELDS = [
   "themeOptions",
   "paymentPolicy",
   "fullPaymentAllowed",
+  "customAmountAllowed",
   "depositPercentage",
   "balanceDueDaysBeforeEvent",
   "downPaymentPercentage",
@@ -289,6 +290,10 @@ export const createProviderPackage = onCall(
             ...(validated.paymentPolicy === "deposit_then_balance" &&
               validated.fullPaymentAllowed !== undefined
               ? {fullPaymentAllowed: validated.fullPaymentAllowed}
+              : {}),
+            ...(validated.paymentPolicy === "deposit_then_balance" &&
+              validated.customAmountAllowed !== undefined
+              ? {customAmountAllowed: validated.customAmountAllowed}
               : {}),
 
             depositPercentage:

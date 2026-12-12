@@ -323,9 +323,18 @@ export async function executeUpdateProviderDiscount(
   if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
     throw new HttpsError("invalid-argument", "Discount details are required.");
   }
-  const discountId = requireDiscountId((rawInput as Record<string, unknown>).discountId);
+  const rawRecord = rawInput as Record<string, unknown>;
+  const discountId = requireDiscountId(rawRecord.discountId);
+  if (
+    rawRecord.reactivate !== undefined &&
+    typeof rawRecord.reactivate !== "boolean"
+  ) {
+    throw new HttpsError("invalid-argument", "Invalid reactivate flag.");
+  }
+  const reactivate = rawRecord.reactivate === true;
   const input = validateProviderDiscountPayload(rawInput, now, {
     allowDiscountIdField: true,
+    allowReactivateField: true,
   });
   const nowMs = now.getTime();
 
@@ -347,10 +356,13 @@ export async function executeUpdateProviderDiscount(
       throw new HttpsError("permission-denied", "You do not own this discount.");
     }
     const existingStatus = parseProviderDiscountStoredStatus(existing.status);
-    if (!existingStatus || existingStatus === "ended") {
+    if (!existingStatus) {
+      throw new HttpsError("failed-precondition", "Discount status is invalid.");
+    }
+    if (existingStatus === "ended" && !reactivate) {
       throw new HttpsError(
         "failed-precondition",
-        "Ended discounts cannot be edited. Create a new promo instead.",
+        "Ended discounts must be reactivated when saving changes.",
       );
     }
 
@@ -360,6 +372,12 @@ export async function executeUpdateProviderDiscount(
       existing.usedBookings >= 0
         ? existing.usedBookings
         : 0;
+    if (reactivate && input.maxBookings !== null && input.maxBookings <= usedBookings) {
+      throw new HttpsError(
+        "invalid-argument",
+        `Maximum bookings must be greater than the ${usedBookings} booking(s) already using this promo, or left blank for unlimited, to activate it again.`,
+      );
+    }
     if (input.maxBookings !== null && input.maxBookings < usedBookings) {
       throw new HttpsError(
         "invalid-argument",
@@ -422,8 +440,12 @@ export async function executeUpdateProviderDiscount(
       ),
     ];
 
+    const nextStatus: ProviderDiscountStoredStatus = reactivate
+      ? "active"
+      : existingStatus;
+
     const shouldMirror =
-      existingStatus === "active" &&
+      nextStatus === "active" &&
       (input.maxBookings === null || usedBookings < input.maxBookings);
 
     const mirror = shouldMirror
@@ -450,6 +472,7 @@ export async function executeUpdateProviderDiscount(
       targetPackageIds: input.targetPackageIds,
       targetAddonIds: input.targetAddonIds,
       maxBookings: input.maxBookings,
+      ...(reactivate ? {status: "active", endedAt: null} : {}),
       updatedAt: serverTimestamp(),
     });
 
@@ -493,7 +516,7 @@ export async function executeUpdateProviderDiscount(
     writeAuditLogInTransaction(transaction, {
       actorId: actorUid,
       actorRole: USER_ROLES.provider,
-      action: "provider_discount.update",
+      action: reactivate ? "provider_discount.reactivate" : "provider_discount.update",
       targetCollection: COLLECTIONS.providerDiscounts,
       targetId: discountId,
       metadata: {
@@ -502,10 +525,11 @@ export async function executeUpdateProviderDiscount(
         targetPackageCount: input.targetPackageIds.length,
         targetAddonCount: input.targetAddonIds.length,
         maxBookings: input.maxBookings,
+        ...(reactivate ? {previousStatus: existingStatus, viaUpdate: true} : {}),
       },
     });
 
-    return {discountId, status: existingStatus};
+    return {discountId, status: nextStatus};
   });
 }
 
@@ -521,7 +545,12 @@ export async function executeSetProviderDiscountStatus(
   const data = rawInput as Record<string, unknown>;
   const discountId = requireDiscountId(data.discountId);
   const action = data.action;
-  if (action !== "pause" && action !== "resume" && action !== "end") {
+  if (
+    action !== "pause" &&
+    action !== "resume" &&
+    action !== "end" &&
+    action !== "reactivate"
+  ) {
     throw new HttpsError("invalid-argument", "Unsupported discount status action.");
   }
   const nowMs = now.getTime();
@@ -601,12 +630,22 @@ export async function executeSetProviderDiscountStatus(
       return {discountId, status: nextStatus};
     }
 
-    // Resume action
-    if (existingStatus !== "paused") {
+    // Resume or Reactivate action
+    const isReactivate = action === "reactivate";
+    if (isReactivate) {
+      if (existingStatus !== "ended") {
+        throw new HttpsError(
+          "failed-precondition",
+          existingStatus === "paused"
+            ? "Paused discounts should be resumed instead."
+            : "This discount is already active.",
+        );
+      }
+    } else if (existingStatus !== "paused") {
       throw new HttpsError(
         "failed-precondition",
         existingStatus === "ended"
-          ? "Ended discounts cannot be resumed."
+          ? "Ended discounts must be reactivated instead of resumed."
           : "This discount is already active.",
       );
     }
@@ -621,7 +660,9 @@ export async function executeSetProviderDiscountStatus(
     if (endsAt.getTime() <= nowMs) {
       throw new HttpsError(
         "failed-precondition",
-        "This discount has already expired. Update the end date or create a new promo.",
+        isReactivate
+          ? "This discount has already expired. Update the end date to make it active again."
+          : "This discount has already expired. Update the end date or create a new promo.",
       );
     }
 
@@ -640,7 +681,9 @@ export async function executeSetProviderDiscountStatus(
     if (maxBookings !== null && usedBookings >= maxBookings) {
       throw new HttpsError(
         "failed-precondition",
-        "This discount has already reached its maximum bookings limit.",
+        isReactivate
+          ? "This discount has already reached its maximum bookings limit. Increase the booking limit to make it active again."
+          : "This discount has already reached its maximum bookings limit.",
       );
     }
 
@@ -668,7 +711,7 @@ export async function executeSetProviderDiscountStatus(
     });
 
     const targetsToMirror: DocumentReference<DocumentData>[] = [];
-    const validateResumeSnap = (
+    const validateActivationSnap = (
       targetType: ProviderDiscountTargetType,
       targetId: string,
       snap: DocumentSnapshot<DocumentData>,
@@ -679,12 +722,29 @@ export async function executeSetProviderDiscountStatus(
         targetType === "package"
           ? targetData.status === "published" &&
             targetData.isActive === true &&
+            targetData.isPublished === true &&
             targetData.isDeleted !== true
           : targetData.status === "published" &&
             targetData.isActive === true &&
+            targetData.isPublished === true &&
             targetData.isAvailable === true &&
             targetData.isDeleted !== true;
       if (!published) return;
+
+      const name =
+        typeof targetData.name === "string" && targetData.name.trim()
+          ? targetData.name.trim()
+          : targetId;
+
+      const minSubtotal = minimumOfferingSubtotalInCentavos(targetType, targetData);
+      if (minSubtotal === null) return;
+      if (discountType === "fixed_amount" && discountAmountInCentavos !== null) {
+        assertFixedDiscountFitsOffering({
+          targetName: name,
+          minSubtotalInCentavos: minSubtotal,
+          discountAmountInCentavos,
+        });
+      }
 
       const overlap = hasConflictingActiveOfferingDiscount(
         targetData,
@@ -692,23 +752,26 @@ export async function executeSetProviderDiscountStatus(
         nowMs,
       );
       if (overlap.conflict) {
-        const name =
-          typeof targetData.name === "string" && targetData.name.trim()
-            ? targetData.name.trim()
-            : targetId;
         throw new HttpsError(
           "failed-precondition",
-          `Cannot resume because "${name}" now belongs to another promo ("${overlap.existingTitle ?? "Existing promo"}"). Edit this promo's targets first.`,
+          isReactivate
+            ? `Cannot reactivate because "${name}" now belongs to another promo ("${overlap.existingTitle ?? "Existing promo"}"). Update this promo's offerings or end the other promo first.`
+            : `Cannot resume because "${name}" now belongs to another promo ("${overlap.existingTitle ?? "Existing promo"}"). Edit this promo's targets first.`,
+          {
+            reason: "offering_discount_overlap",
+            conflictingTargetId: targetId,
+            conflictingDiscountId: overlap.existingDiscountId,
+          },
         );
       }
       targetsToMirror.push(snap.ref);
     };
 
     pkgSnaps.forEach((snap, idx) =>
-      validateResumeSnap("package", pkgIds[idx], snap),
+      validateActivationSnap("package", pkgIds[idx], snap),
     );
     addonSnaps.forEach((snap, idx) =>
-      validateResumeSnap("addon", addonIds[idx], snap),
+      validateActivationSnap("addon", addonIds[idx], snap),
     );
 
     if (targetsToMirror.length === 0) {
@@ -720,6 +783,7 @@ export async function executeSetProviderDiscountStatus(
 
     transaction.update(discountRef, {
       status: "active",
+      ...(isReactivate ? {endedAt: null} : {}),
       updatedAt: serverTimestamp(),
     });
     for (const ref of targetsToMirror) {
@@ -729,7 +793,9 @@ export async function executeSetProviderDiscountStatus(
     writeAuditLogInTransaction(transaction, {
       actorId: actorUid,
       actorRole: USER_ROLES.provider,
-      action: "provider_discount.resume",
+      action: isReactivate
+        ? "provider_discount.reactivate"
+        : "provider_discount.resume",
       targetCollection: COLLECTIONS.providerDiscounts,
       targetId: discountId,
       metadata: {providerId: provider.providerId},
@@ -743,6 +809,7 @@ export async function executeDeleteProviderDiscount(
   firestore: Firestore,
   actorUid: string,
   rawInput: unknown,
+  now: Date = new Date(),
 ): Promise<{discountId: string; deleted: true}> {
   if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) {
     throw new HttpsError("invalid-argument", "Discount ID is required.");
@@ -766,15 +833,21 @@ export async function executeDeleteProviderDiscount(
     if (existing.providerId !== provider.providerId) {
       throw new HttpsError("permission-denied", "You do not own this discount.");
     }
+    const existingStatus = parseProviderDiscountStoredStatus(existing.status);
+    const endsAt = readTimestampDate(existing.endsAt);
+    const isEndedOrExpired =
+      existingStatus === "ended" ||
+      (endsAt !== null && endsAt.getTime() <= now.getTime());
+
     const usedBookings =
       typeof existing.usedBookings === "number" &&
       Number.isSafeInteger(existing.usedBookings)
         ? existing.usedBookings
         : 0;
-    if (usedBookings > 0) {
+    if (usedBookings > 0 && !isEndedOrExpired) {
       throw new HttpsError(
         "failed-precondition",
-        "Discounts already used by bookings cannot be deleted. End the promo instead to preserve booking records.",
+        "Active or paused discounts already used by bookings cannot be deleted. End the promo first, then delete it if you no longer need it.",
       );
     }
 
@@ -814,7 +887,11 @@ export async function executeDeleteProviderDiscount(
       action: "provider_discount.delete",
       targetCollection: COLLECTIONS.providerDiscounts,
       targetId: discountId,
-      metadata: {providerId: provider.providerId},
+      metadata: {
+        providerId: provider.providerId,
+        previousStatus: existingStatus,
+        usedBookings,
+      },
     });
 
     return {discountId, deleted: true};

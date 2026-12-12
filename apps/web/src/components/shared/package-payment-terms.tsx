@@ -7,6 +7,7 @@ import {createPortal} from "react-dom";
 type PackagePaymentTermsSource = {
   paymentPolicy?: "full_payment" | "deposit_then_balance" | null;
   fullPaymentAllowed?: boolean | null;
+  customAmountAllowed?: boolean | null;
   depositPercentage?: number | null;
   balanceDueDaysBeforeEvent?: number | null;
 };
@@ -14,6 +15,7 @@ type PackagePaymentTermsSource = {
 type PaymentTermsModel = {
   deposit: boolean;
   bothAllowed: boolean;
+  customAmountAllowed: boolean;
   timing: string;
   depositDetail: string;
 };
@@ -25,11 +27,26 @@ function paymentTermsModel(source: PackagePaymentTermsSource): PaymentTermsModel
   return {
     deposit,
     bothAllowed: deposit && source.fullPaymentAllowed === true,
+    customAmountAllowed: deposit && source.customAmountAllowed === true,
     timing: days != null && days !== 1 ? String(days) + " days" : "24 hours",
     depositDetail: source.depositPercentage != null
       ? "Pay " + String(source.depositPercentage) + "% first, then the remaining balance"
       : "Pay a down payment first, then the remaining balance",
   };
+}
+
+function policyBadgeLabel(model: PaymentTermsModel, depositPrefix = ""): string {
+  if (!model.deposit) return depositPrefix ? "Full Payment" : "Full payment";
+  if (model.bothAllowed && model.customAmountAllowed) {
+    return `${depositPrefix}Down Payment, Custom Amount & Full Payment`;
+  }
+  if (model.customAmountAllowed) {
+    return `${depositPrefix}Down Payment & Custom Amount`;
+  }
+  if (model.bothAllowed) {
+    return `${depositPrefix}Down Payment & Full Payment`;
+  }
+  return `${depositPrefix}Down Payment`;
 }
 
 function PaymentTermsDetails({
@@ -54,6 +71,13 @@ function PaymentTermsDetails({
           <span aria-hidden="true"> &middot; </span>
           <dd className="inline">{model.depositDetail}</dd>
         </div>
+        {model.customAmountAllowed ? (
+          <div>
+            <dt className="inline font-semibold text-foreground">Custom amount</dt>
+            <span aria-hidden="true"> &middot; </span>
+            <dd className="inline">Customers may pay any amount between the down payment and full payment</dd>
+          </div>
+        ) : null}
         {model.bothAllowed ? (
           <div>
             <dt className="inline font-semibold text-foreground">Full payment</dt>
@@ -75,6 +99,12 @@ function PaymentTermsDetails({
         <dt className="font-semibold text-foreground">Down payment</dt>
         <dd className="leading-5">{model.depositDetail}</dd>
       </div>
+      {model.customAmountAllowed ? (
+        <div className="grid gap-0.5">
+          <dt className="font-semibold text-foreground">Custom amount</dt>
+          <dd className="leading-5">Customers may pay any amount between the down payment and full payment</dd>
+        </div>
+      ) : null}
       {model.bothAllowed ? (
         <div className="grid gap-0.5">
           <dt className="font-semibold text-foreground">Full payment</dt>
@@ -110,7 +140,7 @@ export function PackagePaymentTerms({
       aria-label="Payment terms"
     >
       <span className="w-fit rounded-full border border-border bg-white px-2.5 py-0.5 text-[11px] font-semibold text-primary-strong">
-        {model.bothAllowed ? "Down Payment & Full Payment" : model.deposit ? "Down Payment" : "Full payment"}
+        {policyBadgeLabel(model)}
       </span>
       <PaymentTermsDetails model={model} compact={compact} />
     </div>
@@ -126,11 +156,9 @@ export function PackagePaymentTermsBadge({source}: {source: PackagePaymentTermsS
     model.deposit && source.depositPercentage != null
       ? `${String(source.depositPercentage)}% `
       : "";
-  const label = model.bothAllowed
-    ? `${depositPrefix}Down Payment & Full Payment`
-    : model.deposit
-      ? `${depositPrefix}Down Payment`
-      : "Full Payment";
+  const label = model.deposit
+    ? policyBadgeLabel(model, depositPrefix)
+    : "Full Payment";
 
   return (
     <div className="pt-1" aria-label="Payment terms">
@@ -228,11 +256,7 @@ export function PackagePaymentTermsCardHint({
 
   if (!model) return null;
 
-  const policyLabel = model.bothAllowed
-    ? "Down Payment & Full Payment"
-    : model.deposit
-      ? "Down Payment"
-      : "Full payment";
+  const policyLabel = policyBadgeLabel(model);
 
   return (
     <div

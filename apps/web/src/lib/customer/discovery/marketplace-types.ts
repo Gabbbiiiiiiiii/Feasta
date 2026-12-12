@@ -35,6 +35,7 @@ export type PublicPackage = {
   price: number | null;
   paymentPolicy?: "full_payment" | "deposit_then_balance" | null;
   fullPaymentAllowed?: boolean | null;
+  customAmountAllowed?: boolean | null;
   depositPercentage?: number | null;
   balanceDueDaysBeforeEvent?: number | null;
   serviceOptions?: PackageServiceOptions;

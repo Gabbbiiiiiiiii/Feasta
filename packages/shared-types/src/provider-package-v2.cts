@@ -275,7 +275,7 @@ export interface PackageEditorProgressV2 {
   decorInclusions?:string[]; furnitureInclusions?:string[]; equipmentInclusions?:string[];
   themes?: {editorThemeId:string; name:string; description:string; assetIds:string[]}[];
   marketingAssetIds?:string[];
-  paymentPolicy?: 'full_payment'|'deposit_then_balance'; fullPaymentAllowed?: boolean; depositPercentageText?:string;
+  paymentPolicy?: 'full_payment'|'deposit_then_balance'; fullPaymentAllowed?: boolean; customAmountAllowed?: boolean; depositPercentageText?:string;
 }
 export interface PackageEditorDraftV2 {
   editorSchemaVersion:2;
@@ -317,7 +317,7 @@ export interface ExistingPackageWriteInput {
   price:number;
   serviceOptions:Partial<Record<Tier, {price:number; includedServices:readonly string[]}>>;
   themeOptions:{id:string; name:string; description:string; imageUrls:readonly string[]}[];
-  paymentPolicy:'full_payment'|'deposit_then_balance'; fullPaymentAllowed?: boolean; depositPercentage:number;
+  paymentPolicy:'full_payment'|'deposit_then_balance'; fullPaymentAllowed?: boolean; customAmountAllowed?: boolean; depositPercentage:number;
   balanceDueDaysBeforeEvent?:number|null; downPaymentPercentage?:number;
   minimumGuests:number; maximumGuests:number; imageUrl:string; imageUrls?:string[];
   foodInclusions:string[]; decorInclusions:string[]; furnitureInclusions:string[]; serviceInclusions:string[];

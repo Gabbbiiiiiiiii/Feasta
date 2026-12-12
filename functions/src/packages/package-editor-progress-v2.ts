@@ -89,7 +89,7 @@ export function validatePackageEditorProgress(
     "privateOccasionLabels", "name", "description", "serviceCategoryCode", "occasion", "offerStructure", "packageStyle", "pricingModel", "priceText", "maxDropOffOrderQuantityText",
     "minimumGuestsText", "maximumGuestsText", "tiers", "foodInclusions", "foodChoiceGroups", "individualFoodItems", "individualFoodDraft", "serviceInclusions",
     "decorInclusions", "furnitureInclusions", "equipmentInclusions", "themes",
-    "marketingAssetIds", "paymentPolicy", "fullPaymentAllowed", "depositPercentageText",
+    "marketingAssetIds", "paymentPolicy", "fullPaymentAllowed", "customAmountAllowed", "depositPercentageText",
   ]);
   const output: ProgressRecord = {};
   optional(input, "privateOccasionLabels", (v) => {
@@ -125,6 +125,10 @@ export function validatePackageEditorProgress(
     return v;
   }, output);
   optional(input, "fullPaymentAllowed", (v) => {
+    if (typeof v !== "boolean") return invalid();
+    return v;
+  }, output);
+  optional(input, "customAmountAllowed", (v) => {
     if (typeof v !== "boolean") return invalid();
     return v;
   }, output);

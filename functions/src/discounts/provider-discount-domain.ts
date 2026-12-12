@@ -122,7 +122,7 @@ function parseUniqueTargetIds(value: unknown, fieldName: string): string[] {
 export function validateProviderDiscountPayload(
   raw: unknown,
   now: Date,
-  options?: {allowDiscountIdField?: boolean},
+  options?: {allowDiscountIdField?: boolean; allowReactivateField?: boolean},
 ): ValidatedProviderDiscountInput {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new HttpsError("invalid-argument", "Discount details are required.");
@@ -139,6 +139,7 @@ export function validateProviderDiscountPayload(
     "targetPackageIds",
     "targetAddonIds",
     ...(options?.allowDiscountIdField ? ["discountId"] : []),
+    ...(options?.allowReactivateField ? ["reactivate"] : []),
   ]);
   for (const key of Object.keys(data)) {
     if (!allowed.has(key)) {

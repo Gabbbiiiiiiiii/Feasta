@@ -11,7 +11,10 @@ import {
   policyEvidenceInvalid,
 } from "../cancellations/refund-cancellation-domain.js";
 import {remainingBalanceHardDeadline} from "../payments/canonical-balance-timing.js";
-import {paymentIdForProviderRequestChoice} from "../payments/payment-obligation.js";
+import {
+  effectiveRemainingBalanceInCentavos,
+  paymentIdForProviderRequestChoice,
+} from "../payments/payment-obligation.js";
 import {
   DIRECT_BALANCE_PAYMENT_METHODS,
   parseDirectRemainingBalanceSettlement,
@@ -156,7 +159,14 @@ export function assertOverdueBalanceActionable(
 
   const financial = recordValue(request.financialSnapshot);
   const gross = financial?.grossAmountInCentavos;
-  const remaining = financial?.remainingBalanceInCentavos;
+  let remaining: number | null = null;
+  if (financial) {
+    try {
+      remaining = effectiveRemainingBalanceInCentavos(request);
+    } catch {
+      remaining = null;
+    }
+  }
   const outstanding = request.outstandingAmountInCentavos;
 
   if (
@@ -671,10 +681,17 @@ export async function executeConfirmDirectRemainingBalancePayment(input: {
         authorized.requestData.settlementStatus === "fully_settled" &&
         authorized.requestData.outstandingAmountInCentavos === 0
       ) {
-        const financial = recordValue(authorized.requestData.financialSnapshot);
+        let expectedDirectBalance = -1;
+        try {
+          expectedDirectBalance = effectiveRemainingBalanceInCentavos(
+            authorized.requestData,
+          );
+        } catch {
+          expectedDirectBalance = -1;
+        }
         parseDirectRemainingBalanceSettlement(
           authorized.requestData.directRemainingBalanceSettlement,
-          Number(financial?.remainingBalanceInCentavos ?? -1),
+          expectedDirectBalance,
         );
         return {
           providerRequestId,

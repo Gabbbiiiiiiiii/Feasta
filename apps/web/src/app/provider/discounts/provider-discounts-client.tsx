@@ -3,6 +3,7 @@
 import {
   deriveProviderDiscountDisplayStatus,
   formatOfferingDiscountBadge,
+  MIN_DISCOUNTED_SUBTOTAL_CENTAVOS,
   type ProviderDiscountDisplayStatus,
 } from "@feasta/shared-types";
 import {
@@ -14,6 +15,7 @@ import {
   Percent,
   Play,
   Plus,
+  RotateCcw,
   Search,
   Square,
   Tag,
@@ -30,11 +32,16 @@ import {
   setProviderDiscountStatus,
 } from "@/lib/provider/discounts/provider-discount-client";
 import type {
+  ProviderDiscountableOffering,
   ProviderDiscountRecord,
   ProviderDiscountsWorkspace,
 } from "@/lib/provider/discounts/provider-discount-types";
 
-import {ProviderDiscountFormDialog} from "./provider-discount-form-dialog";
+import {
+  offeringHasOtherActiveConflict,
+  ProviderDiscountFormDialog,
+  type ProviderDiscountFormMode,
+} from "./provider-discount-form-dialog";
 
 type FilterTab = "all" | "active" | "scheduled" | "paused" | "ended";
 
@@ -96,6 +103,95 @@ function safeErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+function evaluateDirectReactivation(
+  discount: ProviderDiscountRecord,
+  packages: readonly ProviderDiscountableOffering[],
+  addons: readonly ProviderDiscountableOffering[],
+  nowMs: number,
+): {canDirectReactivate: true} | {canDirectReactivate: false; reason: string} {
+  const endsAtMs = Date.parse(discount.endsAt);
+  const isExpired = !Number.isFinite(endsAtMs) || endsAtMs <= nowMs;
+  const isLimitReached =
+    discount.maxBookings !== null &&
+    discount.usedBookings >= discount.maxBookings;
+
+  if (isExpired && isLimitReached) {
+    return {
+      canDirectReactivate: false,
+      reason:
+        "This discount has expired and reached its booking limit. Set a new future end date and raise the maximum bookings (or leave it unlimited) to activate it again.",
+    };
+  }
+  if (isExpired) {
+    return {
+      canDirectReactivate: false,
+      reason:
+        "This discount's end date has already passed. Set a new future end date to activate it again.",
+    };
+  }
+  if (isLimitReached) {
+    return {
+      canDirectReactivate: false,
+      reason: `This discount reached its ${discount.maxBookings}-booking limit (${discount.usedBookings} used). Increase the maximum bookings above ${discount.usedBookings} or leave it blank for unlimited to activate it again.`,
+    };
+  }
+
+  const packageById = new Map(packages.map((item) => [item.id, item]));
+  const addonById = new Map(addons.map((item) => [item.id, item]));
+  const assignedPublished: ProviderDiscountableOffering[] = [
+    ...discount.targetPackageIds
+      .map((id) => packageById.get(id))
+      .filter((item): item is ProviderDiscountableOffering => Boolean(item)),
+    ...discount.targetAddonIds
+      .map((id) => addonById.get(id))
+      .filter((item): item is ProviderDiscountableOffering => Boolean(item)),
+  ];
+
+  if (assignedPublished.length === 0) {
+    return {
+      canDirectReactivate: false,
+      reason:
+        "None of this discount's previous offerings are currently published. Select at least one published offering to activate it again.",
+    };
+  }
+
+  for (const offering of assignedPublished) {
+    const conflict = offeringHasOtherActiveConflict(offering, discount.id, nowMs);
+    if (conflict.conflict) {
+      return {
+        canDirectReactivate: false,
+        reason: `"${offering.name}" now belongs to "${conflict.title ?? "another promo"}". Choose available offerings to activate this discount again.`,
+      };
+    }
+  }
+
+  if (
+    discount.discountType === "fixed_amount" &&
+    discount.discountAmountInCentavos !== null
+  ) {
+    const overflow = assignedPublished.find(
+      (offering) =>
+        offering.minSubtotalInCentavos - discount.discountAmountInCentavos! <
+        MIN_DISCOUNTED_SUBTOTAL_CENTAVOS,
+    );
+    if (overflow) {
+      return {
+        canDirectReactivate: false,
+        reason: `This fixed discount is now too high for "${overflow.name}". Lower the discount amount, switch to percentage off, or update the selected offerings.`,
+      };
+    }
+  }
+
+  if (discount.status !== "ended") {
+    return {
+      canDirectReactivate: false,
+      reason: "Review this discount's settings before activating it again.",
+    };
+  }
+
+  return {canDirectReactivate: true};
+}
+
 export function ProviderDiscountsClient({
   workspace,
 }: {
@@ -105,6 +201,9 @@ export function ProviderDiscountsClient({
   const [filter, setFilter] = useState<FilterTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogMode, setDialogMode] =
+    useState<ProviderDiscountFormMode>("create");
+  const [reactivateReason, setReactivateReason] = useState<string | null>(null);
   const [editing, setEditing] = useState<ProviderDiscountRecord | null>(null);
   const [confirmAction, setConfirmAction] =
     useState<DiscountConfirmAction | null>(null);
@@ -168,15 +267,20 @@ export function ProviderDiscountsClient({
 
   const handleStatusAction = async (
     discount: ProviderDiscountRecord,
-    action: "pause" | "resume",
+    action: "pause" | "resume" | "reactivate",
   ) => {
     if (busyId) return;
     setBusyId(discount.id);
     setFeedback(null);
     try {
       await setProviderDiscountStatus({discountId: discount.id, action});
-      const verb = action === "pause" ? "Paused" : "Resumed";
-      setFeedback({kind: "success", text: `${verb} "${discount.title}".`});
+      const text =
+        action === "pause"
+          ? `Paused "${discount.title}".`
+          : action === "resume"
+            ? `Resumed "${discount.title}".`
+            : `Activated "${discount.title}" again.`;
+      setFeedback({kind: "success", text});
       router.refresh();
     } catch (error) {
       setFeedback({
@@ -186,6 +290,24 @@ export function ProviderDiscountsClient({
     } finally {
       setBusyId(null);
     }
+  };
+
+  const handleActivateAgain = (discount: ProviderDiscountRecord) => {
+    if (busyId) return;
+    const check = evaluateDirectReactivation(
+      discount,
+      workspace.packages,
+      workspace.addons,
+      nowMs,
+    );
+    if (check.canDirectReactivate) {
+      void handleStatusAction(discount, "reactivate");
+      return;
+    }
+    setEditing(discount);
+    setDialogMode("reactivate");
+    setReactivateReason(check.reason);
+    setDialogOpen(true);
   };
 
   const requestEndConfirmation = (discount: ProviderDiscountRecord) => {
@@ -240,11 +362,15 @@ export function ProviderDiscountsClient({
 
   const openCreate = () => {
     setEditing(null);
+    setDialogMode("create");
+    setReactivateReason(null);
     setDialogOpen(true);
   };
 
   const openEdit = (discount: ProviderDiscountRecord) => {
     setEditing(discount);
+    setDialogMode("edit");
+    setReactivateReason(null);
     setDialogOpen(true);
   };
 
@@ -416,11 +542,24 @@ export function ProviderDiscountsClient({
               const badgeLabel = formatOfferingDiscountBadge(discount);
               const isBusy = busyId === discount.id;
               const isEnded = discount.status === "ended";
+              const isExpired = displayStatus === "expired";
+              const isLimitReached = displayStatus === "limit_reached";
+              const isPastEnd = Date.parse(discount.endsAt) <= nowMs;
+              const canReactivate = isEnded || isExpired || isLimitReached;
+              const canEdit = !isEnded && !isExpired && !isLimitReached;
+              const canPause =
+                discount.status === "active" && !isExpired && !isLimitReached;
               const canResume =
                 discount.status === "paused" &&
                 Date.parse(discount.endsAt) > nowMs &&
                 (discount.maxBookings === null ||
                   discount.usedBookings < discount.maxBookings);
+              const canEnd = !isEnded && !isExpired;
+              const canDelete =
+                discount.usedBookings === 0 ||
+                isEnded ||
+                isExpired ||
+                isPastEnd;
               const targetNames = [
                 ...discount.targetPackageIds.map(
                   (id) => offeringNames.get(`package:${id}`) ?? "Package",
@@ -470,7 +609,20 @@ export function ProviderDiscountsClient({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {!isEnded ? (
+                      {canReactivate ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="compact"
+                          disabled={isBusy}
+                          onClick={() => handleActivateAgain(discount)}
+                        >
+                          <RotateCcw aria-hidden="true" className="size-3.5" />
+                          Activate again
+                        </Button>
+                      ) : null}
+
+                      {canEdit ? (
                         <Button
                           type="button"
                           variant="secondary"
@@ -483,8 +635,7 @@ export function ProviderDiscountsClient({
                         </Button>
                       ) : null}
 
-                      {discount.status === "active" &&
-                      displayStatus !== "expired" ? (
+                      {canPause ? (
                         <Button
                           type="button"
                           variant="secondary"
@@ -510,7 +661,7 @@ export function ProviderDiscountsClient({
                         </Button>
                       ) : null}
 
-                      {!isEnded ? (
+                      {canEnd ? (
                         <Button
                           type="button"
                           variant="secondary"
@@ -523,7 +674,7 @@ export function ProviderDiscountsClient({
                         </Button>
                       ) : null}
 
-                      {discount.usedBookings === 0 ? (
+                      {canDelete ? (
                         <Button
                           type="button"
                           variant="ghost"
@@ -566,10 +717,12 @@ export function ProviderDiscountsClient({
       </section>
 
       <ProviderDiscountFormDialog
-        key={`${dialogOpen ? "open" : "closed"}-${editing?.id ?? "new"}`}
+        key={`${dialogOpen ? "open" : "closed"}-${dialogMode}-${editing?.id ?? "new"}`}
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         editing={editing}
+        mode={dialogMode}
+        reactivateReason={reactivateReason}
         packages={workspace.packages}
         addons={workspace.addons}
         onSaved={(message) => {
@@ -589,13 +742,15 @@ export function ProviderDiscountsClient({
         title={
           confirmAction?.kind === "delete"
             ? "Delete discount?"
-            : "End discount permanently?"
+            : "End discount?"
         }
         description={
           confirmAction?.kind === "delete"
-            ? `"${confirmAction.discount.title}" has no bookings yet and will be permanently removed. This cannot be undone.`
+            ? confirmAction.discount.usedBookings > 0
+              ? `"${confirmAction.discount.title}" has ended and will be permanently removed from your discounts list. The ${confirmAction.discount.usedBookings} existing booking${confirmAction.discount.usedBookings === 1 ? "" : "s"} that used this promo will keep ${confirmAction.discount.usedBookings === 1 ? "its" : "their"} locked discounted price. This cannot be undone.`
+              : `"${confirmAction.discount.title}" has no bookings yet and will be permanently removed. This cannot be undone.`
             : confirmAction?.kind === "end"
-              ? `"${confirmAction.discount.title}" will be permanently ended. Existing bookings keep their locked discounted price, and new bookings will return to regular pricing.`
+              ? `"${confirmAction.discount.title}" will stop applying to new bookings and prices will return to regular rates. Existing bookings keep their locked discounted price. You can activate it again or delete it later from the Ended tab.`
               : "Confirm this discount action."
         }
         confirmLabel={

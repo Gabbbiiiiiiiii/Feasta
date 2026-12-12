@@ -31,10 +31,12 @@ class CustomerPaymentOption {
   const CustomerPaymentOption({
     required this.choice,
     required this.amountInCentavos,
+    this.isCustomAmount = false,
   });
 
   final CustomerPaymentChoice choice;
   final int amountInCentavos;
+  final bool isCustomAmount;
 
   double get amount => amountInCentavos / 100;
 }
@@ -350,6 +352,8 @@ class CustomerProviderPaymentRequest {
     this.remainingBalanceGraceEndsAt,
     required this.checkoutOptions,
     this.resumableProcessingOption,
+    this.customPaymentMinInCentavos,
+    this.customPaymentMaxInCentavos,
     this.initialPaymentDeadline,
     this.initialPaymentExplanation,
     this.initialPaymentExpired = false,
@@ -388,6 +392,8 @@ class CustomerProviderPaymentRequest {
   final DateTime? remainingBalanceGraceEndsAt;
   final List<CustomerPaymentOption> checkoutOptions;
   final CustomerPaymentOption? resumableProcessingOption;
+  final int? customPaymentMinInCentavos;
+  final int? customPaymentMaxInCentavos;
   final InitialPaymentDeadline? initialPaymentDeadline;
   final String? initialPaymentExplanation;
   final bool initialPaymentExpired;
@@ -415,6 +421,13 @@ class CustomerProviderPaymentRequest {
       !initialPaymentReview &&
       status != 'expired' &&
       checkoutOptions.isNotEmpty;
+
+  bool get canPayCustomAmount =>
+      canStartCheckout &&
+      customPaymentMinInCentavos != null &&
+      customPaymentMaxInCentavos != null &&
+      customPaymentMinInCentavos! > 0 &&
+      customPaymentMinInCentavos! < customPaymentMaxInCentavos!;
 
   bool get canResumeProcessingCheckout =>
       !initialPaymentExpired &&
@@ -596,6 +609,18 @@ class CustomerProviderPaymentRequest {
         mainEventStatus: mainEventStatus,
         now: now ?? DateTime.now(),
       ),
+      customPaymentMinInCentavos: _customPaymentBounds(
+        data,
+        providerRequestId: document.id,
+        mainEventStatus: mainEventStatus,
+        now: now ?? DateTime.now(),
+      )?.minInCentavos,
+      customPaymentMaxInCentavos: _customPaymentBounds(
+        data,
+        providerRequestId: document.id,
+        mainEventStatus: mainEventStatus,
+        now: now ?? DateTime.now(),
+      )?.maxInCentavos,
     );
   }
 }
@@ -876,6 +901,19 @@ List<CustomerPaymentOption> _checkoutOptions(
   }
 
   final initialChoice = _paymentChoice(rawInitialChoice);
+  final terms = _map(financialSnapshot['packagePaymentTerms']);
+  final customAmountAllowed = terms?['customAmountAllowed'] == true;
+  final rawCustomInitial = request['customInitialAmountInCentavos'];
+  int? storedCustomInitial;
+  if (rawCustomInitial != null) {
+    final parsed = _centavos(rawCustomInitial);
+    if (parsed == null || parsed <= upfront || parsed >= gross) {
+      return const [];
+    }
+    storedCustomInitial = parsed;
+  }
+  final effectiveUpfront = storedCustomInitial ?? upfront;
+  final effectiveBalance = gross - effectiveUpfront;
 
   if (initialChoice == null ||
       initialChoice == CustomerPaymentChoice.remainingBalance ||
@@ -931,9 +969,9 @@ List<CustomerPaymentOption> _checkoutOptions(
       balanceMainEventStatusOk &&
       initialChoice == CustomerPaymentChoice.minimum &&
       settlementStatus == 'deposit_settled' &&
-      grossSettled == upfront &&
-      outstanding == balance &&
-      balance > 0 &&
+      grossSettled == effectiveUpfront &&
+      outstanding == effectiveBalance &&
+      effectiveBalance > 0 &&
       (remainingBalancePaymentId == null
           ? const {
               'paid',
@@ -950,7 +988,7 @@ List<CustomerPaymentOption> _checkoutOptions(
     return [
       CustomerPaymentOption(
         choice: CustomerPaymentChoice.remainingBalance,
-        amountInCentavos: balance,
+        amountInCentavos: effectiveBalance,
       ),
     ];
   }
@@ -971,7 +1009,8 @@ List<CustomerPaymentOption> _checkoutOptions(
           eligibility != _InitialEligibility.minimumOrFull &&
           eligibility != _InitialEligibility.minimumOnly) ||
       (initialChoice == CustomerPaymentChoice.full &&
-          eligibility == _InitialEligibility.minimumOnly)) {
+          eligibility == _InitialEligibility.minimumOnly &&
+          !customAmountAllowed)) {
     return const [];
   }
 
@@ -979,10 +1018,44 @@ List<CustomerPaymentOption> _checkoutOptions(
     CustomerPaymentOption(
       choice: initialChoice,
       amountInCentavos: initialChoice == CustomerPaymentChoice.minimum
-          ? upfront
+          ? effectiveUpfront
           : gross,
     ),
   ];
+}
+
+({int minInCentavos, int maxInCentavos})? _customPaymentBounds(
+  Map<String, dynamic> request, {
+  required String mainEventStatus,
+  required String providerRequestId,
+  required DateTime now,
+}) {
+  if (request['initialPaymentChoice'] != null ||
+      request['initialPaymentId'] != null) {
+    return null;
+  }
+  final financialSnapshot = _map(request['financialSnapshot']);
+  final terms = _map(financialSnapshot?['packagePaymentTerms']);
+  if (terms?['customAmountAllowed'] != true) {
+    return null;
+  }
+  final gross = _centavos(financialSnapshot?['grossAmountInCentavos']);
+  final upfront = _centavos(
+    financialSnapshot?['requiredUpfrontAmountInCentavos'],
+  );
+  if (gross == null || upfront == null || upfront <= 0 || upfront >= gross) {
+    return null;
+  }
+  final options = _checkoutOptions(
+    request,
+    mainEventStatus: mainEventStatus,
+    providerRequestId: providerRequestId,
+    now: now,
+  );
+  if (!options.any((option) => option.choice == CustomerPaymentChoice.minimum)) {
+    return null;
+  }
+  return (minInCentavos: upfront, maxInCentavos: gross);
 }
 
 CustomerPaymentOption? _resumableProcessingOption(
@@ -1045,6 +1118,18 @@ CustomerPaymentOption? _resumableProcessingOption(
     return null;
   }
 
+  final rawCustomInitial = request['customInitialAmountInCentavos'];
+  int? storedCustomInitial;
+  if (rawCustomInitial != null) {
+    final parsed = _centavos(rawCustomInitial);
+    if (parsed == null || parsed <= upfront || parsed >= gross) {
+      return null;
+    }
+    storedCustomInitial = parsed;
+  }
+  final effectiveUpfront = storedCustomInitial ?? upfront;
+  final effectiveBalance = gross - effectiveUpfront;
+
   // Case 1: Active remaining-balance checkout processing.
   if (settlementStatus == 'balance_payment_processing' &&
       rawPaymentStatus == 'processing' &&
@@ -1055,9 +1140,9 @@ CustomerPaymentOption? _resumableProcessingOption(
             CustomerPaymentChoice.remainingBalance,
           ) &&
       currentPaymentId == remainingBalancePaymentId &&
-      grossSettled == upfront &&
-      outstanding == balance &&
-      balance > 0) {
+      grossSettled == effectiveUpfront &&
+      outstanding == effectiveBalance &&
+      effectiveBalance > 0) {
     final arrangement = CustomerArrangedPayment.fromRecord(
       request['arrangedPaymentOffer'],
     );
@@ -1068,7 +1153,7 @@ CustomerPaymentOption? _resumableProcessingOption(
     if (statusOk && !_balanceEnforcementBlocksActions(request, now)) {
       return CustomerPaymentOption(
         choice: CustomerPaymentChoice.remainingBalance,
-        amountInCentavos: balance,
+        amountInCentavos: effectiveBalance,
       );
     }
     return null;
@@ -1098,7 +1183,7 @@ CustomerPaymentOption? _resumableProcessingOption(
     return CustomerPaymentOption(
       choice: initialChoice,
       amountInCentavos: initialChoice == CustomerPaymentChoice.minimum
-          ? upfront
+          ? effectiveUpfront
           : gross,
     );
   }

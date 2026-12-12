@@ -337,6 +337,7 @@ export interface PackageEditorProgressV2 {
     marketingAssetIds?: string[];
     paymentPolicy?: 'full_payment' | 'deposit_then_balance';
     fullPaymentAllowed?: boolean;
+    customAmountAllowed?: boolean;
     depositPercentageText?: string;
 }
 export interface PackageEditorDraftV2 {
@@ -394,6 +395,7 @@ export interface ExistingPackageWriteInput {
     }[];
     paymentPolicy: 'full_payment' | 'deposit_then_balance';
     fullPaymentAllowed?: boolean;
+    customAmountAllowed?: boolean;
     depositPercentage: number;
     balanceDueDaysBeforeEvent?: number | null;
     downPaymentPercentage?: number;

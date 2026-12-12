@@ -29,6 +29,9 @@ import {
 import {
   parseDirectRemainingBalanceSettlement,
 } from "../payments/payment-settlement.js";
+import {
+  parseStoredCustomInitialAmountInCentavos,
+} from "../payments/payment-obligation.js";
 
 type UnknownRecord =
   Readonly<Record<string, unknown>>;
@@ -1053,11 +1056,20 @@ export function fullySettledPaymentIds(
   const ids =
     [initialPaymentId];
 
+  let customInitial: number | null = null;
+  try {
+    customInitial = parseStoredCustomInitialAmountInCentavos(providerRequest);
+  } catch {
+    throw settlementPrecondition("The custom initial payment amount is invalid.");
+  }
+
   const remainingBalance =
-    nonNegativeMoney(
-      financialSnapshot
-        .remainingBalanceInCentavos,
-    );
+    customInitial !== null
+      ? nonNegativeMoney(gross - customInitial)
+      : nonNegativeMoney(
+          financialSnapshot
+            .remainingBalanceInCentavos,
+        );
 
   const storedBalanceId =
     providerRequest

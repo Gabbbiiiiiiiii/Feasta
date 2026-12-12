@@ -229,18 +229,69 @@ export function paymentIdForProviderRequestChoice(
     .slice(0, 32)}`;
 }
 
+export function parseStoredCustomInitialAmountInCentavos(
+  providerRequest: Readonly<Record<string, unknown>>,
+): number | null {
+  const raw = providerRequest.customInitialAmountInCentavos;
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+
+  const snapshot = parseFinancialSnapshot(providerRequest.financialSnapshot);
+  if (
+    typeof raw !== "number" ||
+    !Number.isSafeInteger(raw) ||
+    raw <= snapshot.requiredUpfrontAmountInCentavos ||
+    raw >= snapshot.grossAmountInCentavos
+  ) {
+    throw new HttpsError(
+      "failed-precondition",
+      "The stored custom initial payment amount is invalid.",
+    );
+  }
+
+  return raw;
+}
+
+export function effectiveRemainingBalanceInCentavos(
+  providerRequest: Readonly<Record<string, unknown>>,
+): number {
+  const snapshot = parseFinancialSnapshot(providerRequest.financialSnapshot);
+  const customInitial = parseStoredCustomInitialAmountInCentavos(providerRequest);
+  return customInitial !== null
+    ? snapshot.grossAmountInCentavos - customInitial
+    : snapshot.remainingBalanceInCentavos;
+}
+
 export function providerPaymentObligationForChoice(
   input: {
     financialSnapshot: unknown;
 
     paymentChoice:
       CustomerPaymentChoice;
+
+    customInitialAmountInCentavos?:
+      number | null;
   },
 ): ProviderPaymentObligation {
   const snapshot =
     parseFinancialSnapshot(
       input.financialSnapshot,
     );
+
+  const customInitial =
+    input.customInitialAmountInCentavos ?? null;
+
+  if (customInitial !== null) {
+    if (
+      typeof customInitial !== "number" ||
+      !Number.isSafeInteger(customInitial) ||
+      customInitial < snapshot.requiredUpfrontAmountInCentavos ||
+      customInitial >= snapshot.grossAmountInCentavos
+    ) {
+      throw unavailableChoice();
+    }
+  }
 
   switch (input.paymentChoice) {
     case "minimum": {
@@ -285,6 +336,7 @@ export function providerPaymentObligationForChoice(
           "provider_down_payment",
 
         amountInCentavos:
+          customInitial ??
           snapshot
             .requiredUpfrontAmountInCentavos,
       };
@@ -317,11 +369,12 @@ export function providerPaymentObligationForChoice(
       };
 
     case "remaining_balance": {
-      if (
-        snapshot
-          .remainingBalanceInCentavos <=
-        0
-      ) {
+      const remaining =
+        customInitial !== null
+          ? snapshot.grossAmountInCentavos - customInitial
+          : snapshot.remainingBalanceInCentavos;
+
+      if (remaining <= 0) {
         throw unavailableChoice();
       }
 
@@ -341,8 +394,7 @@ export function providerPaymentObligationForChoice(
           "provider_balance",
 
         amountInCentavos:
-          snapshot
-            .remainingBalanceInCentavos,
+          remaining,
       };
     }
   }

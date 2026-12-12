@@ -10,7 +10,10 @@ import {readRefundAccounting, gatewayRefundIdempotencyKey} from "./refund-accoun
 import {refundOperationKey} from "./refund-accounting.js";
 import {createRefundOperationReservationPlan} from "./refund-operation-plan.js";
 import type {TrustedProviderRequestPaymentSet} from "../payments/provider-request-payment-reader.js";
-import {paymentIdForProviderRequestChoice} from "../payments/payment-obligation.js";
+import {
+  parseStoredCustomInitialAmountInCentavos,
+  paymentIdForProviderRequestChoice,
+} from "../payments/payment-obligation.js";
 import {classifyProviderRequestRefundPolicyEvidence, requireRefundEligibilityState} from "../bookings/booking-refund-policy.js";
 import {parseArrangedPaymentOffer} from "../provider-requests/arranged-payment-offer.js";
 
@@ -28,7 +31,17 @@ export function settledDepositRefundEvidence(input: {
   const initial = paymentSet.payments.find((payment) => payment.id === paymentId)?.data;
   const financial = request.financialSnapshot as Record<string, unknown> | undefined;
   const terms = financial?.packagePaymentTerms as Record<string, unknown> | undefined;
-  const amount = financial?.requiredUpfrontAmountInCentavos;
+  let customInitial: number | null = null;
+  try {
+    customInitial = parseStoredCustomInitialAmountInCentavos(request);
+  } catch {
+    throw invalid();
+  }
+  const amount = customInitial ?? financial?.requiredUpfrontAmountInCentavos;
+  const expectedRemaining =
+    customInitial !== null && typeof financial?.grossAmountInCentavos === "number"
+      ? financial.grossAmountInCentavos - customInitial
+      : financial?.remainingBalanceInCentavos;
   let arrangedAccepted = false;
   try {
     const arrangement = parseArrangedPaymentOffer(request.arrangedPaymentOffer);
@@ -45,7 +58,7 @@ export function settledDepositRefundEvidence(input: {
     !Number.isSafeInteger(amount) || (amount as number) <= 0 || initial.amountInCentavos !== amount ||
     initial.currency !== "PHP" || !/^pay_[A-Za-z0-9_]+$/u.test(String(initial.paymongoResourceId)) ||
     settlement.grossSettledAmountInCentavos !== amount || settlement.settledPaymentIds.length !== 1 ||
-    settlement.settledPaymentIds[0] !== paymentId || settlement.outstandingAmountInCentavos !== financial?.remainingBalanceInCentavos ||
+    settlement.settledPaymentIds[0] !== paymentId || settlement.outstandingAmountInCentavos !== expectedRemaining ||
     request.grossSettledAmountInCentavos !== amount || request.outstandingAmountInCentavos !== settlement.outstandingAmountInCentavos ||
     initial.refundExecutionLock != null) throw invalid();
   const accounting = readRefundAccounting(initial, amount as number);

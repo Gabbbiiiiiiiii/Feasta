@@ -136,6 +136,7 @@ test("submission freezes policy and acceptance uses it before checkout enforceme
   assert.match(acceptance, /requireBookingPaymentPolicySnapshot\(authorized\.requestData\.bookingPaymentPolicySnapshot\)/);
   assert.match(acceptance, /evaluateInitialPaymentEligibility/);
   const checkout = fs.readFileSync(path.join(__dirname, "../src/payments/create-payment-session.ts"), "utf8");
-  assert.ok(checkout.indexOf("enforceInitialPaymentEligibility(providerRequest, paymentChoice)") < checkout.indexOf("let selectingInitialPayment"));
-  assert.match(checkout, /rejectUnknownFields\(input, \[\s*"providerRequestId",\s*"paymentChoice",\s*"idempotencyKey",\s*\]\)/);
+  const enforceIndex = checkout.indexOf("enforceInitialPaymentEligibility(");
+  assert.ok(enforceIndex >= 0 && enforceIndex < checkout.indexOf("let selectingInitialPayment"));
+  assert.match(checkout, /rejectUnknownFields\(input, \[\s*"providerRequestId",\s*"paymentChoice",\s*"customAmountInCentavos",\s*"idempotencyKey",\s*\]\)/);
 });

@@ -13,14 +13,21 @@ export function depositReceivedNotification(input: {
   const financial = input.providerRequest.financialSnapshot as Record<string, unknown> | undefined;
   const amount = input.settlementUpdate.outstandingAmountInCentavos;
   const dueAt = (input.providerRequest.remainingBalanceDueAt as {toDate?: () => Date} | undefined)?.toDate?.();
+  let expectedRemaining: number;
+  try {
+    expectedRemaining = effectiveRemainingBalanceInCentavos(input.providerRequest);
+  } catch {
+    return null;
+  }
   if (!financial || financial.currency !== "PHP" || financial.schemaVersion !== 1 ||
     !Number.isSafeInteger(amount) || (amount as number) <= 0 ||
-    amount !== financial.remainingBalanceInCentavos || !(dueAt instanceof Date) ||
+    amount !== expectedRemaining || !(dueAt instanceof Date) ||
     !Number.isFinite(dueAt.getTime())) return null;
   return {title: "Deposit received", message: "Your deposit was confirmed. " + balanceDeadlineMessage(amount as number, dueAt)};
 }
 
 import {
+  effectiveRemainingBalanceInCentavos,
   parseCustomerPaymentChoice,
   type CustomerPaymentChoice,
 } from "./payment-obligation.js";

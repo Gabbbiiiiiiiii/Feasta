@@ -100,7 +100,7 @@ function CustomerBookingDetailContent({
     setSelectedCancellationRequestId(providerRequestId);
   }
 
-  async function startCheckout(providerRequestId: string, paymentChoice: CustomerPaymentChoice) {
+  async function startCheckout(providerRequestId: string, paymentChoice: CustomerPaymentChoice, customAmountInCentavos?: number) {
     if (paymentRequestId !== null) return;
 
     const request = providerRequests.find(
@@ -118,7 +118,7 @@ function CustomerBookingDetailContent({
     setPaymentRequestChoice(paymentChoice);
 
     try {
-      const checkout = await createCustomerPaymentCheckout(providerRequestId, paymentChoice);
+      const checkout = await createCustomerPaymentCheckout(providerRequestId, paymentChoice, customAmountInCentavos);
       redirectToCustomerPaymentCheckout(checkout);
     } catch (error: unknown) {
       feastaToast.error(

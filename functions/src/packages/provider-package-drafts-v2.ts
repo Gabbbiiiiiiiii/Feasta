@@ -48,7 +48,7 @@ const baseFields = ["name", "description", "serviceCategoryCode", "price", "serv
   "occasionSchemaVersion", "occasionScope", "occasionIds", "offerSchemaVersion",
   "sharedContractVersion", "idempotencyKey"];
 const optionalFields = ["privateOccasionLabels", "maxDropOffOrderQuantity", "pricingModel", "offerStructure", "packageStyle", "equipmentInclusions", "foodChoiceGroups", "imageUrls",
-  "balanceDueDaysBeforeEvent", "downPaymentPercentage", "fullPaymentAllowed"];
+  "balanceDueDaysBeforeEvent", "downPaymentPercentage", "fullPaymentAllowed", "customAmountAllowed"];
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v, (_key, value) =>
   value && typeof value === "object" && !Array.isArray(value) ?
     Object.fromEntries(Object.keys(value).sort().map((key) => [key,
@@ -198,6 +198,8 @@ export function packageWriteFromProgress(progress: PackageEditorProgressV2) {
     maximumGuests: number(progress.maximumGuestsText), paymentPolicy: progress.paymentPolicy,
     ...(progress.paymentPolicy === "deposit_then_balance" && typeof progress.fullPaymentAllowed === "boolean"
       ? {fullPaymentAllowed: progress.fullPaymentAllowed} : {}),
+    ...(progress.paymentPolicy === "deposit_then_balance" && typeof progress.customAmountAllowed === "boolean"
+      ? {customAmountAllowed: progress.customAmountAllowed} : {}),
     depositPercentage: progress.paymentPolicy === "full_payment" ? 100 :
       number(progress.depositPercentageText),
     themeOptions: (progress.themes ?? []).map((theme) => ({id: theme.editorThemeId,
@@ -844,7 +846,7 @@ function callable(mode: Mode) {
       }
       if (old) tx.update(packageRef, {...stored,
         // Full replacement must clear optional fields omitted by this request.
-        ...Object.fromEntries((["maxDropOffOrderQuantity", "pricingModel", "equipmentInclusions", "foodChoiceGroups", "imageUrls", "fullPaymentAllowed"] as const)
+        ...Object.fromEntries((["maxDropOffOrderQuantity", "pricingModel", "equipmentInclusions", "foodChoiceGroups", "imageUrls", "fullPaymentAllowed", "customAmountAllowed"] as const)
           .filter((field) => !Object.hasOwn(stored, field))
           .map((field) => [field, FieldValue.delete()]))});
       else tx.create(packageRef, {...stored, createdAt: now, createdBy: actor.uid});

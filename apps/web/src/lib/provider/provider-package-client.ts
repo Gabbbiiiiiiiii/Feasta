@@ -73,6 +73,8 @@ export type ProviderPackageInput = {
 
   fullPaymentAllowed?: boolean;
 
+  customAmountAllowed?: boolean;
+
   depositPercentage: number;
 
   balanceDueDaysBeforeEvent?:
@@ -113,6 +115,8 @@ export type ProviderPackage = {
     ProviderPackagePaymentPolicy | null;
 
   fullPaymentAllowed?: boolean;
+
+  customAmountAllowed?: boolean;
 
   depositPercentage: number;
 
@@ -329,6 +333,10 @@ function normalizePackageInput(
       input.fullPaymentAllowed !== undefined
       ? {fullPaymentAllowed: input.fullPaymentAllowed}
       : {}),
+    ...(input.paymentPolicy === "deposit_then_balance" &&
+      input.customAmountAllowed !== undefined
+      ? {customAmountAllowed: input.customAmountAllowed}
+      : {}),
 
     depositPercentage:
       input.depositPercentage,
@@ -460,6 +468,13 @@ function parseProviderPackage(
         ? data.fullPaymentAllowed
         : (() => { throw invalidPackageRecord(); })();
 
+  const customAmountAllowed =
+    data.customAmountAllowed === undefined
+      ? undefined
+      : typeof data.customAmountAllowed === "boolean"
+        ? data.customAmountAllowed
+        : (() => { throw invalidPackageRecord(); })();
+
   if (
     paymentPolicy ===
     "full_payment"
@@ -467,6 +482,7 @@ function parseProviderPackage(
     if (
       depositPercentage !== 100 ||
       fullPaymentAllowed === false ||
+      customAmountAllowed === true ||
       (
         data.balanceDueDaysBeforeEvent !==
           undefined &&
@@ -567,6 +583,9 @@ function parseProviderPackage(
     paymentPolicy,
     ...(paymentPolicy === "deposit_then_balance" && fullPaymentAllowed !== undefined
       ? {fullPaymentAllowed}
+      : {}),
+    ...(paymentPolicy === "deposit_then_balance" && customAmountAllowed !== undefined
+      ? {customAmountAllowed}
       : {}),
 
     depositPercentage,

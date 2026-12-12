@@ -47,6 +47,8 @@ export type PackagePaymentTermsSnapshot = {
 
   fullPaymentAllowed?: boolean;
 
+  customAmountAllowed?: boolean;
+
   depositRateBps: number;
 
   balanceDueDaysBeforeEvent:
@@ -77,6 +79,9 @@ export function buildPackagePaymentTermsSnapshot(
       paymentPolicy: packageData.paymentPolicy,
       ...(packageData.fullPaymentAllowed !== undefined
         ? {fullPaymentAllowed: packageData.fullPaymentAllowed}
+        : {}),
+      ...(packageData.customAmountAllowed !== undefined
+        ? {customAmountAllowed: packageData.customAmountAllowed}
         : {}),
       depositRateBps: percentageToBasisPoints(
         packageData.depositPercentage,
@@ -245,14 +250,17 @@ export function parsePackagePaymentTermsSnapshot(
     const full = data.paymentPolicy === "full_payment";
     const rate = basisPointRate(data.depositRateBps);
     const fullPaymentAllowed = data.fullPaymentAllowed;
+    const customAmountAllowed = data.customAmountAllowed;
     if (data.source !== "canonical_package" || data.usesLegacyPaymentTerms !== false ||
       data.balanceDueDaysBeforeEvent !== null || rate === null ||
       (fullPaymentAllowed !== undefined && typeof fullPaymentAllowed !== "boolean") ||
-      (full ? rate !== BASIS_POINTS_SCALE || data.balanceDueHoursBeforeEvent !== null || fullPaymentAllowed === false :
+      (customAmountAllowed !== undefined && typeof customAmountAllowed !== "boolean") ||
+      (full ? rate !== BASIS_POINTS_SCALE || data.balanceDueHoursBeforeEvent !== null || fullPaymentAllowed === false || customAmountAllowed === true :
         data.paymentPolicy !== "deposit_then_balance" || rate <= 0 || rate >= BASIS_POINTS_SCALE ||
         data.balanceDueHoursBeforeEvent !== BALANCE_DUE_HOURS_BEFORE_EVENT)) throw invalidSnapshot();
     return {schemaVersion: 2, source: "canonical_package", paymentPolicy: full ? "full_payment" : "deposit_then_balance",
       ...(full || fullPaymentAllowed === undefined ? {} : {fullPaymentAllowed}),
+      ...(full || customAmountAllowed === undefined ? {} : {customAmountAllowed}),
       depositRateBps: rate, balanceDueDaysBeforeEvent: null,
       balanceDueHoursBeforeEvent: full ? null : BALANCE_DUE_HOURS_BEFORE_EVENT, usesLegacyPaymentTerms: false};
   }

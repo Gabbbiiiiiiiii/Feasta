@@ -20,6 +20,7 @@ class PackagePaymentTermsPresentation {
     required this.isDepositPolicy,
     required this.isFullPaymentPolicy,
     required this.allowsFullPayment,
+    required this.allowsCustomAmount,
     required this.badgeLabel,
     required this.facts,
     required this.fullPaymentDetail,
@@ -32,10 +33,17 @@ class PackagePaymentTermsPresentation {
     final isDeposit = package.paymentPolicy == 'deposit_then_balance';
     final isFull = package.paymentPolicy == 'full_payment';
     final allowsFull = isDeposit && package.fullPaymentAllowed == true;
+    final allowsCustom = isDeposit && package.customAmountAllowed == true;
 
-    final badgeLabel = isDeposit
-        ? (allowsFull ? 'Down Payment & Full Payment' : 'Down Payment')
-        : fullPaymentLabel;
+    final badgeLabel = !isDeposit
+        ? fullPaymentLabel
+        : allowsFull && allowsCustom
+        ? 'Down Payment, Custom Amount & Full Payment'
+        : allowsCustom
+        ? 'Down Payment & Custom Amount'
+        : allowsFull
+        ? 'Down Payment & Full Payment'
+        : 'Down Payment';
 
     final facts = <PackagePaymentTermFact>[];
     if (isDeposit) {
@@ -48,6 +56,15 @@ class PackagePaymentTermsPresentation {
               : 'Pay a down payment first, then the remaining balance',
         ),
       );
+      if (allowsCustom) {
+        facts.add(
+          const PackagePaymentTermFact(
+            label: 'Custom amount',
+            detail:
+                'Customers may pay any amount between the down payment and full payment',
+          ),
+        );
+      }
       if (allowsFull) {
         facts.add(
           const PackagePaymentTermFact(
@@ -68,6 +85,7 @@ class PackagePaymentTermsPresentation {
       isDepositPolicy: isDeposit,
       isFullPaymentPolicy: isFull,
       allowsFullPayment: allowsFull,
+      allowsCustomAmount: allowsCustom,
       badgeLabel: badgeLabel,
       facts: List.unmodifiable(facts),
       fullPaymentDetail:
@@ -78,6 +96,7 @@ class PackagePaymentTermsPresentation {
   final bool isDepositPolicy;
   final bool isFullPaymentPolicy;
   final bool allowsFullPayment;
+  final bool allowsCustomAmount;
   final String badgeLabel;
   final List<PackagePaymentTermFact> facts;
   final String fullPaymentDetail;

@@ -255,10 +255,15 @@ describe("ProviderDiscountsClient", () => {
 
     expect(windowConfirmSpy).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeVisible();
-    expect(screen.getByText("End discount permanently?")).toBeVisible();
+    expect(screen.getByText("End discount?")).toBeVisible();
     expect(
       screen.getByText(
-        /"Christmas Feast Promo" will be permanently ended\./u,
+        /"Christmas Feast Promo" will stop applying to new bookings/u,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        /You can activate it again or delete it later from the Ended tab\./u,
       ),
     ).toBeVisible();
 
@@ -301,6 +306,192 @@ describe("ProviderDiscountsClient", () => {
       "This discount already has bookings and cannot be deleted.",
     );
     expect(screen.getByRole("dialog")).toBeVisible();
+  });
+
+  it("allows 1-click Activate again and Delete on an ended promo even when usedBookings > 0", async () => {
+    mocks.setStatus.mockResolvedValueOnce({
+      discountId: "disc-ended",
+      status: "active",
+    });
+    mocks.deleteDiscount.mockResolvedValueOnce({
+      discountId: "disc-ended",
+      deleted: true,
+    });
+
+    const fixture = workspaceFixture();
+    fixture.discounts = [
+      {
+        ...fixture.discounts[0],
+        id: "disc-ended",
+        title: "Holiday Ended Promo",
+        status: "ended",
+        targetPackageIds: ["pkg-2"],
+        targetAddonIds: [],
+        maxBookings: 10,
+        usedBookings: 4,
+        endedAt: ACTIVE_WINDOW.startsAt,
+      },
+    ];
+
+    render(<ProviderDiscountsClient workspace={fixture} />);
+
+    fireEvent.click(screen.getByRole("tab", {name: /^ended$/iu}));
+    expect(screen.getByText("Holiday Ended Promo")).toBeVisible();
+    expect(
+      screen.queryByRole("button", {name: /^edit$/iu}),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {name: /^end$/iu}),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", {name: /activate again/iu}));
+
+    await waitFor(() =>
+      expect(mocks.setStatus).toHaveBeenCalledWith({
+        discountId: "disc-ended",
+        action: "reactivate",
+      }),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      'Activated "Holiday Ended Promo" again.',
+    );
+
+    fireEvent.click(screen.getByRole("button", {name: /^delete$/iu}));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(
+      screen.getByText(
+        /The 4 existing bookings that used this promo will keep their locked discounted price\./u,
+      ),
+    ).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", {name: /^delete discount$/iu}));
+
+    await waitFor(() =>
+      expect(mocks.deleteDiscount).toHaveBeenCalledWith("disc-ended"),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      'Deleted "Holiday Ended Promo".',
+    );
+  });
+
+  it("opens guided Activate discount again modal for expired promos and sends reactivate: true", async () => {
+    mocks.updateDiscount.mockResolvedValueOnce({
+      discountId: "disc-expired",
+      status: "active",
+    });
+
+    const pastStart = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
+    const pastEnd = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const futureEndInput = new Date(
+      Date.now() + 14 * 24 * 60 * 60 * 1000 + 8 * 60 * 60 * 1000,
+    )
+      .toISOString()
+      .slice(0, 16);
+
+    const fixture = workspaceFixture();
+    fixture.discounts = [
+      {
+        ...fixture.discounts[0],
+        id: "disc-expired",
+        title: "Past Weekend Promo",
+        status: "active",
+        startsAt: pastStart,
+        endsAt: pastEnd,
+        targetPackageIds: ["pkg-2"],
+        targetAddonIds: [],
+        maxBookings: 5,
+        usedBookings: 2,
+      },
+    ];
+
+    render(<ProviderDiscountsClient workspace={fixture} />);
+
+    // Expired promos expose Activate again and Delete (even with usedBookings > 0), without redundant End
+    expect(screen.getByRole("button", {name: /^delete$/iu})).toBeVisible();
+    expect(
+      screen.queryByRole("button", {name: /^end$/iu}),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", {name: /activate again/iu}));
+
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(screen.getByText("Activate discount again")).toBeVisible();
+    expect(
+      screen.getByText(/end date has already passed/iu),
+    ).toBeVisible();
+
+    const submitBtn = screen.getByRole("button", {name: /^activate discount$/iu});
+    expect(submitBtn).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText(/ends \(manila time/iu), {
+      target: {value: futureEndInput},
+    });
+    expect(submitBtn).toBeEnabled();
+
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => expect(mocks.updateDiscount).toHaveBeenCalledTimes(1));
+    expect(mocks.updateDiscount.mock.calls[0][0]).toMatchObject({
+      discountId: "disc-expired",
+      title: "Past Weekend Promo",
+      targetPackageIds: ["pkg-2"],
+      reactivate: true,
+    });
+    expect(mocks.setStatus).not.toHaveBeenCalled();
+  });
+
+  it("enforces raising maxBookings when reactivating a limit-reached promo and deselects conflicting targets", async () => {
+    mocks.updateDiscount.mockResolvedValueOnce({
+      discountId: "disc-capped",
+      status: "active",
+    });
+
+    const fixture = workspaceFixture();
+    fixture.discounts.push({
+      ...fixture.discounts[0],
+      id: "disc-capped",
+      title: "Early Bird Promo",
+      status: "ended",
+      targetPackageIds: ["pkg-1"],
+      targetAddonIds: [],
+      maxBookings: 5,
+      usedBookings: 5,
+      endedAt: ACTIVE_WINDOW.startsAt,
+    });
+
+    render(<ProviderDiscountsClient workspace={fixture} />);
+
+    fireEvent.click(screen.getByRole("tab", {name: /^ended$/iu}));
+    fireEvent.click(screen.getByRole("button", {name: /activate again/iu}));
+
+    expect(screen.getByText("Activate discount again")).toBeVisible();
+    // pkg-1 belongs to Christmas Feast Promo, so it is unchecked and disabled
+    const conflictingCheckbox = screen.getByLabelText(/Holiday Buffet/iu);
+    expect(conflictingCheckbox).toBeDisabled();
+    expect(conflictingCheckbox).not.toBeChecked();
+
+    // Must raise maxBookings above 5 and pick an available offering
+    expect(
+      screen.getByText(/Maximum bookings must be greater than 5 already used/u),
+    ).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText(/maximum bookings/iu), {
+      target: {value: "8"},
+    });
+    fireEvent.click(screen.getByLabelText(/Family Platter/iu));
+
+    const submitBtn = screen.getByRole("button", {name: /^activate discount$/iu});
+    expect(submitBtn).toBeEnabled();
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => expect(mocks.updateDiscount).toHaveBeenCalledTimes(1));
+    expect(mocks.updateDiscount.mock.calls[0][0]).toMatchObject({
+      discountId: "disc-capped",
+      maxBookings: 8,
+      targetPackageIds: ["pkg-2"],
+      targetAddonIds: [],
+      reactivate: true,
+    });
   });
 });
 

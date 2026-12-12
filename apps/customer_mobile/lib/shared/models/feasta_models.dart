@@ -440,6 +440,7 @@ class PackageModel {
   final String? offerStructure;
   final String? paymentPolicy;
   final bool? fullPaymentAllowed;
+  final bool? customAmountAllowed;
   final int? paymentTermsSchemaVersion;
   final double? depositPercentage;
   final int? balanceDueDaysBeforeEvent;
@@ -487,6 +488,7 @@ class PackageModel {
     this.offerStructure,
     this.paymentPolicy,
     this.fullPaymentAllowed,
+    this.customAmountAllowed,
     this.paymentTermsSchemaVersion,
     this.depositPercentage,
     this.balanceDueDaysBeforeEvent,
@@ -545,6 +547,8 @@ class PackageModel {
           ? data['paymentPolicy'] as String : null,
       fullPaymentAllowed: data['paymentPolicy'] == 'deposit_then_balance' && data['fullPaymentAllowed'] is bool
           ? data['fullPaymentAllowed'] as bool : null,
+      customAmountAllowed: data['paymentPolicy'] == 'deposit_then_balance' && data['customAmountAllowed'] is bool
+          ? data['customAmountAllowed'] as bool : null,
       paymentTermsSchemaVersion: data['paymentTermsSchemaVersion'] == 2 ? 2 : null,
       depositPercentage: data['depositPercentage'] is num
           ? (data['depositPercentage'] as num).toDouble() : null,

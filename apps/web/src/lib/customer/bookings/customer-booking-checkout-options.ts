@@ -41,6 +41,8 @@ export function customerBookingCheckoutOptions(
   const initialAbsent = request.initialPaymentChoice == null && request.initialPaymentId == null;
   const partial = upfront > 0 && upfront < gross;
   const eligibility = customerInitialPaymentEligibility(request);
+  const terms = record(snapshot.packagePaymentTerms);
+  const customAmountAllowed = terms?.customAmountAllowed === true;
   const minimumAvailable = eligibility.kind === "legacy" ||
     (eligibility.kind === "canonical" && (eligibility.mode === "minimum_or_full" || eligibility.mode === "minimum_only"));
   const fullAvailable = eligibility.kind === "legacy" ||
@@ -52,6 +54,11 @@ export function customerBookingCheckoutOptions(
     if (eligibility.kind === "invalid") return [];
     return partial && minimumAvailable ? (fullAvailable ? [option("minimum", upfront), option("full", gross)] : [option("minimum", upfront)]) : [option("full", gross)];
   }
+
+  const storedCustom = parseStoredCustomInitial(request, upfront, gross);
+  if (storedCustom === "invalid") return [];
+  const effectiveUpfront = storedCustom ?? upfront;
+  const effectiveBalance = gross - effectiveUpfront;
 
   if ((choice !== "minimum" && choice !== "full") ||
     (choice === "minimum" && !partial) || request.settlementSchemaVersion !== 1 ||
@@ -72,19 +79,61 @@ export function customerBookingCheckoutOptions(
     (flexibleBalance && mainEventStatus === "in_progress");
   if (balanceRequestStatusOk && balanceMainEventStatusOk &&
     choice === "minimum" && request.settlementStatus === "deposit_settled" &&
-    request.grossSettledAmountInCentavos === upfront &&
-    request.outstandingAmountInCentavos === balance && balance > 0 &&
+    request.grossSettledAmountInCentavos === effectiveUpfront &&
+    request.outstandingAmountInCentavos === effectiveBalance && effectiveBalance > 0 &&
     (balanceId == null ? ["paid", "partially_refunded", "refunded"].includes(String(request.paymentStatus)) :
       request.paymentId === balanceId && RETRY_STATUSES.has(String(request.paymentStatus)))) {
     if (balanceEnforcementBlocksActions(request)) return [];
-    return [option("remaining_balance", balance)];
+    return [option("remaining_balance", effectiveBalance)];
   }
   if (balanceId != null || !initialEligible(request, mainEventStatus) ||
     request.grossSettledAmountInCentavos !== 0 || request.outstandingAmountInCentavos !== gross ||
     !["unpaid", "initial_payment_processing"].includes(String(request.settlementStatus))) return [];
   if (eligibility.kind === "invalid" || (choice === "minimum" && !minimumAvailable) ||
-    (choice === "full" && !fullAvailable)) return [];
-  return [option(choice, choice === "minimum" ? upfront : gross)];
+    (choice === "full" && !fullAvailable && !customAmountAllowed)) return [];
+  return [option(choice, choice === "minimum" ? effectiveUpfront : gross)];
+}
+
+/** Customer-safe min/max range for custom initial payment, only before an initial choice is locked. */
+export function customerBookingCustomPaymentBounds(
+  providerRequestId: string,
+  request: StoredRecord,
+  mainEventStatus: unknown,
+): {minInCentavos: number; maxInCentavos: number} | null {
+  if (request.initialPaymentChoice != null || request.initialPaymentId != null) {
+    return null;
+  }
+  const snapshot = record(request.financialSnapshot);
+  const terms = record(snapshot?.packagePaymentTerms);
+  if (terms?.customAmountAllowed !== true) return null;
+  const gross = snapshot?.grossAmountInCentavos;
+  const upfront = snapshot?.requiredUpfrontAmountInCentavos;
+  if (!centavos(gross) || !centavos(upfront) || upfront <= 0 || upfront >= gross) {
+    return null;
+  }
+  const options = customerBookingCheckoutOptions(
+    providerRequestId,
+    request,
+    mainEventStatus,
+  );
+  if (!options.some((entry) => entry.choice === "minimum")) {
+    return null;
+  }
+  return {
+    minInCentavos: upfront,
+    maxInCentavos: gross,
+  };
+}
+
+function parseStoredCustomInitial(
+  request: StoredRecord,
+  upfront: number,
+  gross: number,
+): number | null | "invalid" {
+  const raw = request.customInitialAmountInCentavos;
+  if (raw === undefined || raw === null) return null;
+  if (!centavos(raw) || raw <= upfront || raw >= gross) return "invalid";
+  return raw;
 }
 
 function initialEligible(request: StoredRecord, mainEventStatus: unknown): boolean {

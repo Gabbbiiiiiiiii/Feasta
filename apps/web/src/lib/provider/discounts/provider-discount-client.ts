@@ -45,13 +45,19 @@ export async function updateProviderDiscount(
   return (await callable(payload)).data;
 }
 
+export type ProviderDiscountStatusAction =
+  | "pause"
+  | "resume"
+  | "end"
+  | "reactivate";
+
 export async function setProviderDiscountStatus(input: {
   discountId: string;
-  action: "pause" | "resume" | "end";
+  action: ProviderDiscountStatusAction;
 }): Promise<DiscountMutationResult> {
   await requireProviderClientAuth();
   const callable = httpsCallable<
-    {discountId: string; action: "pause" | "resume" | "end"},
+    {discountId: string; action: ProviderDiscountStatusAction},
     DiscountMutationResult
   >(functions, "setProviderDiscountStatus", {timeout: 30_000});
   return (await callable(input)).data;

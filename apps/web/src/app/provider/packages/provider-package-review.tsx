@@ -19,13 +19,13 @@ function Inclusions({text}: {text: string}) {
 
 export function ProviderPackageReview({name, description, eventType, serviceCategory, pricingModel,
   minimumGuests, maximumGuests, maxDropOffOrderQuantity, serviceOptions, food, foodChoiceGroups, decor, furniture, services, offerDraft,
-  images, paymentPolicy, fullPaymentAllowed, depositPercentage, canPublish = false, editingPublished = false}: {
+  images, paymentPolicy, fullPaymentAllowed, customAmountAllowed, depositPercentage, canPublish = false, editingPublished = false}: {
   name: string; description: string; eventType: string; serviceCategory: string;
   pricingModel: "per_pax" | "per_bundle" | "legacy"; minimumGuests: string; maximumGuests: string;
   maxDropOffOrderQuantity?: number;
   serviceOptions: PackageServiceOptions; food: string[]; foodChoiceGroups: FoodChoiceGroupV2[]; decor: string; furniture: string; services: string;
   offerDraft: ProviderPackageOfferDraft; images: CatalogImageDraft[];
-  paymentPolicy: string; fullPaymentAllowed?: boolean; depositPercentage: string;
+  paymentPolicy: string; fullPaymentAllowed?: boolean; customAmountAllowed?: boolean; depositPercentage: string;
   canPublish?: boolean;
   editingPublished?: boolean;
 }) {
@@ -111,7 +111,30 @@ export function ProviderPackageReview({name, description, eventType, serviceCate
         // eslint-disable-next-line @next/next/no-img-element
         <figure key={image.id} className="min-w-0 space-y-1"><img src={image.url} alt={"Package image " + (index + 1)} className="aspect-[4/3] w-full rounded-lg border bg-muted object-contain" /><figcaption className="text-xs text-muted-foreground">{index === 0 ? "Cover image" : `Image ${index + 1}`}</figcaption></figure>
       ))}</div> : <p className="text-sm text-muted-foreground">No images added</p>}</ReviewSection>
-      <ReviewSection title="Payment terms"><p className="text-sm font-semibold">{paymentPolicy === "full_payment" ? "Full Payment (100%)" : fullPaymentAllowed !== false ? "Full Payment or Down Payment (" + depositPercentage + "% + Remaining Balance)" : "Down Payment (" + depositPercentage + "% + Remaining Balance)"}</p><p className="text-sm text-muted-foreground">{paymentPolicy === "full_payment" ? "The full amount is due after booking acceptance." : fullPaymentAllowed !== false ? "Customers can pay in full upfront or pay the down payment first with the remaining balance due 24 hours before the scheduled event start." : "Remaining balance is due 24 hours before the scheduled event start."}</p></ReviewSection>
+      <ReviewSection title="Payment terms">
+        <p className="text-sm font-semibold">
+          {paymentPolicy === "full_payment"
+            ? "Full Payment (100%)"
+            : fullPaymentAllowed !== false && customAmountAllowed
+              ? `Full Payment, Down Payment (${depositPercentage}%), or Custom Amount`
+              : customAmountAllowed
+                ? `Down Payment (${depositPercentage}%) or Custom Amount`
+                : fullPaymentAllowed !== false
+                  ? `Full Payment or Down Payment (${depositPercentage}% + Remaining Balance)`
+                  : `Down Payment (${depositPercentage}% + Remaining Balance)`}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {paymentPolicy === "full_payment"
+            ? "The full amount is due after booking acceptance."
+            : customAmountAllowed
+              ? fullPaymentAllowed !== false
+                ? "Customers can pay in full upfront, pay the down payment first, or enter a custom amount between the down payment and full payment. Any remaining balance is due 24 hours before the scheduled event start."
+                : "Customers can pay the down payment first or enter a custom amount between the down payment and full payment. Any remaining balance is due 24 hours before the scheduled event start."
+              : fullPaymentAllowed !== false
+                ? "Customers can pay in full upfront or pay the down payment first with the remaining balance due 24 hours before the scheduled event start."
+                : "Remaining balance is due 24 hours before the scheduled event start."}
+        </p>
+      </ReviewSection>
     </section>
   );
 }

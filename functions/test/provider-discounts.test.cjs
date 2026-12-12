@@ -512,9 +512,15 @@ test("executes full provider discount lifecycle, atomic maxBookings exhaustion, 
   assert.equal(firestore.getRaw("packages", "pkg_1").activeDiscount, null);
   assert.equal(firestore.getRaw("addons", "addon_1").activeDiscount, null);
 
-  // 4. Cannot delete promo with usedBookings > 0
+  // 4. Cannot delete promo with usedBookings > 0 while active
   await assert.rejects(
-    () => executeDeleteProviderDiscount(firestore, "owner_1", {discountId: created.discountId}),
+    () =>
+      executeDeleteProviderDiscount(
+        firestore,
+        "owner_1",
+        {discountId: created.discountId},
+        now,
+      ),
     /cannot be deleted/u,
   );
 
@@ -624,11 +630,500 @@ test("executes full provider discount lifecycle, atomic maxBookings exhaustion, 
     created.discountId,
   );
 
-  await executeDeleteProviderDiscount(firestore, "owner_1", {
-    discountId: created.discountId,
-  });
+  await executeDeleteProviderDiscount(
+    firestore,
+    "owner_1",
+    {
+      discountId: created.discountId,
+    },
+    now,
+  );
   assert.equal(
     firestore.getRaw("providerDiscounts", created.discountId),
+    undefined,
+  );
+  assert.equal(firestore.getRaw("packages", "pkg_1").activeDiscount, null);
+});
+
+test("reactivates ended discounts directly when eligible and via update when dates, cap, or targets change", async () => {
+  const now = new Date("2026-12-15T12:00:00.000Z");
+  const firestore = createMockFirestore({
+    users: {
+      owner_1: {role: "provider", providerId: "prov_1"},
+    },
+    providers: {
+      prov_1: {
+        ownerId: "owner_1",
+        verificationStatus: "approved",
+        isActive: true,
+        isSuspended: false,
+        isDeleted: false,
+        providerServiceType: "both",
+      },
+    },
+    packages: {
+      pkg_1: {
+        providerId: "prov_1",
+        name: "Grand Catering",
+        status: "published",
+        isActive: true,
+        isPublished: true,
+        isDeleted: false,
+        pricingModel: "per_bundle",
+        price: 15000,
+      },
+      pkg_2: {
+        providerId: "prov_1",
+        name: "Family Feast",
+        status: "published",
+        isActive: true,
+        isPublished: true,
+        isDeleted: false,
+        pricingModel: "per_bundle",
+        price: 12000,
+      },
+    },
+    addons: {
+      addon_1: {
+        providerId: "prov_1",
+        name: "Event Photography",
+        status: "published",
+        isActive: true,
+        isPublished: true,
+        isAvailable: true,
+        isDeleted: false,
+        pricingType: "fixed",
+        price: 8000,
+      },
+    },
+    providerRequests: {},
+    providerDiscounts: {},
+    adminLogs: {},
+  });
+
+  const created = await executeCreateProviderDiscount(
+    firestore,
+    "owner_1",
+    {
+      title: "Holiday Special",
+      discountType: "percentage",
+      discountPercentage: 15,
+      discountAmountInCentavos: null,
+      startsAt: "2026-12-10T00:00:00.000Z",
+      endsAt: "2026-12-26T00:00:00.000Z",
+      maxBookings: 3,
+      targetPackageIds: ["pkg_1"],
+      targetAddonIds: [],
+    },
+    now,
+  );
+
+  // Reserve 1 slot so usedBookings = 1
+  await firestore.runTransaction(async (tx) => {
+    const discSnap = await tx.get(
+      firestore.collection("providerDiscounts").doc(created.discountId),
+    );
+    const pSnap = await tx.get(firestore.collection("packages").doc("pkg_1"));
+    applyDiscountReservationWritesInTransaction(tx, {
+      appliedDiscountIds: [created.discountId],
+      discountSnapshots: new Map([[created.discountId, discSnap]]),
+      targetSnapshots: new Map([["package:pkg_1", pSnap]]),
+    });
+  });
+
+  // End the promo -> clears activeDiscount mirror and records endedAt
+  const ended = await executeSetProviderDiscountStatus(
+    firestore,
+    "owner_1",
+    {discountId: created.discountId, action: "end"},
+    now,
+  );
+  assert.equal(ended.status, "ended");
+  assert.equal(firestore.getRaw("packages", "pkg_1").activeDiscount, null);
+  assert.ok(firestore.getRaw("providerDiscounts", created.discountId).endedAt);
+
+  // Resume and plain update (without reactivate: true) are rejected while ended
+  await assert.rejects(
+    () =>
+      executeSetProviderDiscountStatus(
+        firestore,
+        "owner_1",
+        {discountId: created.discountId, action: "resume"},
+        now,
+      ),
+    /must be reactivated/u,
+  );
+  await assert.rejects(
+    () =>
+      executeUpdateProviderDiscount(
+        firestore,
+        "owner_1",
+        {
+          discountId: created.discountId,
+          title: "Holiday Special",
+          discountType: "percentage",
+          discountPercentage: 15,
+          discountAmountInCentavos: null,
+          startsAt: "2026-12-10T00:00:00.000Z",
+          endsAt: "2026-12-26T00:00:00.000Z",
+          maxBookings: 3,
+          targetPackageIds: ["pkg_1"],
+          targetAddonIds: [],
+        },
+        now,
+      ),
+    /Ended discounts must be reactivated/u,
+  );
+
+  // Direct reactivate succeeds while still in-window and without conflicts
+  const reactivated = await executeSetProviderDiscountStatus(
+    firestore,
+    "owner_1",
+    {discountId: created.discountId, action: "reactivate"},
+    now,
+  );
+  assert.equal(reactivated.status, "active");
+  assert.equal(
+    firestore.getRaw("providerDiscounts", created.discountId).endedAt,
+    null,
+  );
+  assert.equal(
+    parseActiveOfferingDiscount(firestore.getRaw("packages", "pkg_1").activeDiscount)
+      ?.discountId,
+    created.discountId,
+  );
+  assert.equal(
+    parseActiveOfferingDiscount(firestore.getRaw("packages", "pkg_1").activeDiscount)
+      ?.usedBookings,
+    1,
+  );
+
+  // End again, then claim pkg_1 with another promo -> direct reactivate blocked by overlap
+  await executeSetProviderDiscountStatus(
+    firestore,
+    "owner_1",
+    {discountId: created.discountId, action: "end"},
+    now,
+  );
+  await executeCreateProviderDiscount(
+    firestore,
+    "owner_1",
+    {
+      title: "New Year Replacement",
+      discountType: "percentage",
+      discountPercentage: 10,
+      discountAmountInCentavos: null,
+      startsAt: "2026-12-14T00:00:00.000Z",
+      endsAt: "2027-01-05T00:00:00.000Z",
+      maxBookings: null,
+      targetPackageIds: ["pkg_1"],
+      targetAddonIds: [],
+    },
+    now,
+  );
+  await assert.rejects(
+    () =>
+      executeSetProviderDiscountStatus(
+        firestore,
+        "owner_1",
+        {discountId: created.discountId, action: "reactivate"},
+        now,
+      ),
+    /now belongs to another promo/u,
+  );
+
+  // Direct reactivate after expiry is blocked
+  const afterEnd = new Date("2026-12-28T00:00:00.000Z");
+  await assert.rejects(
+    () =>
+      executeSetProviderDiscountStatus(
+        firestore,
+        "owner_1",
+        {discountId: created.discountId, action: "reactivate"},
+        afterEnd,
+      ),
+    /already expired/u,
+  );
+
+  // Reactivating via update rejects maxBookings <= usedBookings (1 <= 1)
+  await assert.rejects(
+    () =>
+      executeUpdateProviderDiscount(
+        firestore,
+        "owner_1",
+        {
+          discountId: created.discountId,
+          title: "Holiday Special Extended",
+          discountType: "percentage",
+          discountPercentage: 15,
+          discountAmountInCentavos: null,
+          startsAt: "2026-12-27T00:00:00.000Z",
+          endsAt: "2027-01-15T00:00:00.000Z",
+          maxBookings: 1,
+          targetPackageIds: ["pkg_2"],
+          targetAddonIds: [],
+          reactivate: true,
+        },
+        afterEnd,
+      ),
+    /must be greater than the 1 booking/u,
+  );
+
+  // Reactivating via update with new future window, higher cap, and non-conflicting target succeeds
+  const reactivatedViaUpdate = await executeUpdateProviderDiscount(
+    firestore,
+    "owner_1",
+    {
+      discountId: created.discountId,
+      title: "Holiday Special Extended",
+      discountType: "percentage",
+      discountPercentage: 15,
+      discountAmountInCentavos: null,
+      startsAt: "2026-12-27T00:00:00.000Z",
+      endsAt: "2027-01-15T00:00:00.000Z",
+      maxBookings: 5,
+      targetPackageIds: ["pkg_2"],
+      targetAddonIds: [],
+      reactivate: true,
+    },
+    afterEnd,
+  );
+  assert.equal(reactivatedViaUpdate.status, "active");
+  assert.equal(
+    firestore.getRaw("providerDiscounts", created.discountId).endedAt,
+    null,
+  );
+  assert.equal(
+    parseActiveOfferingDiscount(firestore.getRaw("packages", "pkg_2").activeDiscount)
+      ?.discountId,
+    created.discountId,
+  );
+
+  // Fixed discount direct reactivation rejects if offering price dropped below floor while ended
+  const fixedPromo = await executeCreateProviderDiscount(
+    firestore,
+    "owner_1",
+    {
+      title: "Photo ₱5k Off",
+      discountType: "fixed_amount",
+      discountPercentage: null,
+      discountAmountInCentavos: 500_000,
+      startsAt: "2026-12-10T00:00:00.000Z",
+      endsAt: "2026-12-26T00:00:00.000Z",
+      maxBookings: null,
+      targetPackageIds: [],
+      targetAddonIds: ["addon_1"],
+    },
+    now,
+  );
+  await executeSetProviderDiscountStatus(
+    firestore,
+    "owner_1",
+    {discountId: fixedPromo.discountId, action: "end"},
+    now,
+  );
+  firestore.getRaw("addons", "addon_1").price = 5000;
+  await assert.rejects(
+    () =>
+      executeSetProviderDiscountStatus(
+        firestore,
+        "owner_1",
+        {discountId: fixedPromo.discountId, action: "reactivate"},
+        now,
+      ),
+    /Fixed discount is too high/u,
+  );
+});
+
+test("allows deleting ended or expired discounts even with usedBookings > 0 while protecting active and paused promos", async () => {
+  const now = new Date("2026-12-15T12:00:00.000Z");
+  const firestore = createMockFirestore({
+    users: {
+      owner_1: {role: "provider", providerId: "prov_1"},
+    },
+    providers: {
+      prov_1: {
+        ownerId: "owner_1",
+        verificationStatus: "approved",
+        isActive: true,
+        isSuspended: false,
+        isDeleted: false,
+        providerServiceType: "catering",
+      },
+    },
+    packages: {
+      pkg_1: {
+        providerId: "prov_1",
+        name: "Grand Catering",
+        status: "published",
+        isActive: true,
+        isPublished: true,
+        isDeleted: false,
+        pricingModel: "per_bundle",
+        price: 15000,
+      },
+    },
+    addons: {},
+    providerRequests: {},
+    providerDiscounts: {},
+    adminLogs: {},
+  });
+
+  const promo = await executeCreateProviderDiscount(
+    firestore,
+    "owner_1",
+    {
+      title: "Used Promo",
+      discountType: "percentage",
+      discountPercentage: 10,
+      discountAmountInCentavos: null,
+      startsAt: "2026-12-10T00:00:00.000Z",
+      endsAt: "2026-12-26T00:00:00.000Z",
+      maxBookings: 5,
+      targetPackageIds: ["pkg_1"],
+      targetAddonIds: [],
+    },
+    now,
+  );
+
+  // Reserve 1 booking slot
+  await firestore.runTransaction(async (tx) => {
+    const discSnap = await tx.get(
+      firestore.collection("providerDiscounts").doc(promo.discountId),
+    );
+    const pSnap = await tx.get(firestore.collection("packages").doc("pkg_1"));
+    applyDiscountReservationWritesInTransaction(tx, {
+      appliedDiscountIds: [promo.discountId],
+      discountSnapshots: new Map([[promo.discountId, discSnap]]),
+      targetSnapshots: new Map([["package:pkg_1", pSnap]]),
+    });
+  });
+
+  // Active and paused promos with usedBookings > 0 still cannot be deleted
+  await assert.rejects(
+    () =>
+      executeDeleteProviderDiscount(
+        firestore,
+        "owner_1",
+        {discountId: promo.discountId},
+        now,
+      ),
+    /End the promo first/u,
+  );
+  await executeSetProviderDiscountStatus(
+    firestore,
+    "owner_1",
+    {discountId: promo.discountId, action: "pause"},
+    now,
+  );
+  await assert.rejects(
+    () =>
+      executeDeleteProviderDiscount(
+        firestore,
+        "owner_1",
+        {discountId: promo.discountId},
+        now,
+      ),
+    /End the promo first/u,
+  );
+
+  // Once ended, deletion succeeds even though usedBookings === 1
+  await executeSetProviderDiscountStatus(
+    firestore,
+    "owner_1",
+    {discountId: promo.discountId, action: "end"},
+    now,
+  );
+  const deletedEnded = await executeDeleteProviderDiscount(
+    firestore,
+    "owner_1",
+    {discountId: promo.discountId},
+    now,
+  );
+  assert.equal(deletedEnded.deleted, true);
+  assert.equal(
+    firestore.getRaw("providerDiscounts", promo.discountId),
+    undefined,
+  );
+
+  // Existing booking slot release remains safe if the promo doc was deleted
+  const staleBookingReq = {
+    discountSnapshot: {
+      schemaVersion: 1,
+      appliedAt: Timestamp.fromDate(now),
+      originalServiceSubtotalInCentavos: 1_500_000,
+      totalDiscountInCentavos: 150_000,
+      discountedServiceSubtotalInCentavos: 1_350_000,
+      items: [
+        {
+          targetType: "package",
+          targetId: "pkg_1",
+          targetName: "Grand Catering",
+          discountId: promo.discountId,
+          title: "Used Promo",
+          discountType: "percentage",
+          discountPercentage: 10,
+          discountAmountInCentavos: 150_000,
+          originalSubtotalInCentavos: 1_500_000,
+          discountedSubtotalInCentavos: 1_350_000,
+        },
+      ],
+      reservedDiscountIds: [promo.discountId],
+      reservationState: "reserved",
+      releasedAt: null,
+      releaseReason: null,
+    },
+  };
+  let releaseFields = {};
+  await firestore.runTransaction(async (tx) => {
+    const ctx = await loadDiscountSlotReleaseContext(tx, firestore, staleBookingReq);
+    releaseFields = applyDiscountSlotReleaseInTransaction(tx, {
+      context: ctx,
+      reason: "provider_request_rejected",
+      now,
+    });
+  });
+  assert.equal(releaseFields["discountSnapshot.reservationState"], "released");
+
+  // Expired promo with usedBookings > 0 can also be deleted directly and clears lingering mirrors
+  const expiringPromo = await executeCreateProviderDiscount(
+    firestore,
+    "owner_1",
+    {
+      title: "Expiring Promo",
+      discountType: "percentage",
+      discountPercentage: 10,
+      discountAmountInCentavos: null,
+      startsAt: "2026-12-10T00:00:00.000Z",
+      endsAt: "2026-12-20T00:00:00.000Z",
+      maxBookings: 5,
+      targetPackageIds: ["pkg_1"],
+      targetAddonIds: [],
+    },
+    now,
+  );
+  await firestore.runTransaction(async (tx) => {
+    const discSnap = await tx.get(
+      firestore.collection("providerDiscounts").doc(expiringPromo.discountId),
+    );
+    const pSnap = await tx.get(firestore.collection("packages").doc("pkg_1"));
+    applyDiscountReservationWritesInTransaction(tx, {
+      appliedDiscountIds: [expiringPromo.discountId],
+      discountSnapshots: new Map([[expiringPromo.discountId, discSnap]]),
+      targetSnapshots: new Map([["package:pkg_1", pSnap]]),
+    });
+  });
+
+  const afterExpiry = new Date("2026-12-21T00:00:00.000Z");
+  const deletedExpired = await executeDeleteProviderDiscount(
+    firestore,
+    "owner_1",
+    {discountId: expiringPromo.discountId},
+    afterExpiry,
+  );
+  assert.equal(deletedExpired.deleted, true);
+  assert.equal(
+    firestore.getRaw("providerDiscounts", expiringPromo.discountId),
     undefined,
   );
   assert.equal(firestore.getRaw("packages", "pkg_1").activeDiscount, null);

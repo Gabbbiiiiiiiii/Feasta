@@ -139,6 +139,9 @@ export function normalizePublicPackage(
     ...(value.paymentPolicy === "deposit_then_balance" && typeof value.fullPaymentAllowed === "boolean"
       ? {fullPaymentAllowed: value.fullPaymentAllowed}
       : {}),
+    ...(value.paymentPolicy === "deposit_then_balance" && typeof value.customAmountAllowed === "boolean"
+      ? {customAmountAllowed: value.customAmountAllowed}
+      : {}),
     depositPercentage: typeof value.depositPercentage === "number" && Number.isFinite(value.depositPercentage) && value.depositPercentage > 0 && value.depositPercentage <= 100 ? value.depositPercentage : null,
     balanceDueDaysBeforeEvent: value.paymentTermsSchemaVersion === 2 ? null : safeInteger(value.balanceDueDaysBeforeEvent, 1, 365),
     serviceOptions,

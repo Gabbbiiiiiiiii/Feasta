@@ -5,6 +5,9 @@ import {
 } from "node:crypto";
 
 import {
+  parseStoredCustomInitialAmountInCentavos,
+} from "./payment-obligation.js";
+import {
   remainingBalanceSchedule,
   type RemainingBalanceStatus,
 } from "./remaining-balance-domain.js";
@@ -147,13 +150,23 @@ export function remainingBalanceLifecyclePlan(
     );
   }
 
-  const remainingBalanceInCentavos =
+  const snapshotRemainingBalanceInCentavos =
     nonNegativeInteger(
       financial
         .remainingBalanceInCentavos,
 
       "Remaining balance",
     );
+
+  const customInitial = parseStoredCustomInitialAmountInCentavos(request);
+  const gross = nonNegativeInteger(
+    financial.grossAmountInCentavos,
+    "Gross amount",
+  );
+  const remainingBalanceInCentavos =
+    customInitial !== null
+      ? nonNegativeInteger(gross - customInitial, "Remaining balance")
+      : snapshotRemainingBalanceInCentavos;
 
   const outstandingAmountInCentavos =
     nonNegativeInteger(

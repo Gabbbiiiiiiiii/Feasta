@@ -144,7 +144,9 @@ export function validateInitialPaymentEligibility(
 
 /** Never re-evaluate against the checkout clock or mutable current policy. */
 export function enforceInitialPaymentEligibility(
-  request: Readonly<Record<string, unknown>>, choice: CustomerPaymentChoice,
+  request: Readonly<Record<string, unknown>>,
+  choice: CustomerPaymentChoice,
+  options?: {viaCustomAmount?: boolean},
 ): void {
   if (choice === "remaining_balance") return;
   const validated = validateInitialPaymentEligibility(request);
@@ -154,6 +156,15 @@ export function enforceInitialPaymentEligibility(
       {reason: validated.reason === "short_notice" ? "deposit_not_available_for_short_notice_booking" : "deposit_not_available_for_booking"});
   }
   if (choice === "full" && validated.mode === "minimum_only") {
+    const snapshot = request.financialSnapshot as {
+      packagePaymentTerms?: {customAmountAllowed?: unknown};
+    } | null | undefined;
+    if (
+      options?.viaCustomAmount === true &&
+      snapshot?.packagePaymentTerms?.customAmountAllowed === true
+    ) {
+      return;
+    }
     throw new HttpsError("failed-precondition", "Full upfront payment is not available for this booking. Choose the down payment option.",
       {reason: "full_payment_not_available_for_booking"});
   }
