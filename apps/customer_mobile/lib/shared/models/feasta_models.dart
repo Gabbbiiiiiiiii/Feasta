@@ -321,7 +321,7 @@ class ProviderModel {
       totalCompletedBookings: ((data['totalCompletedBookings'] ?? 0) as num)
           .toInt(),
       totalViews: ((data['totalViews'] ?? 0) as num).toInt(),
-      favoriteCount: ((data['favoriteCount'] ?? 0) as num).toInt(),
+      favoriteCount: _safeFavoriteCount(data['favoriteCount']),
       verificationStatus: rawVerificationStatus == null
           ? ProviderVerificationStatus.draft
           : parsedVerificationStatus == null
@@ -378,6 +378,19 @@ int _safeSubscriptionDiscoveryBoost(dynamic value) {
   if (value is num && value.isFinite && value == value.truncateToDouble()) {
     final parsed = value.toInt();
     return parsed >= 0 && parsed <= 10000 ? parsed : 0;
+  }
+  return 0;
+}
+
+int _safeFavoriteCount(dynamic value) {
+  if (value is int) {
+    return value >= 0 ? value : 0;
+  }
+  if (value is num &&
+      value.isFinite &&
+      value >= 0 &&
+      value == value.truncateToDouble()) {
+    return value.toInt();
   }
   return 0;
 }

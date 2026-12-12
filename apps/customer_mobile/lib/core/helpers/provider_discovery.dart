@@ -130,6 +130,52 @@ int compareProviderDiscoveryOrder(ProviderModel a, ProviderModel b) {
   return b.id.compareTo(a.id);
 }
 
+/// Mirrors web's providerDiscoverySections popularity boundary: missing,
+/// invalid, and zero favorite counts cannot establish popularity.
+bool isPopularProvider(ProviderModel provider) =>
+    isDiscoverableProvider(provider) && provider.favoriteCount > 0;
+
+/// Deduplicates discoverable providers saved by customers and preserves web's
+/// canonical boost-first, favorites-descending, document-ID-descending order.
+List<ProviderModel> selectPopularProviders(
+  Iterable<ProviderModel> providers,
+) {
+  final unique = <String, ProviderModel>{};
+  for (final provider in providers.where(isPopularProvider)) {
+    unique.putIfAbsent(provider.id, () => provider);
+  }
+  final popular = unique.values.toList()..sort(compareProviderDiscoveryOrder);
+  return popular;
+}
+
+/// Mirrors web's Popular Providers section rule: requires at least two saved
+/// providers so a single favorite cannot manufacture a popularity row.
+List<ProviderModel> homePopularProvidersSection(
+  Iterable<ProviderModel> providers, {
+  int maxItems = 10,
+}) {
+  final popular = selectPopularProviders(providers);
+  if (popular.length < 2) {
+    return const <ProviderModel>[];
+  }
+  return popular.take(maxItems).toList(growable: false);
+}
+
+/// Removes providers already displayed in the Popular Providers row from a
+/// home category row on the unfiltered "All services" view (matching web's
+/// partition-once rule so a provider is never duplicated across rows).
+List<ProviderModel> homeCategoryProvidersExcludingPopular(
+  Iterable<ProviderModel> categoryProviders,
+  Set<String> popularProviderIds,
+) {
+  if (popularProviderIds.isEmpty) {
+    return categoryProviders.toList(growable: false);
+  }
+  return categoryProviders
+      .where((provider) => !popularProviderIds.contains(provider.id))
+      .toList(growable: false);
+}
+
 /// Groups the authoritative public category assignment, deduplicating stable IDs.
 Map<String, List<ProviderModel>> groupDiscoverableProviders(
   Iterable<ProviderModel> providers,

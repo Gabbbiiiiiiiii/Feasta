@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
-import {useId, useState, useTransition} from "react";
+import {useEffect, useId, useRef, useState, useTransition} from "react";
 import {useBookingChanges} from "@/lib/customer/bookings/use-booking-changes";
 
 import {
@@ -41,6 +41,10 @@ import {
   canStartCustomerBookingPayment,
 } from "@/lib/customer/bookings/customer-booking-payment";
 import {canCustomerReviewProviderRequest} from "@/lib/customer/bookings/customer-booking-review";
+import {
+  enqueueCustomerReviewPrompts,
+  markCustomerReviewPromptsHandled,
+} from "@/lib/customer/reviews/customer-review-prompt";
 import type {CustomerBookingDetails} from "@/lib/customer/bookings/customer-booking-types";
 import {openCustomerProviderRequestChat} from "@/lib/customer/messages/customer-chat-client";
 import {
@@ -85,6 +89,46 @@ function CustomerBookingDetailContent({
   const cancellationTriggerPrefix = useId();
   const [reviewedRequestIds, setReviewedRequestIds] =
     useState<ReadonlySet<string>>(() => new Set());
+  const previousBookingStatusRef = useRef(booking.status);
+
+  useEffect(() => {
+    const previousStatus = previousBookingStatusRef.current;
+    previousBookingStatusRef.current = booking.status;
+
+    if (
+      previousStatus !== "completed" &&
+      booking.status === "completed" &&
+      booking.realtime?.customerId
+    ) {
+      const reviewablePrompts = providerRequests
+        .filter(
+          (request) =>
+            !reviewedRequestIds.has(request.providerRequestId) &&
+            canCustomerReviewProviderRequest(booking, request),
+        )
+        .map((request) => ({
+          providerRequestId: request.providerRequestId,
+          bookingId: booking.id,
+          bookingCode: booking.bookingCode,
+          providerName: request.providerName,
+          serviceName:
+            request.packageName?.trim() ||
+            request.services[0]?.name?.trim() ||
+            booking.packageName?.trim() ||
+            "Booked service",
+          eventType: booking.eventType,
+          eventDate: booking.eventDate,
+          completedAt: request.completedAt ?? booking.completedAt,
+        }));
+
+      if (reviewablePrompts.length > 0) {
+        enqueueCustomerReviewPrompts(
+          booking.realtime.customerId,
+          reviewablePrompts,
+        );
+      }
+    }
+  }, [booking, providerRequests, reviewedRequestIds]);
   const selectedReviewRequest = providerRequests.find(
     (request) => request.providerRequestId === selectedReviewRequestId,
   ) ?? null;
@@ -305,6 +349,12 @@ function CustomerBookingDetailContent({
           request={selectedReviewRequest}
           onClose={() => setSelectedReviewRequestId(null)}
           onSubmitted={(providerRequestId) => {
+            if (booking.realtime?.customerId) {
+              markCustomerReviewPromptsHandled(
+                booking.realtime.customerId,
+                [providerRequestId],
+              );
+            }
             setReviewedRequestIds((current) =>
               new Set([...current, providerRequestId]));
             setSelectedReviewRequestId(null);

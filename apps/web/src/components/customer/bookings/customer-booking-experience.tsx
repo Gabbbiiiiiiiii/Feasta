@@ -114,6 +114,14 @@ function CustomerBookingExperience({initialPage}: CustomerBookingExperienceProps
     if (requestId !== requestIdRef.current) return;
     const affected = new Set(bookingIds);
     const refreshed = new Map(result.bookings.map((booking) => [booking.id, booking]));
+    const newlyCompleted = page.bookings.some(
+      (booking) =>
+        booking.status !== "completed" &&
+        refreshed.get(booking.id)?.status === "completed",
+    );
+    if (newlyCompleted) {
+      router.refresh?.();
+    }
     setPage((previous) => ({
       ...previous,
       ...result,

@@ -73,6 +73,8 @@ describe("provider messaging server-read contract", () => {
     expect(service).toContain("request.customerId !== customerId");
     expect(service).toContain("request.mainEventId ?? request.bookingId");
     expect(service).toContain("matches.length === 1");
+    expect(service).toContain("deduplicateChatRoomsByParticipant");
+    expect(service).not.toContain("snapshot.id !== providerRequestId");
   });
 
   it("declares the implemented role-specific room-list indexes", () => {

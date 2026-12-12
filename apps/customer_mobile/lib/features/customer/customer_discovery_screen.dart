@@ -57,7 +57,7 @@ class _CustomerDiscoveryScreenState extends State<CustomerDiscoveryScreen> {
       CustomerDiscoveryView.recommendedCaterers =>
         'Verified caterers for your next celebration.',
       CustomerDiscoveryView.popularProviders =>
-        'Highly rated providers customers are discovering.',
+        'Providers saved by customers.',
     };
   }
 
@@ -154,12 +154,7 @@ class _CustomerDiscoveryScreenState extends State<CustomerDiscoveryScreen> {
         emptyText: 'No recommended caterers are available yet.',
       ),
       CustomerDiscoveryView.popularProviders => _ProviderDiscoveryList(
-        stream: _repository.homeCateringProviders(
-          eventType: 'All',
-          nearOrmoc: false,
-          rating4Plus: false,
-          budgetFriendly: false,
-        ),
+        stream: _repository.popularProviders(),
         categoryNames: _serviceCategoryNames,
         emptyText: 'No popular providers are available yet.',
       ),

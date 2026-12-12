@@ -21,10 +21,16 @@ import 'payment_required_screen.dart';
 import 'independent_booking_display.dart';
 
 class CustomerBookingsScreen extends StatefulWidget {
-  const CustomerBookingsScreen({super.key, this.source, this.standingLoader});
+  const CustomerBookingsScreen({
+    super.key,
+    this.source,
+    this.standingLoader,
+    this.initialFilter = 'All',
+  });
 
   final CustomerBookingsSource? source;
   final CustomerBookingStandingLoader? standingLoader;
+  final String initialFilter;
 
   @override
   State<CustomerBookingsScreen> createState() => _CustomerBookingsScreenState();
@@ -33,8 +39,14 @@ class CustomerBookingsScreen extends StatefulWidget {
 class _CustomerBookingsScreenState extends State<CustomerBookingsScreen> {
   late final CustomerBookingsController controller;
   final ValueNotifier<int> _standingRefresh = ValueNotifier<int>(0);
-  String _filter = 'All';
+  late String _filter;
   String _query = '';
+
+  static String _resolveFilter(String value) =>
+      const {'All', 'Upcoming', 'Pending', 'Past'}.contains(value)
+      ? value
+      : 'All';
+
   bool _matches(BookingModel b) {
     return customerBookingStatusMatchesFilter(b.status, _filter) &&
         '${b.providerBusinessName} ${b.packageName} ${b.eventType} ${b.bookingCode}'
@@ -45,9 +57,18 @@ class _CustomerBookingsScreenState extends State<CustomerBookingsScreen> {
   @override
   void initState() {
     super.initState();
+    _filter = _resolveFilter(widget.initialFilter);
     controller = CustomerBookingsController(
       widget.source ?? FeastaRepository().customerBookingsSource(),
     );
+  }
+
+  @override
+  void didUpdateWidget(covariant CustomerBookingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialFilter != widget.initialFilter) {
+      _filter = _resolveFilter(widget.initialFilter);
+    }
   }
 
   @override

@@ -8,6 +8,9 @@ import {
   mergeChatMessages,
 } from "@/lib/messaging/message-collection";
 import {normalizeChatMessage} from "@/lib/messaging/message-normalization";
+import {
+  deduplicateChatRoomsByParticipant,
+} from "@/lib/messaging/room-deduplication";
 import type {ChatMessage} from "@/lib/messaging/messaging-types";
 
 const timestamp = (value = "2026-08-28T04:00:00.000Z") => ({
@@ -109,6 +112,40 @@ describe("shared messaging collection helpers", () => {
       newest,
     ]);
     expect(chronologicalChatMessages([newest, old])).toEqual([old, newest]);
+  });
+
+  it("deduplicates repeat-booking rooms per participant pair while preserving distinct pairs", () => {
+    const result = deduplicateChatRoomsByParticipant([
+      {
+        id: "req_provider_a_empty_newest",
+        participantKey: "provider_a",
+        lastMessage: "   ",
+        lastMessageAt: "2026-08-30T05:00:00.000Z",
+      },
+      {
+        id: "req_provider_a_booking_1",
+        participantKey: "provider_a",
+        lastMessage: "First booking chat",
+        lastMessageAt: "2026-08-25T05:00:00.000Z",
+      },
+      {
+        id: "req_provider_a_booking_2",
+        participantKey: "provider_a",
+        lastMessage: "Second booking chat",
+        lastMessageAt: "2026-08-29T05:00:00.000Z",
+      },
+      {
+        id: "req_provider_b_booking_1",
+        participantKey: "provider_b",
+        lastMessage: "Different provider chat",
+        lastMessageAt: "2026-08-28T05:00:00.000Z",
+      },
+    ]);
+
+    expect(result.map((entry) => entry.id)).toEqual([
+      "req_provider_a_booking_2",
+      "req_provider_b_booking_1",
+    ]);
   });
 });
 

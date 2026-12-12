@@ -8,6 +8,7 @@ import '../../core/theme/app_typography.dart';
 import '../../core/widgets/widgets.dart';
 import '../../shared/models/feasta_models.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
+import 'completed_review_prompt.dart';
 
 typedef ReviewExistsChecker = Future<bool> Function(String bookingId);
 
@@ -139,12 +140,23 @@ class _ReviewScreenState extends State<ReviewScreen> {
       }
 
       if (!created) {
+        await CustomerReviewPromptStore.shared.markManyHandled(
+          widget.booking.customerId,
+          widget.booking.providerRequestIds,
+        );
+        if (!mounted) return;
         setState(() {
           alreadyReviewed = true;
         });
 
         return;
       }
+
+      await CustomerReviewPromptStore.shared.markManyHandled(
+        widget.booking.customerId,
+        widget.booking.providerRequestIds,
+      );
+      if (!mounted) return;
 
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()

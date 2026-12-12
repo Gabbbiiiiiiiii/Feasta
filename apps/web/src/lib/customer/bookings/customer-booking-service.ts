@@ -56,7 +56,13 @@ import {
   normalizeCanonicalProviderRequestIds,
 } from "@/lib/customer/bookings/customer-booking-membership";
 import {countPendingProviderResponses} from "./customer-booking-pending";
-import {normalizeCustomerBookingReviewStatus} from "@/lib/customer/bookings/customer-booking-review";
+import {
+  canCustomerReviewProviderRequest,
+  normalizeCustomerBookingReviewStatus,
+} from "@/lib/customer/bookings/customer-booking-review";
+import type {
+  PendingCustomerReviewPrompt,
+} from "@/lib/customer/reviews/customer-review-prompt";
 import {
   compareCustomerBookingTimelineEntries,
   normalizeCustomerBookingTimelineData,
@@ -340,6 +346,112 @@ export async function getCustomerBookingDetailsWithTimeline(
       truncated: timelineSnapshot.docs.length > MAX_TIMELINE_ENTRIES,
     },
   };
+}
+
+export async function getPendingCustomerReviewPrompts(): Promise<
+  PendingCustomerReviewPrompt[]
+> {
+  const customer = await requireCustomer();
+  return getPendingCustomerReviewPromptsForUid(customer.uid);
+}
+
+/**
+ * Loads up to 6 completed, unreviewed provider services from the customer's
+ * most recently completed bookings using bounded direct reads.
+ */
+export async function getPendingCustomerReviewPromptsForUid(
+  customerId: string,
+): Promise<PendingCustomerReviewPrompt[]> {
+  const normalizedCustomerId = customerId.trim();
+  if (!SAFE_DOCUMENT_ID.test(normalizedCustomerId)) {
+    return [];
+  }
+
+  const completedSnapshot = await adminDb
+    .collection(COLLECTIONS.mainEvents)
+    .where("customerId", "==", normalizedCustomerId)
+    .where("status", "==", "completed")
+    .orderBy(FieldPath.documentId(), "desc")
+    .limit(10)
+    .get();
+
+  const completedBookings = completedSnapshot.docs
+    .filter((document) => document.data().isDeleted !== true)
+    .map((document) => ({
+      booking: mapBookingDocument(document),
+      providerRequestIds: normalizeCanonicalProviderRequestIds(
+        document.data().providerRequestIds,
+      ),
+    }))
+    .filter((entry) => entry.providerRequestIds.length > 0)
+    .sort((left, right) => {
+      const leftMs = parseIsoMillis(
+        left.booking.completedAt ??
+          left.booking.updatedAt ??
+          left.booking.eventDate ??
+          left.booking.createdAt,
+      );
+      const rightMs = parseIsoMillis(
+        right.booking.completedAt ??
+          right.booking.updatedAt ??
+          right.booking.eventDate ??
+          right.booking.createdAt,
+      );
+      if (rightMs !== leftMs) return rightMs - leftMs;
+      return right.booking.id.localeCompare(left.booking.id);
+    })
+    .slice(0, 5);
+
+  if (completedBookings.length === 0) {
+    return [];
+  }
+
+  const requestLists = await Promise.all(
+    completedBookings.map(({booking, providerRequestIds}) =>
+      loadOwnedProviderRequests(
+        booking.id,
+        normalizedCustomerId,
+        providerRequestIds,
+        "completed",
+        true,
+      )),
+  );
+
+  const prompts: PendingCustomerReviewPrompt[] = [];
+  for (let i = 0; i < completedBookings.length; i += 1) {
+    const {booking} = completedBookings[i];
+    const requests = requestLists[i];
+    for (const request of requests) {
+      if (prompts.length >= 6) break;
+      if (!canCustomerReviewProviderRequest(booking, request)) continue;
+
+      const serviceName =
+        request.packageName?.trim() ||
+        request.services[0]?.name?.trim() ||
+        booking.packageName?.trim() ||
+        "Booked service";
+
+      prompts.push({
+        providerRequestId: request.providerRequestId,
+        bookingId: booking.id,
+        bookingCode: booking.bookingCode,
+        providerName: request.providerName,
+        serviceName,
+        eventType: booking.eventType,
+        eventDate: booking.eventDate,
+        completedAt: request.completedAt ?? booking.completedAt,
+      });
+    }
+    if (prompts.length >= 6) break;
+  }
+
+  return prompts;
+}
+
+function parseIsoMillis(value: string | null): number {
+  if (!value) return 0;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 export class CustomerBookingUnavailableError extends Error {

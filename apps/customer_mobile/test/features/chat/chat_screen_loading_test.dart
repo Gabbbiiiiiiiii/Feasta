@@ -460,4 +460,73 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'CustomerMessagesScreen collapses duplicate booking rooms for the same provider into one conversation',
+    (tester) async {
+      final repo = _FakeChatRepository();
+      addTearDown(repo.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CustomerMessagesScreen(
+              isGuest: false,
+              onLogin: () async {},
+              repository: repo,
+            ),
+          ),
+        ),
+      );
+
+      repo.roomsController.add(
+        _FakeQuerySnapshot([
+          _FakeQueryDoc('req-booking-empty', {
+            'customerId': 'customer-1',
+            'providerId': 'provider-1',
+            'providerBusinessName': 'Emerald Catering',
+            'lastMessage': '',
+            'lastMessageAt': Timestamp.fromDate(DateTime(2026, 12, 12, 9, 0)),
+            'unreadCountCustomer': 0,
+            'bookingId': 'booking-3',
+          }),
+          _FakeQueryDoc('req-booking-2', {
+            'customerId': 'customer-1',
+            'providerId': 'provider-1',
+            'providerBusinessName': 'Emerald Catering',
+            'lastMessage': 'See you on our second event!',
+            'lastMessageAt': Timestamp.fromDate(DateTime(2026, 12, 11, 10, 0)),
+            'unreadCountCustomer': 1,
+            'bookingId': 'booking-2',
+          }),
+          _FakeQueryDoc('req-booking-1', {
+            'customerId': 'customer-1',
+            'providerId': 'provider-1',
+            'providerBusinessName': 'Emerald Catering',
+            'lastMessage': 'Thank you for booking 1!',
+            'lastMessageAt': Timestamp.fromDate(DateTime(2026, 12, 1, 10, 0)),
+            'unreadCountCustomer': 0,
+            'bookingId': 'booking-1',
+          }),
+          _FakeQueryDoc('req-other-provider', {
+            'customerId': 'customer-1',
+            'providerId': 'provider-2',
+            'providerBusinessName': 'Vista Florist',
+            'lastMessage': 'Flowers are ready.',
+            'lastMessageAt': Timestamp.fromDate(DateTime(2026, 12, 10, 10, 0)),
+            'unreadCountCustomer': 0,
+            'bookingId': 'booking-4',
+          }),
+        ]),
+      );
+      await tester.pump();
+
+      expect(find.text('2 conversations'), findsOneWidget);
+      expect(find.text('Emerald Catering'), findsOneWidget);
+      expect(find.text('See you on our second event!'), findsOneWidget);
+      expect(find.text('Thank you for booking 1!'), findsNothing);
+      expect(find.text('Vista Florist'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

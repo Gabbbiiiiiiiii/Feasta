@@ -227,11 +227,12 @@ describe("customer booking dedicated detail page", () => {
     expect(screen.getByText("Choose a deposit or pay the entire service price now.")).toBeVisible();
     expect(screen.getByText("Minimum payment today")).toBeVisible();
     expect(screen.getByText("Includes the deposit and any services payable upfront.")).toBeVisible();
-    expect(screen.getByText("Original payment terms")).toBeVisible();
+    expect(screen.queryByText("Original payment terms")).not.toBeInTheDocument();
+    expect(screen.queryByText("Package payment terms")).not.toBeInTheDocument();
     expect(screen.getByText("View the available payment options for each service below.")).toBeVisible();
     expect(document.body).not.toHaveTextContent(/historical|New bookings use full payment after the provider accepts/);
     fireEvent.click(screen.getByRole("button", {name: choice === "minimum" ? /^Pay deposit/ : /Pay full/}));
-    await waitFor(() => expect(mocks.createCheckout).toHaveBeenCalledWith("request-1", choice));
+    await waitFor(() => expect(mocks.createCheckout).toHaveBeenCalledWith("request-1", choice, undefined));
   });
 
   it("shows only full payment with secondary original terms and the saved short-notice explanation", async () => {
@@ -253,11 +254,8 @@ describe("customer booking dedicated detail page", () => {
     expect(due).toHaveTextContent("₱100,000.00");
     expect(screen.queryByText("Required upfront payment")).not.toBeInTheDocument();
     expect(screen.queryByText("A provider service requires an upfront payment")).not.toBeInTheDocument();
-    const terms = screen.getByText("Original payment terms").closest("details");
-    expect(terms).not.toHaveAttribute("open");
-    fireEvent.click(screen.getByText("Original payment terms"));
-    // The financial snapshot remains available as secondary context.
-    expect(terms).toHaveTextContent("Deposit amount₱25,000.00");
+    expect(screen.queryByText("Original payment terms")).not.toBeInTheDocument();
+    expect(screen.queryByText("Package payment terms")).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/Provider settlement|Customer-safe|trusted payment confirmation|booking payment state|â|Â/u);
 
   });
@@ -280,7 +278,7 @@ describe("customer booking dedicated detail page", () => {
     expect(screen.getByLabelText("Status: Deposit paid")).toBeVisible();
     expect(screen.queryByLabelText("Status: Full payment confirmed")).not.toBeInTheDocument();
     fireEvent.click(buttons[0]);
-    await waitFor(() => expect(mocks.createCheckout).toHaveBeenCalledWith("request-1", "remaining_balance"));
+    await waitFor(() => expect(mocks.createCheckout).toHaveBeenCalledWith("request-1", "remaining_balance", undefined));
   });
 
   it("server-loads an owned direct URL and renders accessible read-only details", async () => {
@@ -369,7 +367,7 @@ describe("customer booking dedicated detail page", () => {
     fireEvent.click(screen.getByRole("button", {name: /pay .*125,000\.00/iu}));
 
     expect(mocks.createCheckout).toHaveBeenCalledTimes(1);
-    expect(mocks.createCheckout).toHaveBeenCalledWith("request-1", "full");
+    expect(mocks.createCheckout).toHaveBeenCalledWith("request-1", "full", undefined);
   });
 
   it("shows the request-scoped down-payment amount in the eligible action", () => {
@@ -1055,7 +1053,7 @@ describe("customer booking dedicated detail page", () => {
     fireEvent.click(button);
 
     expect(mocks.createCheckout).toHaveBeenCalledTimes(1);
-    expect(mocks.createCheckout).toHaveBeenCalledWith("request-1", "minimum");
+    expect(mocks.createCheckout).toHaveBeenCalledWith("request-1", "minimum", undefined);
     expect(screen.getByRole("button", {name: "Preparing secure checkout…"})).toBeDisabled();
 
     await act(async () => pending.resolve(checkout));
@@ -1829,5 +1827,22 @@ describe("Customer booking service VAT disclosure", () => {
       screen.getByText("VAT breakdown unavailable for this booking."),
     ).toBeVisible();
     expect(screen.queryByText("Included provider VAT (12%)")).not.toBeInTheDocument();
+  });
+
+  it("explains pending VAT confirmation before provider acceptance", () => {
+    const result = detailResult();
+    result.details.booking.status = "pending_provider_approval";
+    result.details.providerRequests = [
+      providerRequestFixture({
+        status: "pending",
+        serviceVat: {status: "unavailable"},
+      }),
+    ];
+
+    render(<CustomerBookingDetailPage result={result} />);
+
+    expect(
+      screen.getByText("VAT breakdown is confirmed once the provider accepts this booking."),
+    ).toBeVisible();
   });
 });

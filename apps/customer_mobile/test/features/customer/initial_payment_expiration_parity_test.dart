@@ -472,6 +472,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Payment expired'), findsAtLeastNWidgets(1));
+        expect(find.text('1 update · Payment window expired'), findsOneWidget);
+        expect(
+          find.text('Initial payment window passed without payment.'),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const Key('booking_timeline_toggle')));
+        await tester.pumpAndSettle();
         expect(
           find.text('Initial payment window passed without payment.'),
           findsOneWidget,
@@ -508,6 +515,9 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Submit a new booking request'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('booking_actions_toggle')));
+        await tester.pumpAndSettle();
+        expect(find.text('Chat with Provider'), findsOneWidget);
         expect(find.text('Cancellation options'), findsNothing);
         expect(find.text('Manage Payments'), findsNothing);
         expect(tester.takeException(), isNull);

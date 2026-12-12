@@ -6,6 +6,13 @@ import {
 } from "../shared/constants.js";
 
 export const CHAT_MESSAGE_MAX_LENGTH = 4_000;
+export const MAX_LINKED_PROVIDER_REQUEST_IDS = 20;
+
+export type ParticipantChatRoomCandidate = {
+  id: string;
+  lastMessage: string;
+  lastMessageAtMillis: number;
+};
 
 export const CHAT_NOTIFICATION_TYPE =
   "new_message" as const;
@@ -37,6 +44,66 @@ export function canonicalChatRoomId(
     providerRequestId,
     "providerRequestId",
   );
+}
+
+/**
+ * Deterministically selects the single primary room for a customer-provider
+ * pair: prefers rooms that already contain messages (newest first), then falls
+ * back to the newest empty room.
+ */
+export function selectPrimaryParticipantChatRoom<
+  T extends ParticipantChatRoomCandidate,
+>(candidates: readonly T[]): T | null {
+  if (candidates.length === 0) return null;
+
+  const nonEmpty = candidates.filter(
+    (room) => room.lastMessage.trim().length > 0,
+  );
+  const pool = nonEmpty.length > 0
+    ? [...nonEmpty]
+    : [...candidates];
+
+  pool.sort((left, right) => {
+    const timeDiff =
+      right.lastMessageAtMillis -
+      left.lastMessageAtMillis;
+    if (timeDiff !== 0) return timeDiff;
+    return right.id.localeCompare(left.id);
+  });
+
+  return pool[0] ?? null;
+}
+
+export function mergeLinkedProviderRequestIds(
+  existing: readonly string[],
+  currentRequestId: string | null,
+  nextRequestId: string,
+): string[] {
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+
+  const push = (value: string | null): void => {
+    if (!value) return;
+    const normalized = value.trim();
+    if (!normalized || seen.has(normalized)) {
+      return;
+    }
+    seen.add(normalized);
+    ordered.push(normalized);
+  };
+
+  for (const id of existing) push(id);
+  push(currentRequestId);
+
+  const withoutNext = ordered.filter(
+    (id) => id !== nextRequestId,
+  );
+  const bounded = withoutNext.slice(
+    -(MAX_LINKED_PROVIDER_REQUEST_IDS - 1),
+  );
+  bounded.push(nextRequestId);
+
+  return bounded;
 }
 
 export function requireChatDocumentId(

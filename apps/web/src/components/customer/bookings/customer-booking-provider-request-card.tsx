@@ -14,7 +14,6 @@ import {
   formatBookingDateTime,
   formatInitialPaymentDeadline,
   formatCurrency,
-  formatPercentage,
   providerRequestOutcomeLabel,
   providerRequestResponseTimestamp,
   providerRequestServiceLabel,
@@ -28,7 +27,6 @@ import type {
   CustomerBookingService,
 } from "@/lib/customer/bookings/customer-booking-types";
 import {customerBookingPaymentPresentation, formatCustomerBalanceDeadline} from "@/lib/customer/bookings/customer-booking-payment-presentation";
-import {hasPartialUpfrontPayment} from "@/lib/payments/customer-payment-presentation";
 import {isFlexibleArrangedPayment} from "@/lib/payments/arranged-payment-view";
 import {describeCancellationCutoff} from "@/lib/provider/cancellation-cutoff-view";
 import {cn} from "@/lib/utils";
@@ -79,10 +77,6 @@ function CustomerBookingProviderRequestCard({
   const responseTimestamp = providerRequestResponseTimestamp(request);
   const paymentPresentation = providerPaymentPresentation(request);
   const checkoutPresentation = customerBookingPaymentPresentation(request);
-  const partialUpfront = hasPartialUpfrontPayment({
-    amount: request.amount,
-    upfrontAmount: request.downPaymentAmount,
-  });
   const flexibleArranged = isFlexibleArrangedPayment(request.arrangedPayment);
 
   return (
@@ -240,7 +234,9 @@ function CustomerBookingProviderRequestCard({
           <p className="text-xs text-muted-foreground">
             {request.specialOffer
               ? "This booking has no verified provider VAT breakdown. Your accepted total still applies."
-              : "VAT breakdown unavailable for this booking."}
+              : request.status === "pending"
+                ? "VAT breakdown is confirmed once the provider accepts this booking."
+                : "VAT breakdown unavailable for this booking."}
           </p>
         )}
       </section>
@@ -280,33 +276,6 @@ function CustomerBookingProviderRequestCard({
             <FinancialMetric label="Balance due" value={formatCustomerBalanceDeadline(request.remainingBalanceDueAt)} />
           ) : null}
         </dl>
-      ) : null}
-      {partialUpfront ? (
-        <details className="rounded-xl border border-border p-3 text-sm text-muted-foreground">
-          <summary className="cursor-pointer font-semibold">
-            {request.arrangedPayment?.status === "accepted" ? "Arranged payment terms" : "Original payment terms"}
-          </summary>
-          <dl className="mt-3 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2">
-            <FinancialMetric
-              label="Payment terms"
-              value={request.arrangedPayment?.status === "accepted" ? "Arranged payment" : partialUpfront ? "Down Payment" : "Full payment"}
-            />
-            <FinancialMetric
-              label={request.arrangedPayment?.status === "accepted" ? "First payment" : "Deposit amount"}
-              value={formatCurrency(request.downPaymentAmount)}
-            />
-            <FinancialMetric label="Remaining amount" value={formatCurrency(request.remainingBalance)} />
-            <FinancialMetric
-              label={request.arrangedPayment?.status === "accepted" ? "First payment share" : "Deposit rate"}
-              value={formatPercentage(request.downPaymentPercentage)}
-            />
-            {flexibleArranged ? (
-              <FinancialMetric label="Balance schedule" value="Flexible (pay later)" />
-            ) : request.remainingBalanceDueAt && partialUpfront ? (
-              <FinancialMetric label="Balance deadline" value={formatCustomerBalanceDeadline(request.remainingBalanceDueAt)} />
-            ) : null}
-          </dl>
-        </details>
       ) : null}
       {checkoutPresentation.showRemainingBalance && request.remainingBalanceStatus && request.remainingBalanceStatus !== "not_applicable" ? (
         <RemainingBalanceLifecycle request={request} />

@@ -133,15 +133,17 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
   void _openPopular() {
     final screen = CustomerProviderCollectionScreen(
-      title: 'Explore Providers',
-      subtitle: 'Browse public event services for your celebration.',
-      stream: _repository.searchAllVerifiedProviders(
-        keyword: '',
-        eventType: 'All',
-        location: '',
-        minBudget: null,
-        maxBudget: null,
-      ),
+      title: 'Popular Providers',
+      subtitle: 'Providers saved by customers.',
+      stream: _repository
+          .searchAllVerifiedProviders(
+            keyword: '',
+            eventType: 'All',
+            location: '',
+            minBudget: null,
+            maxBudget: null,
+          )
+          .map(selectPopularProviders),
       serviceCategoryNames: _serviceCategoryNames,
       onBack: widget.onCloseExplore,
     );
@@ -962,6 +964,25 @@ class _PopularSectionState extends State<_PopularSection> {
         builder: (context, snapshot) {
           final groups = groupDiscoverableProviders(snapshot.data ?? const []);
           final all = groups[''] ?? const <ProviderModel>[];
+          final popular = selected == null
+              ? homePopularProvidersSection(all)
+              : const <ProviderModel>[];
+          final popularIds = popular.isEmpty
+              ? const <String>{}
+              : {for (final provider in popular) provider.id};
+          final categoryEntries = [
+            for (final category in categories)
+              if (selected == null || category.code == selected)
+                (
+                  category: category,
+                  providers: selected == null
+                      ? homeCategoryProvidersExcludingPopular(
+                          groups[category.code] ?? const <ProviderModel>[],
+                          popularIds,
+                        )
+                      : (groups[category.code] ?? const <ProviderModel>[]),
+                ),
+          ].where((entry) => selected != null || entry.providers.isNotEmpty);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -991,17 +1012,24 @@ class _PopularSectionState extends State<_PopularSection> {
                   child: Text('No providers available yet.'),
                 )
               else ...[
-                for (final category in categories.where(
-                  (c) => selected == null
-                      ? (groups[c.code]?.isNotEmpty ?? false)
-                      : c.code == selected,
-                ))
+                if (popular.isNotEmpty)
                   _row(
                     context,
-                    category.name,
-                    groups[category.code] ?? const [],
+                    'Popular Providers',
+                    popular,
                     names,
-                    () => widget.onCategorySeeAll(category.code),
+                    widget.onSeeAll,
+                    horizontal: true,
+                    subtitle: 'Providers saved by customers',
+                    cardKeyPrefix: 'popular-',
+                  ),
+                for (final entry in categoryEntries)
+                  _row(
+                    context,
+                    entry.category.name,
+                    entry.providers,
+                    names,
+                    () => widget.onCategorySeeAll(entry.category.code),
                     horizontal: selected == null,
                   ),
               ],
@@ -1018,13 +1046,17 @@ class _PopularSectionState extends State<_PopularSection> {
     Map<String, String> names,
     VoidCallback onSeeAll, {
     required bool horizontal,
+    String? subtitle,
+    String cardKeyPrefix = '',
   }) => Column(
     children: [
       HomeSectionHeader(
         title: title,
-        subtitle: horizontal
-            ? 'Swipe to explore providers'
-            : '${providers.length} providers',
+        subtitle:
+            subtitle ??
+            (horizontal
+                ? 'Swipe to explore providers'
+                : '${providers.length} providers'),
         onSeeAll: horizontal && providers.length > 2 ? onSeeAll : null,
       ),
       if (providers.isEmpty)
@@ -1038,7 +1070,7 @@ class _PopularSectionState extends State<_PopularSection> {
           child: ProviderCardGrid(
             itemCount: providers.length,
             itemBuilder: (context, index) => ProviderGridCard(
-              key: ValueKey(providers[index].id),
+              key: ValueKey('$cardKeyPrefix${providers[index].id}'),
               provider: providers[index],
               categoryNames: names,
             ),
@@ -1070,7 +1102,7 @@ class _PopularSectionState extends State<_PopularSection> {
                       SizedBox(
                         width: width,
                         child: ProviderGridCard(
-                          key: ValueKey(providers[index].id),
+                          key: ValueKey('$cardKeyPrefix${providers[index].id}'),
                           provider: providers[index],
                           categoryNames: names,
                         ),

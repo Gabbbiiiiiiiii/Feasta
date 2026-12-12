@@ -1,8 +1,11 @@
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_durations.dart';
 import 'dart:async';
 import 'customization_session.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -89,6 +92,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
 
   bool _mapsConfigured = false;
   bool _hasResolvedPin = false;
+  bool _sheetCollapsed = false;
   bool isLoading = true;
   bool isSearching = false;
   bool isLocating = false;
@@ -479,6 +483,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                           address: previewAddress,
                           mapBuilder: widget.mapBuilder,
                           mapType: mapType,
+                          sheetCollapsed: _sheetCollapsed,
                           onMapCreated: (controller) {
                             if (_canPublish) mapController = controller;
                           },
@@ -536,6 +541,13 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                           isResolvingAddress: isResolvingAddress,
                           isSaving: isSaving,
                           isLocating: isLocating,
+                          canCollapse: _mapsConfigured,
+                          isCollapsed: _mapsConfigured && _sheetCollapsed,
+                          onCollapsedChanged: (collapsed) {
+                            setState(() {
+                              _sheetCollapsed = collapsed;
+                            });
+                          },
                           onConfirm: _confirmPreviewAddress,
                           onUseCurrentLocation: _useCurrentLocation,
                           onDismiss: () => Navigator.pop(context),
@@ -694,6 +706,7 @@ class _MapPickerArea extends StatelessWidget {
   final Widget Function(GoogleMap)? mapBuilder;
   final CustomerAddressModel address;
   final MapType mapType;
+  final bool sheetCollapsed;
   final ValueChanged<GoogleMapController> onMapCreated;
   final ValueChanged<LatLng> onSelectPoint;
   final VoidCallback onToggleMapType;
@@ -704,6 +717,7 @@ class _MapPickerArea extends StatelessWidget {
     this.mapBuilder,
     required this.address,
     required this.mapType,
+    required this.sheetCollapsed,
     required this.onMapCreated,
     required this.onSelectPoint,
     required this.onToggleMapType,
@@ -716,6 +730,10 @@ class _MapPickerArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final target = LocationService().latLngFromAddress(address);
+    final topInset = MediaQuery.paddingOf(context).top;
+    final bottomPadding = sheetCollapsed
+        ? 112.0
+        : MediaQuery.sizeOf(context).height * 0.55;
 
     return Stack(
       children: [
@@ -726,11 +744,15 @@ class _MapPickerArea extends StatelessWidget {
             myLocationButtonEnabled: false,
             zoomControlsEnabled: false,
             mapToolbarEnabled: false,
+            scrollGesturesEnabled: true,
+            zoomGesturesEnabled: true,
+            rotateGesturesEnabled: true,
+            tiltGesturesEnabled: true,
+            gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
+              Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
+            },
             onMapCreated: onMapCreated,
-            padding: EdgeInsets.only(
-              top: 100,
-              bottom: MediaQuery.sizeOf(context).height * 0.55,
-            ),
+            padding: EdgeInsets.only(top: 100, bottom: bottomPadding),
             markers: {
               Marker(
                 markerId: const MarkerId('event-location'),
@@ -747,7 +769,7 @@ class _MapPickerArea extends StatelessWidget {
         ),
         Positioned(
           right: 18,
-          top: 120,
+          top: topInset + 96,
           child: Column(
             children: [
               _FloatingMapButton(
@@ -780,6 +802,9 @@ class LocationActionPanel extends StatefulWidget {
   final bool isResolvingAddress;
   final bool isSaving;
   final bool isLocating;
+  final bool canCollapse;
+  final bool? isCollapsed;
+  final ValueChanged<bool>? onCollapsedChanged;
   final VoidCallback onConfirm;
   final VoidCallback onUseCurrentLocation;
   final VoidCallback onDismiss;
@@ -794,6 +819,9 @@ class LocationActionPanel extends StatefulWidget {
     required this.isResolvingAddress,
     required this.isSaving,
     required this.isLocating,
+    this.canCollapse = true,
+    this.isCollapsed,
+    this.onCollapsedChanged,
     required this.onConfirm,
     required this.onUseCurrentLocation,
     required this.onDismiss,
@@ -806,171 +834,438 @@ class LocationActionPanel extends StatefulWidget {
 }
 
 class _LocationActionPanelState extends State<LocationActionPanel> {
-  double dragDistance = 0;
+  bool _localCollapsed = false;
+  double _dragOffset = 0;
 
-  void _resetDrag() {
-    dragDistance = 0;
+  bool get _collapsed =>
+      widget.canCollapse && (widget.isCollapsed ?? _localCollapsed);
+
+  void _setCollapsed(bool value) {
+    if (!widget.canCollapse) return;
+    if (widget.isCollapsed == null) {
+      setState(() {
+        _localCollapsed = value;
+        _dragOffset = 0;
+      });
+    } else {
+      if (_dragOffset != 0) {
+        setState(() {
+          _dragOffset = 0;
+        });
+      }
+      widget.onCollapsedChanged?.call(value);
+    }
+  }
+
+  void _handleDragStart(DragStartDetails _) {
+    if (!widget.canCollapse) return;
+    if (_dragOffset != 0) {
+      setState(() {
+        _dragOffset = 0;
+      });
+    }
   }
 
   void _handleDragUpdate(DragUpdateDetails details) {
+    if (!widget.canCollapse) return;
     final delta = details.primaryDelta ?? 0;
-    if (delta > 0) {
-      dragDistance += delta;
-    }
+    setState(() {
+      if (_collapsed) {
+        _dragOffset = (_dragOffset + delta).clamp(-64.0, 12.0);
+      } else {
+        _dragOffset = (_dragOffset + delta).clamp(-16.0, 140.0);
+      }
+    });
   }
 
   void _handleDragEnd(DragEndDetails details) {
+    if (!widget.canCollapse) return;
     final velocity = details.primaryVelocity ?? 0;
-    final shouldDismiss = dragDistance > 72 || velocity > 650;
-    _resetDrag();
+    final offset = _dragOffset;
 
-    if (shouldDismiss) {
-      widget.onDismiss();
+    if (!_collapsed && (offset > 44 || velocity > 320)) {
+      _setCollapsed(true);
+      return;
     }
+    if (_collapsed && (offset < -32 || velocity < -280)) {
+      _setCollapsed(false);
+      return;
+    }
+    if (_dragOffset != 0) {
+      setState(() {
+        _dragOffset = 0;
+      });
+    }
+  }
+
+  bool _handleBodyOverscroll(ScrollNotification notification) {
+    if (!widget.canCollapse || _collapsed) return false;
+    if (notification is OverscrollNotification &&
+        notification.metrics.pixels <= 0 &&
+        notification.overscroll < -28) {
+      _setCollapsed(true);
+    }
+    return false;
   }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onVerticalDragStart: (_) => _resetDrag(),
-      onVerticalDragUpdate: _handleDragUpdate,
-      onVerticalDragEnd: _handleDragEnd,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.55,
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final duration = MediaQuery.of(context).disableAnimations
+        ? AppDurations.reduced
+        : AppDurations.normal;
+
+    return Transform.translate(
+      offset: Offset(0, _dragOffset),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: _background,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x18000000),
+              blurRadius: 20,
+              offset: Offset(0, -4),
+            ),
+          ],
         ),
-        child: Container(
-          decoration: const BoxDecoration(
-            color: _background,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        child: SafeArea(
+          top: false,
+          child: AnimatedSize(
+            duration: duration,
+            curve: AppDurations.emphasizedCurve,
+            alignment: Alignment.bottomCenter,
+            child: _collapsed
+                ? _buildCollapsedBar(context)
+                : _buildExpandedSheet(context, screenHeight),
           ),
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCollapsedBar(BuildContext context) {
+    final subtitle = widget.isResolvingAddress
+        ? 'Resolving address...'
+        : widget.errorMessage ?? 'Swipe up or tap for full details';
+
+    return Semantics(
+      button: true,
+      expanded: false,
+      label:
+          'Selected event location: ${widget.address.displayTitle}. $subtitle',
+      hint: 'Swipe up or tap to expand location details',
+      child: GestureDetector(
+        key: const ValueKey('location-panel-collapsed-bar'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _setCollapsed(false),
+        onVerticalDragStart: _handleDragStart,
+        onVerticalDragUpdate: _handleDragUpdate,
+        onVerticalDragEnd: _handleDragEnd,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.borderStrong,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              if (widget.isResolvingAddress) ...[
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: const LinearProgressIndicator(
+                    minHeight: 3,
+                    color: _primary,
+                    backgroundColor: AppColors.primarySubtleStrong,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Row(
                 children: [
-                  Center(
-                    child: Container(
-                      width: 38,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: _border,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
+                  Container(
+                    height: 36,
+                    width: 36,
+                    decoration: const BoxDecoration(
+                      color: AppColors.primarySubtle,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.location_on_rounded,
+                      color: _primary,
+                      size: 20,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  if (widget.isResolvingAddress) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: const LinearProgressIndicator(
-                        minHeight: 3,
-                        color: _primary,
-                        backgroundColor: AppColors.primarySubtleStrong,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  if (widget.errorMessage != null) ...[
-                    _ErrorNotice(
-                      message: widget.errorMessage!,
-                      onManualEntry: widget.onManualEntry,
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  _SelectedAddressCard(
-                    address: widget.address,
-                    onEdit: () => widget.onEditAddress(widget.address),
-                  ),
-                  TextButton.icon(
-                    onPressed: widget.onManualEntry,
-                    icon: const Icon(Icons.edit_location_alt_outlined),
-                    label: const Text('Enter address manually'),
-                  ),
-                  const SizedBox(height: 10),
-                  _EventLocationInfo(message: widget.accuracyWarning),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: widget.isLocating
-                          ? null
-                          : widget.onUseCurrentLocation,
-                      icon: widget.isLocating
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.my_location_rounded),
-                      label: Text(
-                        widget.isLocating
-                            ? 'Locating...'
-                            : 'Use Current Location',
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _primary,
-                        side: const BorderSide(color: _border),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        textStyle: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed:
-                              widget.isSaving ||
-                                  widget.isLocating ||
-                                  widget.isResolvingAddress ||
-                                  widget.errorMessage != null
-                              ? null
-                              : widget.onConfirm,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _primary,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.address.displayTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: _textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
                           ),
-                          child: widget.isSaving
-                              ? const SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.4,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Text(
-                                  'Confirm Event Location',
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
                         ),
+                        const SizedBox(height: 1),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: widget.errorMessage != null
+                                ? AppColors.warning
+                                : _textSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ExcludeSemantics(
+                    child: Container(
+                      height: 36,
+                      width: 36,
+                      decoration: const BoxDecoration(
+                        color: AppColors.primarySubtle,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.keyboard_arrow_up_rounded,
+                        color: _primary,
+                        size: 22,
                       ),
                     ),
                   ),
                 ],
               ),
-            ),
+            ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildExpandedSheet(BuildContext context, double screenHeight) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: screenHeight * 0.55),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            key: const ValueKey('location-panel-handle'),
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.canCollapse ? () => _setCollapsed(true) : null,
+            onVerticalDragStart: _handleDragStart,
+            onVerticalDragUpdate: _handleDragUpdate,
+            onVerticalDragEnd: _handleDragEnd,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 14, 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.borderStrong,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  if (widget.canCollapse) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Swipe down to view full map',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Semantics(
+                          button: true,
+                          expanded: true,
+                          label: 'Show full map',
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySubtle,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Full map',
+                                  style: TextStyle(
+                                    color: _primary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                SizedBox(width: 2),
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  color: _primary,
+                                  size: 16,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Flexible(
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _handleBodyOverscroll,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.isResolvingAddress) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: const LinearProgressIndicator(
+                          minHeight: 3,
+                          color: _primary,
+                          backgroundColor: AppColors.primarySubtleStrong,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (widget.errorMessage != null) ...[
+                      _ErrorNotice(
+                        message: widget.errorMessage!,
+                        onManualEntry: widget.onManualEntry,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    _SelectedAddressCard(
+                      address: widget.address,
+                      onEdit: () => widget.onEditAddress(widget.address),
+                    ),
+                    TextButton.icon(
+                      onPressed: widget.onManualEntry,
+                      icon: const Icon(Icons.edit_location_alt_outlined),
+                      label: const Text('Enter address manually'),
+                    ),
+                    const SizedBox(height: 10),
+                    _EventLocationInfo(message: widget.accuracyWarning),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: widget.isLocating
+                            ? null
+                            : widget.onUseCurrentLocation,
+                        icon: widget.isLocating
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.my_location_rounded),
+                        label: Text(
+                          widget.isLocating
+                              ? 'Locating...'
+                              : 'Use Current Location',
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _primary,
+                          side: const BorderSide(color: _border),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed:
+                                widget.isSaving ||
+                                    widget.isLocating ||
+                                    widget.isResolvingAddress ||
+                                    widget.errorMessage != null
+                                ? null
+                                : widget.onConfirm,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _primary,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                            child: widget.isSaving
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.4,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Text(
+                                    'Confirm Event Location',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

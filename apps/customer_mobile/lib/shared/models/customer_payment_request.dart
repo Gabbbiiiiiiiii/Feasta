@@ -375,6 +375,10 @@ class CustomerProviderPaymentRequest {
     this.deliveryIncluded = false,
     this.arrangedPayment,
     this.discountSnapshot,
+    this.packagePaymentPolicy,
+    this.packageFullPaymentAllowed,
+    this.packageCustomAmountAllowed,
+    this.packageDepositRateBps,
   });
 
   final String id;
@@ -415,6 +419,67 @@ class CustomerProviderPaymentRequest {
   final bool deliveryIncluded;
   final CustomerArrangedPayment? arrangedPayment;
   final BookingDiscountSnapshotModel? discountSnapshot;
+  final String? packagePaymentPolicy;
+  final bool? packageFullPaymentAllowed;
+  final bool? packageCustomAmountAllowed;
+  final int? packageDepositRateBps;
+
+  CustomerPaymentOption? _optionFor(CustomerPaymentChoice choice) {
+    for (final option in checkoutOptions) {
+      if (option.choice == choice) return option;
+    }
+    return null;
+  }
+
+  CustomerPaymentOption? get minimumCheckoutOption =>
+      _optionFor(CustomerPaymentChoice.minimum);
+
+  CustomerPaymentOption? get fullCheckoutOption =>
+      _optionFor(CustomerPaymentChoice.full);
+
+  CustomerPaymentOption? get remainingBalanceCheckoutOption =>
+      _optionFor(CustomerPaymentChoice.remainingBalance);
+
+  /// Mirrors Web's customerBookingPaymentPresentation primary due option.
+  CustomerPaymentOption? get primaryDueOption =>
+      remainingBalanceCheckoutOption ??
+      minimumCheckoutOption ??
+      fullCheckoutOption;
+
+  /// Mirrors Web's customerBookingPaymentPresentation dueLabel.
+  String? get primaryDueLabel {
+    if (remainingBalanceCheckoutOption != null) {
+      return 'Remaining balance due';
+    }
+    if (minimumCheckoutOption != null) {
+      return 'Minimum payment today';
+    }
+    if (fullCheckoutOption != null) {
+      return 'Amount due now';
+    }
+    return null;
+  }
+
+  bool get isPaymentProcessing =>
+      status == 'payment_processing' || paymentStatus == 'processing';
+
+  bool get isOnlyFullPaymentRequired =>
+      canStartCheckout &&
+      checkoutOptions.length == 1 &&
+      checkoutOptions.single.choice == CustomerPaymentChoice.full &&
+      !canPayCustomAmount;
+
+  bool get hasSettledPartialBalance =>
+      const {'deposit_settled', 'balance_payment_processing'}
+          .contains(settlementStatus) &&
+      (outstandingAmountInCentavos ?? 0) > 0;
+
+  bool get isFullySettled =>
+      settlementStatus == 'fully_settled' &&
+      (grossSettledAmountInCentavos ?? 0) > 0 &&
+      (outstandingAmountInCentavos ?? 0) == 0;
+
+  bool get hasAcceptedArrangement => arrangedPayment?.status == 'accepted';
 
   bool get canStartCheckout =>
       !initialPaymentExpired &&
@@ -486,11 +551,11 @@ class CustomerProviderPaymentRequest {
     );
   }
 
-  /// Prefer trusted ledger commission; fall back to frozen quote/platform fee.
+  /// Prefer trusted ledger commission; fall back to frozen quote/snapshot/platform fee.
   int? get serviceChargeInCentavos =>
       commissionAccruedInCentavos ??
       providerFeeInCentavos ??
-      (isCustomerPaidFee ? platformFeeInCentavos : null);
+      platformFeeInCentavos;
 
   factory CustomerProviderPaymentRequest.fromDoc(
     DocumentSnapshot<Map<String, dynamic>> document, {
@@ -523,8 +588,23 @@ class CustomerProviderPaymentRequest {
     final serviceSubtotalInCentavos =
         _centavos(financial['serviceSubtotalInCentavos']) ??
         _centavos(data['serviceSubtotalInCentavos']);
+    final snapshotGross = _centavos(financial['grossAmountInCentavos']);
+    final amountMatchesSnapshot =
+        snapshotGross != null &&
+        snapshotGross > 0 &&
+        amount is num &&
+        amount.isFinite &&
+        amount > 0 &&
+        ((amount.toDouble() * 100) - snapshotGross).abs() <= 0.000001;
+    final hasSnapshotFee =
+        commission != null &&
+        amountMatchesSnapshot &&
+        commission <= snapshotGross &&
+        financial['schemaVersion'] == 1 &&
+        financial['currency'] == 'PHP';
     final platformFeeInCentavos =
-        commission ?? _centavos(data['platformFeeInCentavos']);
+        (hasSnapshotFee ? commission : null) ??
+        (isCustomerPaidFee ? _centavos(data['platformFeeInCentavos']) : null);
     final platformCommissionRateBps =
         _centavos(financial['platformCommissionRateBps']) ??
         _centavos(data['platformCommissionRateBps']);
@@ -537,6 +617,25 @@ class CustomerProviderPaymentRequest {
         financial['grossAmountInCentavos'] == total;
 
     final status = _string(data['status']) ?? '';
+    final packageTerms =
+        _map(financial['packagePaymentTerms']) ??
+        _map(data['packagePaymentTerms']);
+    final rawPolicy = _string(packageTerms?['paymentPolicy']);
+    final packagePaymentPolicy =
+        rawPolicy == 'full_payment' || rawPolicy == 'deposit_then_balance'
+        ? rawPolicy
+        : null;
+    final packageFullPaymentAllowed =
+        packagePaymentPolicy == 'deposit_then_balance' &&
+            packageTerms?['fullPaymentAllowed'] is bool
+        ? packageTerms!['fullPaymentAllowed'] as bool
+        : null;
+    final packageCustomAmountAllowed =
+        packagePaymentPolicy == 'deposit_then_balance' &&
+            packageTerms?['customAmountAllowed'] is bool
+        ? packageTerms!['customAmountAllowed'] as bool
+        : null;
+    final packageDepositRateBps = _centavos(packageTerms?['depositRateBps']);
     final initialPaymentExpired =
         status == 'expired' &&
         data['initialPaymentExpirationReason'] ==
@@ -597,6 +696,10 @@ class CustomerProviderPaymentRequest {
       deliveryIncluded: hasQuote && quote['deliveryIncluded'] == true,
       arrangedPayment: CustomerArrangedPayment.fromRecord(data['arrangedPaymentOffer']),
       discountSnapshot: BookingDiscountSnapshotModel.fromRecord(data['discountSnapshot']),
+      packagePaymentPolicy: packagePaymentPolicy,
+      packageFullPaymentAllowed: packageFullPaymentAllowed,
+      packageCustomAmountAllowed: packageCustomAmountAllowed,
+      packageDepositRateBps: packageDepositRateBps,
       checkoutOptions: _checkoutOptions(
         data,
         providerRequestId: document.id,

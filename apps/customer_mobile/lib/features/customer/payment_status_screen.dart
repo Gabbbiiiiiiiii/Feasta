@@ -384,7 +384,10 @@ class _PaymentStatusContent extends StatelessWidget {
 
         const SizedBox(height: AppSpacing.md),
 
-        CustomerPaymentTaxBreakdown(request: request),
+        CustomerPaymentTaxBreakdown(
+          request: request,
+          showServiceCharge: true,
+        ),
 
         const SizedBox(height: AppSpacing.md),
 

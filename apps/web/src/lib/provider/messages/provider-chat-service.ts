@@ -22,6 +22,9 @@ import {countFirestoreQuery} from "@/lib/firebase/count-query";
 import {computeTotalPages} from "@/lib/pagination";
 import {isChatLifecycleEligible} from "@/lib/messaging/chat-lifecycle";
 import {normalizeChatMessage} from "@/lib/messaging/message-normalization";
+import {
+  deduplicateChatRoomsByParticipant,
+} from "@/lib/messaging/room-deduplication";
 
 import type {
   ProviderChatMessage,
@@ -70,13 +73,21 @@ export async function getProviderUnreadMessageCount(): Promise<number> {
     .where("isActive", "==", true)
     .get();
 
-  return snapshot.docs.reduce((total, document) => {
-    const unreadCount = nonNegativeInteger(
-      document.data().unreadCountProvider,
-    );
+  const deduplicated = deduplicateChatRoomsByParticipant(
+    snapshot.docs.map((document) => {
+      const data = document.data();
+      return {
+        id: document.id,
+        participantKey:
+          optionalDocumentId(data.customerId) ?? `room::${document.id}`,
+        lastMessage: optionalText(data.lastMessage, 4_000) ?? "",
+        lastMessageAt: timestampIso(data.lastMessageAt) ?? "",
+        unreadCount: nonNegativeInteger(data.unreadCountProvider) ?? 0,
+      };
+    }),
+  );
 
-    return total + (unreadCount ?? 0);
-  }, 0);
+  return deduplicated.reduce((total, entry) => total + entry.unreadCount, 0);
 }
 
 export async function getProviderChatRoomPage(
@@ -110,19 +121,29 @@ export async function getProviderChatRoomPage(
   const documents = hasMore
     ? snapshot.docs.slice(0, pageSize)
     : snapshot.docs;
-  const rooms: ProviderChatRoom[] = [];
+  const mappedEntries: Array<{
+    id: string;
+    participantKey: string;
+    lastMessage: string;
+    lastMessageAt: string;
+    room: ProviderChatRoom;
+  }> = [];
   let skippedMalformedCount = 0;
 
   for (const document of documents) {
-    const room = await mapProviderRoom(
+    const mapped = await mapProviderRoomWithParticipant(
       document,
       providerId,
       account.uid,
     );
 
-    if (room) rooms.push(room);
+    if (mapped) mappedEntries.push(mapped);
     else skippedMalformedCount += 1;
   }
+
+  const rooms = deduplicateChatRoomsByParticipant(mappedEntries).map(
+    (entry) => entry.room,
+  );
 
   const lastDocument = documents.at(-1) ?? null;
   const nextCursor = hasMore && lastDocument
@@ -239,11 +260,17 @@ export async function getProviderChatMessages(
   };
 }
 
-async function mapProviderRoom(
+async function mapProviderRoomWithParticipant(
   snapshot: DocumentSnapshot<DocumentData>,
   expectedProviderId: string,
   providerOwnerId: string,
-): Promise<ProviderChatRoom | null> {
+): Promise<{
+  id: string;
+  participantKey: string;
+  lastMessage: string;
+  lastMessageAt: string;
+  room: ProviderChatRoom;
+} | null> {
   const data = snapshot.data() ?? {};
   const relationship = await resolveRoomRelationship(
     snapshot,
@@ -270,7 +297,7 @@ async function mapProviderRoom(
     return null;
   }
 
-  return {
+  const room: ProviderChatRoom = {
     id: snapshot.id,
     context: {
       providerRequestId:
@@ -307,6 +334,27 @@ async function mapProviderRoom(
     createdAt,
     updatedAt,
   };
+
+  return {
+    id: room.id,
+    participantKey: relationship.customerId,
+    lastMessage: room.lastMessage,
+    lastMessageAt: room.lastMessageAt,
+    room,
+  };
+}
+
+async function mapProviderRoom(
+  snapshot: DocumentSnapshot<DocumentData>,
+  expectedProviderId: string,
+  providerOwnerId: string,
+): Promise<ProviderChatRoom | null> {
+  const mapped = await mapProviderRoomWithParticipant(
+    snapshot,
+    expectedProviderId,
+    providerOwnerId,
+  );
+  return mapped?.room ?? null;
 }
 
 async function resolveRoomRelationship(
@@ -373,9 +421,7 @@ async function resolveRoomRelationship(
       request.customerId !== customerId ||
       request.providerId !== providerId ||
       (request.mainEventId ?? request.bookingId) !==
-        mainEventId ||
-      (providerRequestId &&
-        snapshot.id !== providerRequestId)
+        mainEventId
     ) {
       return null;
     }

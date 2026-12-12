@@ -174,7 +174,8 @@ describe("customer messages route and security contract", () => {
   it("uses trusted customer identity and canonical provider-request relationships", () => {
     expect(service).toContain("requireVerifiedEmail(await requireCustomer())");
     expect(service).toContain('.where("customerId", "==", customerId)');
-    expect(service).toContain("providerRequestId !== snapshot.id");
+    expect(service).toContain("deduplicateChatRoomsByParticipant");
+    expect(service).not.toContain("providerRequestId !== snapshot.id");
     expect(service).toContain("(request.mainEventId ?? request.bookingId) !== mainEventId");
     expect(service).toContain("event.customerId !== customerId");
     expect(service).toContain("event.providerRequestIds.includes(providerRequestId)");

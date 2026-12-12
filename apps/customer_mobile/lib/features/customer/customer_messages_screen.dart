@@ -11,6 +11,75 @@ import '../../core/widgets/widgets.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
 import '../chat/chat_screen.dart';
 
+/// Deduplicates chat rooms so each `(customerId, providerId)` pair appears
+/// once in the customer's Messages inbox and unread badge.
+///
+/// Prefers the most recent room containing messages; falls back to the newest
+/// empty room when no messages have been sent yet.
+List<QueryDocumentSnapshot<Map<String, dynamic>>> deduplicateCustomerChatRooms(
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> rooms,
+) {
+  final groupedRooms =
+      <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
+
+  for (final room in rooms) {
+    final data = room.data();
+    final customerId = data['customerId']?.toString().trim() ?? '';
+    final providerId = data['providerId']?.toString().trim() ?? '';
+
+    final groupKey = customerId.isNotEmpty && providerId.isNotEmpty
+        ? '$customerId::$providerId'
+        : 'room::${room.id}';
+
+    groupedRooms
+        .putIfAbsent(
+          groupKey,
+          () => <QueryDocumentSnapshot<Map<String, dynamic>>>[],
+        )
+        .add(room);
+  }
+
+  int compareRooms(
+    QueryDocumentSnapshot<Map<String, dynamic>> a,
+    QueryDocumentSnapshot<Map<String, dynamic>> b,
+  ) {
+    final aTime = a.data()['lastMessageAt'];
+    final bTime = b.data()['lastMessageAt'];
+    if (aTime is Timestamp && bTime is Timestamp) {
+      final diff = bTime.compareTo(aTime);
+      if (diff != 0) return diff;
+    } else if (aTime is Timestamp) {
+      return -1;
+    } else if (bTime is Timestamp) {
+      return 1;
+    }
+    return b.id.compareTo(a.id);
+  }
+
+  final visibleRooms = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+
+  for (final group in groupedRooms.values) {
+    if (group.length == 1) {
+      visibleRooms.add(group.first);
+      continue;
+    }
+
+    final roomsWithMessages = group.where((room) {
+      final lastMessage = room.data()['lastMessage']?.toString().trim() ?? '';
+      return lastMessage.isNotEmpty;
+    }).toList();
+
+    final pool = roomsWithMessages.isNotEmpty
+        ? roomsWithMessages
+        : List<QueryDocumentSnapshot<Map<String, dynamic>>>.of(group);
+    pool.sort(compareRooms);
+    visibleRooms.add(pool.first);
+  }
+
+  visibleRooms.sort(compareRooms);
+  return visibleRooms;
+}
+
 class CustomerMessagesScreen extends StatelessWidget {
   const CustomerMessagesScreen({
     required this.isGuest,
@@ -181,118 +250,6 @@ class _AuthenticatedMessagesState extends State<_AuthenticatedMessages> {
     });
   }
 
-  // ============================================================
-  // CONVERSATION DEDUPLICATION
-  // ============================================================
-  //
-  // A provider can currently have more than one chat-room document
-  // because chat rooms are associated with bookings.
-  //
-  // We do NOT blindly collapse every room from the same provider,
-  // because two bookings may eventually contain two legitimate
-  // conversations.
-  //
-  // Instead:
-  //
-  // 1. If a provider has a conversation containing messages,
-  //    hide empty "Start a conversation" rooms for that provider.
-  //
-  // 2. If every room for that provider is empty, show only the newest
-  //    empty room.
-  //
-  // 3. If multiple rooms all contain real messages, preserve them.
-  //
-  // This removes the redundant empty card without destroying legitimate
-  // booking conversations.
-  List<QueryDocumentSnapshot<Map<String, dynamic>>>
-  _deduplicateConversationRooms(
-    List<QueryDocumentSnapshot<Map<String, dynamic>>> rooms,
-  ) {
-    final groupedRooms =
-        <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
-
-    for (final room in rooms) {
-      final data = room.data();
-
-      final customerId = data['customerId']?.toString().trim() ?? '';
-
-      final providerId = data['providerId']?.toString().trim() ?? '';
-
-      // If identity information is incomplete, keep the room using its
-      // document ID as a unique grouping key instead of accidentally
-      // combining unrelated records.
-      final groupKey = customerId.isNotEmpty && providerId.isNotEmpty
-          ? '$customerId::$providerId'
-          : 'room::${room.id}';
-
-      groupedRooms
-          .putIfAbsent(
-            groupKey,
-            () => <QueryDocumentSnapshot<Map<String, dynamic>>>[],
-          )
-          .add(room);
-    }
-
-    final visibleRooms = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
-
-    for (final group in groupedRooms.values) {
-      if (group.length == 1) {
-        visibleRooms.add(group.first);
-        continue;
-      }
-
-      final roomsWithMessages = group.where((room) {
-        final lastMessage = room.data()['lastMessage']?.toString().trim() ?? '';
-
-        return lastMessage.isNotEmpty;
-      }).toList();
-
-      // If at least one actual conversation exists, suppress only the
-      // empty "Start a conversation" entries.
-      if (roomsWithMessages.isNotEmpty) {
-        visibleRooms.addAll(roomsWithMessages);
-        continue;
-      }
-
-      // Every room is still empty. Keep only the newest empty room so the
-      // user does not see several identical "Start a conversation" cards.
-      group.sort((a, b) {
-        final aTime = a.data()['lastMessageAt'];
-        final bTime = b.data()['lastMessageAt'];
-
-        return _compareTimestampsDescending(aTime, bTime);
-      });
-
-      visibleRooms.add(group.first);
-    }
-
-    // Keep the final inbox ordered newest first.
-    visibleRooms.sort((a, b) {
-      final aTime = a.data()['lastMessageAt'];
-      final bTime = b.data()['lastMessageAt'];
-
-      return _compareTimestampsDescending(aTime, bTime);
-    });
-
-    return visibleRooms;
-  }
-
-  int _compareTimestampsDescending(dynamic first, dynamic second) {
-    if (first is Timestamp && second is Timestamp) {
-      return second.compareTo(first);
-    }
-
-    if (first is Timestamp) {
-      return -1;
-    }
-
-    if (second is Timestamp) {
-      return 1;
-    }
-
-    return 0;
-  }
-
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -302,7 +259,7 @@ class _AuthenticatedMessagesState extends State<_AuthenticatedMessages> {
           final rawRooms =
               snapshot.data?.docs ??
               const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
-          final rooms = _deduplicateConversationRooms(rawRooms);
+          final rooms = deduplicateCustomerChatRooms(rawRooms);
           final unreadConversationCount = rooms.where((room) {
             return _readInt(room.data()['unreadCountCustomer']) > 0;
           }).length;

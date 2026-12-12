@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart' hide Type;
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,11 +12,14 @@ import '../../core/services/device_permission_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../shared/models/feasta_models.dart';
 import '../authentication/application/customer_auth_controller.dart';
 import '../authentication/application/customer_auth_scope.dart';
 import '../authentication/data/repositories/feasta_repository.dart';
 import '../authentication/domain/auth_account_state.dart';
 import '../presentation/widgets/customer_login_modal.dart';
+import 'completed_review_prompt.dart';
+import 'completed_review_prompt_dialog.dart';
 import 'customer_account_screen.dart';
 import 'customer_bookings_screen.dart';
 import 'customer_favorites_screen.dart';
@@ -30,6 +35,9 @@ class CustomerMainScreen extends StatefulWidget {
   const CustomerMainScreen({
     this.initialIndex = 0,
     this.onPromptPhoneVerification,
+    this.pendingReviewPromptsStream,
+    this.onSubmitCompletedReview,
+    this.reviewPromptStore,
     super.key,
   }) : assert(initialIndex >= 0 && initialIndex <= 4);
 
@@ -47,6 +55,9 @@ class CustomerMainScreen extends StatefulWidget {
   final int initialIndex;
 
   final Future<bool> Function(BuildContext context)? onPromptPhoneVerification;
+  final Stream<List<CompletedReviewPromptItem>>? pendingReviewPromptsStream;
+  final CompletedReviewSubmitter? onSubmitCompletedReview;
+  final CustomerReviewPromptStore? reviewPromptStore;
 
   @override
   State<CustomerMainScreen> createState() => _CustomerMainScreenState();
@@ -70,7 +81,19 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
   bool _showPlanLayer = false;
   bool _startupChecksCompleted = false;
   bool _phonePromptActive = false;
+  String _bookingsInitialFilter = 'All';
   CustomerAuthenticationController? _authController;
+
+  StreamSubscription<List<BookingModel>>? _completedBookingsSubscription;
+  StreamSubscription<List<CompletedReviewPromptItem>>?
+  _injectedReviewPromptSubscription;
+  String? _reviewPromptUid;
+  int _reviewCheckGeneration = 0;
+  List<CompletedReviewPromptItem> _queuedReviewPrompts =
+      const <CompletedReviewPromptItem>[];
+
+  CustomerReviewPromptStore get _reviewPromptStore =>
+      widget.reviewPromptStore ?? CustomerReviewPromptStore.shared;
 
   @override
   void initState() {
@@ -111,6 +134,10 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
       }
 
       await _maybeShowPhoneVerificationModal();
+      if (!mounted) {
+        return;
+      }
+      _syncCompletedReviewPromptSubscription();
     });
   }
 
@@ -131,11 +158,192 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
       return;
     }
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await _maybeShowPhoneVerificationModal();
       if (mounted) {
-        _maybeShowPhoneVerificationModal();
+        _syncCompletedReviewPromptSubscription();
       }
     });
+  }
+
+  String? _activeCustomerUid() {
+    final controllerUid =
+        (_authController ?? CustomerAuthenticationScope.maybeOf(context))
+            ?.currentIdentity
+            ?.uid
+            .trim();
+    if (controllerUid != null && controllerUid.isNotEmpty) {
+      return controllerUid;
+    }
+    if (Firebase.apps.isNotEmpty) {
+      final firebaseUid = FirebaseAuth.instance.currentUser?.uid.trim();
+      if (firebaseUid != null && firebaseUid.isNotEmpty) {
+        return firebaseUid;
+      }
+    }
+    return null;
+  }
+
+  void _cancelReviewPromptSubscriptions() {
+    _reviewCheckGeneration++;
+    _completedBookingsSubscription?.cancel();
+    _completedBookingsSubscription = null;
+    _injectedReviewPromptSubscription?.cancel();
+    _injectedReviewPromptSubscription = null;
+    _reviewPromptUid = null;
+    _queuedReviewPrompts = const <CompletedReviewPromptItem>[];
+  }
+
+  void _syncCompletedReviewPromptSubscription() {
+    if (!mounted || !_startupChecksCompleted) {
+      return;
+    }
+
+    final uid = _isAuthenticated ? _activeCustomerUid() : null;
+    if (uid == null || uid.isEmpty) {
+      _cancelReviewPromptSubscriptions();
+      return;
+    }
+
+    if (_reviewPromptUid == uid &&
+        (_completedBookingsSubscription != null ||
+            _injectedReviewPromptSubscription != null)) {
+      unawaited(_maybePresentQueuedReviewPrompts());
+      return;
+    }
+
+    _cancelReviewPromptSubscriptions();
+    _reviewPromptUid = uid;
+    final generation = ++_reviewCheckGeneration;
+
+    if (widget.pendingReviewPromptsStream != null) {
+      _injectedReviewPromptSubscription = widget.pendingReviewPromptsStream!
+          .listen(
+            (items) {
+              unawaited(
+                _handleResolvedReviewPrompts(
+                  uid: uid,
+                  generation: generation,
+                  items: items,
+                ),
+              );
+            },
+            onError: (_) {
+              // Fail closed on stream error without interrupting browsing.
+            },
+          );
+      return;
+    }
+
+    if (Firebase.apps.isEmpty || FirebaseAuth.instance.currentUser?.uid != uid) {
+      return;
+    }
+
+    _completedBookingsSubscription = _repository
+        .watchCompletedBookingsForReviewPrompt(uid)
+        .listen(
+          (completedBookings) {
+            unawaited(
+              _evaluateCompletedBookingsForReview(
+                uid: uid,
+                generation: generation,
+                completedBookings: completedBookings,
+              ),
+            );
+          },
+          onError: (_) {
+            // Fail closed on Firestore listener error.
+          },
+        );
+  }
+
+  Future<void> _evaluateCompletedBookingsForReview({
+    required String uid,
+    required int generation,
+    required List<BookingModel> completedBookings,
+  }) async {
+    if (!mounted ||
+        generation != _reviewCheckGeneration ||
+        completedBookings.isEmpty) {
+      return;
+    }
+
+    final handled = await _reviewPromptStore.handledIds(uid);
+    if (!mounted || generation != _reviewCheckGeneration) {
+      return;
+    }
+
+    final alreadyReviewed = <String>{};
+    final items = await _repository.loadPendingCompletedReviewPrompts(
+      uid: uid,
+      completedBookings: completedBookings,
+      handledRequestIds: handled,
+      alreadyReviewedIds: alreadyReviewed,
+    );
+
+    if (alreadyReviewed.isNotEmpty) {
+      await _reviewPromptStore.markManyHandled(uid, alreadyReviewed);
+    }
+
+    await _handleResolvedReviewPrompts(
+      uid: uid,
+      generation: generation,
+      items: items,
+    );
+  }
+
+  Future<void> _handleResolvedReviewPrompts({
+    required String uid,
+    required int generation,
+    required List<CompletedReviewPromptItem> items,
+  }) async {
+    if (!mounted || generation != _reviewCheckGeneration || items.isEmpty) {
+      return;
+    }
+
+    final handled = await _reviewPromptStore.handledIds(uid);
+    if (!mounted || generation != _reviewCheckGeneration) {
+      return;
+    }
+
+    final eligible = items
+        .where((item) => !handled.contains(item.providerRequestId))
+        .toList(growable: false);
+    if (eligible.isEmpty) {
+      return;
+    }
+
+    _queuedReviewPrompts = eligible;
+    await _maybePresentQueuedReviewPrompts();
+  }
+
+  Future<void> _maybePresentQueuedReviewPrompts() async {
+    if (!mounted ||
+        !_startupChecksCompleted ||
+        _phonePromptActive ||
+        _showPlanLayer ||
+        _queuedReviewPrompts.isEmpty ||
+        _reviewPromptStore.isPromptActive ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+
+    final uid = _reviewPromptUid;
+    if (uid == null || uid.isEmpty) {
+      return;
+    }
+
+    final items = _queuedReviewPrompts;
+    _queuedReviewPrompts = const <CompletedReviewPromptItem>[];
+
+    await showCompletedReviewPromptDialog(
+      context: context,
+      items: items,
+      customerUid: uid,
+      store: _reviewPromptStore,
+      onSubmitReview: widget.onSubmitCompletedReview,
+    );
   }
 
   Future<void> _maybeShowPhoneVerificationModal() async {
@@ -176,6 +384,7 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
 
   @override
   void dispose() {
+    _cancelReviewPromptSubscriptions();
     _authController?.removeListener(_handleAuthStateChanged);
     _planFocusNode.dispose();
     super.dispose();
@@ -298,11 +507,15 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _planFocusNode.requestFocus();
+        unawaited(_maybePresentQueuedReviewPrompts());
       }
     });
   }
 
-  Future<void> _onNavigationTapped(int visualIndex) async {
+  Future<void> _onNavigationTapped(
+    int visualIndex, {
+    String bookingsFilter = 'All',
+  }) async {
     if (_exploreProviders != null) {
       FocusManager.instance.primaryFocus?.unfocus();
     }
@@ -341,6 +554,11 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
           return;
         }
 
+        if (_bookingsInitialFilter != bookingsFilter) {
+          setState(() {
+            _bookingsInitialFilter = bookingsFilter;
+          });
+        }
         _selectDestination(_MainDestination.bookings);
         return;
 
@@ -397,7 +615,9 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
         isGuest: !_isAuthenticated,
         onLogin: _openMessagesLogin,
       ),
-      _MainDestination.bookings => const CustomerBookingsScreen(),
+      _MainDestination.bookings => CustomerBookingsScreen(
+        initialFilter: _bookingsInitialFilter,
+      ),
       _MainDestination.account => CustomerAccountScreen(
         onOpenTab: _onAccountOpenTab,
       ),
@@ -405,7 +625,8 @@ class _CustomerMainScreenState extends State<CustomerMainScreen>
         onExploreProviders: (screen) =>
             setState(() => _exploreProviders = screen),
         onCloseExplore: _closeExplore,
-        onOpenBookings: () => _onNavigationTapped(3),
+        onOpenBookings: () =>
+            _onNavigationTapped(3, bookingsFilter: 'Upcoming'),
       ),
     };
   }
@@ -1330,16 +1551,19 @@ class _MessagesNavigationBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!isAuthenticated) {
+    if (!isAuthenticated ||
+        Firebase.apps.isEmpty ||
+        FirebaseAuth.instance.currentUser == null) {
       return const SizedBox.shrink();
     }
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: repository.myChatRooms(),
       builder: (context, snapshot) {
-        final rooms =
+        final rawRooms =
             snapshot.data?.docs ??
             const <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+        final rooms = deduplicateCustomerChatRooms(rawRooms);
 
         var unreadCount = 0;
 

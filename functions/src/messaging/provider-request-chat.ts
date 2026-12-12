@@ -1,5 +1,7 @@
 import {
+  FieldPath,
   FieldValue,
+  Timestamp,
   type DocumentData,
   type DocumentSnapshot,
   type Transaction,
@@ -46,6 +48,10 @@ import {
   assertChatLifecycleEligible,
   canonicalChatRoomId,
   CHAT_NOTIFICATION_TYPE,
+  isChatLifecycleEligible,
+  MAX_LINKED_PROVIDER_REQUEST_IDS,
+  mergeLinkedProviderRequestIds,
+  selectPrimaryParticipantChatRoom,
   validateMarkChatReadInput,
   validateOpenChatInput,
   validateSendChatMessageInput,
@@ -152,11 +158,32 @@ export const openProviderRequestChat = onCall(
           );
 
         if (canonicalRoomSnapshot.exists) {
-          validateRoom(
+          validateRoomParticipants(
             canonicalRoomSnapshot,
             context,
-            false,
           );
+          const roomData =
+            canonicalRoomSnapshot.data() ?? {};
+          const roomMainEventId = stringValue(
+            roomData.mainEventId ??
+              roomData.bookingId,
+          );
+          const sameBinding =
+            roomData.providerRequestId ===
+              context.providerRequestId &&
+            roomMainEventId === context.mainEventId;
+
+          if (!sameBinding) {
+            if (roomData.isActive !== true) {
+              throw invalidRelationship();
+            }
+            rebindRoomToContext(
+              transaction,
+              canonicalRoomSnapshot,
+              context,
+            );
+          }
+
           return roomResult(
             canonicalRoomSnapshot,
             context,
@@ -182,6 +209,25 @@ export const openProviderRequestChat = onCall(
           return roomResult(
             legacyRoomSnapshot,
             {...context, isLegacy: true},
+            false,
+          );
+        }
+
+        const existingPairRoom =
+          await findExistingPairRoom(
+            transaction,
+            context,
+          );
+
+        if (existingPairRoom) {
+          rebindRoomToContext(
+            transaction,
+            existingPairRoom,
+            context,
+          );
+          return roomResult(
+            existingPairRoom,
+            context,
             false,
           );
         }
@@ -258,11 +304,12 @@ export const sendChatMessage = onCall(
           throw unavailableRoom();
         }
 
-        const context = await loadRoomContext(
+        const resolved = await loadSendContext(
           transaction,
           roomSnapshot,
           actor,
         );
+        const {context} = resolved;
 
         assertChatLifecycleEligible(
           context.providerRequestStatus,
@@ -285,14 +332,34 @@ export const sendChatMessage = onCall(
           createdAt: serverTimestamp(),
         });
 
-        transaction.update(roomReference, {
+        const roomUpdate: Record<string, unknown> = {
           lastMessage: message,
           lastMessageAt: serverTimestamp(),
           lastMessageSenderId: actor.uid,
           updatedAt: serverTimestamp(),
           [recipientCounter(actor.role)]:
             FieldValue.increment(1),
-        });
+        };
+
+        if (
+          resolved.rebound &&
+          context.providerRequestId
+        ) {
+          roomUpdate.providerRequestId =
+            context.providerRequestId;
+          roomUpdate.mainEventId =
+            context.mainEventId;
+          roomUpdate.bookingId =
+            context.mainEventId;
+          roomUpdate.providerOwnerId =
+            context.providerOwnerId;
+          roomUpdate.customerDisplayName =
+            context.customerDisplayName;
+          roomUpdate.providerBusinessName =
+            context.providerBusinessName;
+        }
+
+        transaction.update(roomReference, roomUpdate);
 
         const recipientId =
           actor.role === USER_ROLES.customer
@@ -745,12 +812,150 @@ async function findMatchingProviderRequest(
   return match;
 }
 
+async function loadSendContext(
+  transaction: Transaction,
+  roomSnapshot: DocumentSnapshot<DocumentData>,
+  actor: ChatActor,
+): Promise<{context: ChatContext; rebound: boolean}> {
+  const primary = await loadRoomContext(
+    transaction,
+    roomSnapshot,
+    actor,
+  );
+
+  if (
+    isChatLifecycleEligible(
+      primary.providerRequestStatus,
+      primary.mainEventStatus,
+    )
+  ) {
+    return {context: primary, rebound: false};
+  }
+
+  const room = roomSnapshot.data() ?? {};
+  const linkedIds = stringArray(
+    room.linkedProviderRequestIds,
+  )
+    .filter((id) => id !== primary.providerRequestId)
+    .slice(-MAX_LINKED_PROVIDER_REQUEST_IDS)
+    .reverse();
+
+  for (const linkedId of linkedIds) {
+    try {
+      const requestSnapshot = await transaction.get(
+        db
+          .collection("providerRequests")
+          .doc(linkedId),
+      );
+      const candidate = await loadCanonicalContext(
+        transaction,
+        requestSnapshot,
+        actor,
+      );
+      if (
+        candidate.customerId === primary.customerId &&
+        candidate.providerId === primary.providerId &&
+        candidate.providerOwnerId ===
+          primary.providerOwnerId &&
+        isChatLifecycleEligible(
+          candidate.providerRequestStatus,
+          candidate.mainEventStatus,
+        )
+      ) {
+        return {context: candidate, rebound: true};
+      }
+    } catch {
+      // Skip stale or unrelated linked request entries.
+    }
+  }
+
+  return {context: primary, rebound: false};
+}
+
+async function findExistingPairRoom(
+  transaction: Transaction,
+  context: ChatContext,
+): Promise<DocumentSnapshot<DocumentData> | null> {
+  const snapshot = await transaction.get(
+    db
+      .collection("chatRooms")
+      .where("customerId", "==", context.customerId)
+      .where("isActive", "==", true)
+      .orderBy("lastMessageAt", "desc")
+      .orderBy(FieldPath.documentId(), "desc")
+      .limit(50),
+  );
+
+  const candidates = snapshot.docs
+    .filter((doc) => {
+      const data = doc.data();
+      return data.customerId === context.customerId &&
+        data.providerId === context.providerId &&
+        data.isActive === true &&
+        (data.providerOwnerId === undefined ||
+          data.providerOwnerId ===
+            context.providerOwnerId);
+    })
+    .map((doc) => ({
+      id: doc.id,
+      lastMessage: stringValue(
+        doc.data().lastMessage,
+      ),
+      lastMessageAtMillis: timestampMillis(
+        doc.data().lastMessageAt,
+      ),
+      doc,
+    }));
+
+  const selected =
+    selectPrimaryParticipantChatRoom(candidates);
+  return selected?.doc ?? null;
+}
+
+function rebindRoomToContext(
+  transaction: Transaction,
+  roomSnapshot: DocumentSnapshot<DocumentData>,
+  context: ChatContext,
+): void {
+  const existing = roomSnapshot.data() ?? {};
+  const linkedProviderRequestIds =
+    context.providerRequestId
+      ? mergeLinkedProviderRequestIds(
+          stringArray(
+            existing.linkedProviderRequestIds,
+          ),
+          stringValue(existing.providerRequestId) ||
+            null,
+          context.providerRequestId,
+        )
+      : stringArray(
+          existing.linkedProviderRequestIds,
+        );
+
+  transaction.update(roomSnapshot.ref, {
+    providerRequestId: context.providerRequestId,
+    mainEventId: context.mainEventId,
+    bookingId: context.mainEventId,
+    providerOwnerId: context.providerOwnerId,
+    customerDisplayName:
+      context.customerDisplayName,
+    providerBusinessName:
+      context.providerBusinessName,
+    linkedProviderRequestIds,
+    updatedAt: serverTimestamp(),
+  });
+}
+
 function canonicalRoomData(
   context: ChatContext,
 ): Record<string, unknown> {
   return {
     providerRequestId:
       context.providerRequestId,
+    linkedProviderRequestIds:
+      context.providerRequestId
+        ? [context.providerRequestId]
+        : [],
     mainEventId: context.mainEventId,
     bookingId: context.mainEventId,
     customerId: context.customerId,
@@ -772,6 +977,24 @@ function canonicalRoomData(
   };
 }
 
+function validateRoomParticipants(
+  snapshot: DocumentSnapshot<DocumentData>,
+  context: ChatContext,
+): void {
+  const room = snapshot.data() ?? {};
+
+  if (
+    room.customerId !== context.customerId ||
+    room.providerId !== context.providerId ||
+    (room.providerOwnerId !== undefined &&
+      room.providerOwnerId !==
+        context.providerOwnerId) ||
+    typeof room.isActive !== "boolean"
+  ) {
+    throw invalidRelationship();
+  }
+}
+
 function validateRoom(
   snapshot: DocumentSnapshot<DocumentData>,
   context: ChatContext,
@@ -787,11 +1010,8 @@ function validateRoom(
     room.providerId !== context.providerId ||
     roomMainEventId !== context.mainEventId ||
     (!legacy &&
-      (
-        snapshot.id !== context.providerRequestId ||
-        room.providerRequestId !==
-          context.providerRequestId
-      )) ||
+      room.providerRequestId !==
+        context.providerRequestId) ||
     (room.providerOwnerId !== undefined &&
       room.providerOwnerId !==
         context.providerOwnerId) ||
@@ -1024,6 +1244,30 @@ function safeText(
     normalized.length <= maximumLength
     ? normalized
     : null;
+}
+
+function timestampMillis(value: unknown): number {
+  if (value instanceof Timestamp) {
+    return value.toMillis();
+  }
+  if (
+    value &&
+    typeof value === "object" &&
+    "toMillis" in value &&
+    typeof value.toMillis === "function"
+  ) {
+    const millis = value.toMillis();
+    return typeof millis === "number" &&
+      Number.isFinite(millis)
+      ? millis
+      : 0;
+  }
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime())
+      ? value.getTime()
+      : 0;
+  }
+  return 0;
 }
 
 function stringValue(value: unknown): string {

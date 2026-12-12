@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_durations.dart';
 import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
@@ -59,6 +60,7 @@ class _CustomerBookingStandingBannerState
   bool _unavailable = false;
   bool _inFlight = false;
   bool _enabled = false;
+  bool _firstWarningExpanded = false;
   int _generation = 0;
 
   CustomerBookingStandingLoader? _resolvedLoader;
@@ -137,12 +139,14 @@ class _CustomerBookingStandingBannerState
       _standing = null;
       _loading = false;
       _unavailable = false;
+      _firstWarningExpanded = false;
       return;
     }
 
     _standing = null;
     _loading = true;
     _unavailable = false;
+    _firstWarningExpanded = false;
     _pollTimer = Timer.periodic(widget.pollInterval, (_) {
       unawaited(_refresh());
     });
@@ -201,6 +205,9 @@ class _CustomerBookingStandingBannerState
       }
 
       setState(() {
+        if (data.status != CustomerBookingStandingStatus.warning) {
+          _firstWarningExpanded = false;
+        }
         _standing = data;
         _unavailable = false;
         _loading = false;
@@ -325,6 +332,8 @@ class _CustomerBookingStandingBannerState
         standing.status == CustomerBookingStandingStatus.restricted;
     final finalWarning =
         standing.status == CustomerBookingStandingStatus.finalWarning;
+    final isFirstWarning =
+        standing.status == CustomerBookingStandingStatus.warning;
 
     final accent = restricted ? AppColors.error : AppColors.warning;
     final background = restricted
@@ -338,6 +347,160 @@ class _CustomerBookingStandingBannerState
         : finalWarning
         ? 'Final booking warning'
         : 'First booking warning';
+
+    if (isFirstWarning) {
+      final duration = MediaQuery.of(context).disableAnimations
+          ? AppDurations.reduced
+          : AppDurations.fast;
+
+      return Padding(
+        padding: widget.margin,
+        child: Semantics(
+          container: true,
+          liveRegion: true,
+          label: 'Your booking standing: $heading',
+          child: Material(
+            color: background,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.large),
+              side: BorderSide(color: borderColor),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  button: true,
+                  expanded: _firstWarningExpanded,
+                  hint: _firstWarningExpanded
+                      ? 'Collapse warning details'
+                      : 'Expand warning details',
+                  child: InkWell(
+                    key: const ValueKey('first-booking-warning-toggle'),
+                    onTap: () {
+                      setState(() {
+                        _firstWarningExpanded = !_firstWarningExpanded;
+                      });
+                    },
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                          vertical: AppSpacing.sm,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.gpp_maybe_outlined,
+                              size: 20,
+                              color: accent,
+                            ),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    heading,
+                                    style: AppTypography.label.copyWith(
+                                      fontSize: 14.5,
+                                      color: AppColors.mainText,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  if (!_firstWarningExpanded) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${standing.activeCount} of 3 active strikes · Tap for details',
+                                      style: AppTypography.caption.copyWith(
+                                        color: accent,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.xs),
+                            ExcludeSemantics(
+                              child: AnimatedRotation(
+                                turns: _firstWarningExpanded ? 0.5 : 0.0,
+                                duration: duration,
+                                curve: AppDurations.standardCurve,
+                                child: Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 22,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                AnimatedSize(
+                  duration: duration,
+                  curve: AppDurations.standardCurve,
+                  alignment: Alignment.topCenter,
+                  child: _firstWarningExpanded
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Divider(height: 1, color: borderColor),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                AppSpacing.md,
+                                AppSpacing.sm,
+                                AppSpacing.md,
+                                AppSpacing.md,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'You have ${standing.activeCount} of 3 active strikes in the rolling 30-day period. '
+                                    'Three qualifying strikes trigger a seven-day restriction on new bookings.',
+                                    style: AppTypography.bodySmall.copyWith(
+                                      color: AppColors.mainText,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    'Pay within the payment window shown on your booking, or use a permitted cancellation to avoid an unpaid booking strike.',
+                                    style: AppTypography.bodySmall.copyWith(
+                                      color: AppColors.mainText,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                  const SizedBox(height: AppSpacing.xs),
+                                  Text(
+                                    'Existing bookings, permitted payments, messages, and support remain available.',
+                                    style: AppTypography.caption.copyWith(
+                                      color: AppColors.secondaryTextAccessible,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Padding(
       padding: widget.margin,

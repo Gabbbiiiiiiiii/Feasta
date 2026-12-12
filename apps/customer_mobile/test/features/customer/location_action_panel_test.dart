@@ -56,6 +56,22 @@ void main() {
       );
       expect(confirmed, isFalse);
       expect(tester.takeException(), isNull);
+
+      // Collapsing to full-map bar and expanding back remains overflow-free.
+      await tester.tap(find.byKey(const ValueKey('location-panel-handle')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('location-panel-collapsed-bar')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(
+        find.byKey(const ValueKey('location-panel-collapsed-bar')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('location-panel-handle')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   }
 }

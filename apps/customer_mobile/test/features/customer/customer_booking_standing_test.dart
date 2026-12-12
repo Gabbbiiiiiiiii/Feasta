@@ -242,20 +242,19 @@ void main() {
       expect(find.textContaining('restricted'), findsNothing);
     });
 
-    for (final count in [1, 2]) {
-      testWidgets('shows appropriate warning for $count active strikes', (
-        tester,
-      ) async {
+    testWidgets(
+      'first booking warning starts collapsed and expands/collapses on tap',
+      (tester) async {
         await tester.pumpWidget(
           MaterialApp(
             theme: AppTheme.light,
             home: Scaffold(
-              body: CustomerBookingStandingBanner(
-                loader: () async => _standing(
-                  activeCount: count,
-                  status: count == 1
-                      ? CustomerBookingStandingStatus.warning
-                      : CustomerBookingStandingStatus.finalWarning,
+              body: SingleChildScrollView(
+                child: CustomerBookingStandingBanner(
+                  loader: () async => _standing(
+                    activeCount: 1,
+                    status: CustomerBookingStandingStatus.warning,
+                  ),
                 ),
               ),
             ),
@@ -263,14 +262,26 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        expect(find.text('First booking warning'), findsOneWidget);
+        expect(find.textContaining('1 of 3 active strikes'), findsOneWidget);
         expect(
-          find.text(
-            count == 1 ? 'First booking warning' : 'Final booking warning',
-          ),
+          find.textContaining('Pay within the payment window'),
+          findsNothing,
+        );
+        final collapsedHeight = tester
+            .getRect(find.byType(CustomerBookingStandingBanner))
+            .height;
+        expect(collapsedHeight, lessThan(96));
+
+        await tester.tap(find.byKey(const ValueKey('first-booking-warning-toggle')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('1 of 3 active strikes in the rolling 30-day period'),
           findsOneWidget,
         );
         expect(
-          find.textContaining('$count of 3 active strikes'),
+          find.textContaining('Pay within the payment window'),
           findsOneWidget,
         );
         expect(
@@ -279,14 +290,56 @@ void main() {
           ),
           findsOneWidget,
         );
-        if (count == 2) {
-          expect(
-            find.textContaining('One more qualifying strike'),
-            findsOneWidget,
-          );
-        }
-      });
-    }
+        final expandedHeight = tester
+            .getRect(find.byType(CustomerBookingStandingBanner))
+            .height;
+        expect(expandedHeight, greaterThan(collapsedHeight));
+
+        await tester.tap(find.text('First booking warning'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Pay within the payment window'),
+          findsNothing,
+        );
+        expect(
+          tester.getRect(find.byType(CustomerBookingStandingBanner)).height,
+          closeTo(collapsedHeight, 0.5),
+        );
+      },
+    );
+
+    testWidgets('shows final warning expanded for 2 active strikes', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: CustomerBookingStandingBanner(
+              loader: () async => _standing(
+                activeCount: 2,
+                status: CustomerBookingStandingStatus.finalWarning,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Final booking warning'), findsOneWidget);
+      expect(find.textContaining('2 of 3 active strikes'), findsOneWidget);
+      expect(
+        find.textContaining('One more qualifying strike'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'Existing bookings, permitted payments, messages, and support remain available.',
+        ),
+        findsOneWidget,
+      );
+    });
 
     testWidgets(
       'shows restriction independently of active count and formats exact Manila expiry',
@@ -543,6 +596,52 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Final booking warning'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'collapsible first booking warning renders overflow-free at 320px and 2.0x text scale',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 740);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2.0)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: CustomerBookingsScreen(
+                source: _EmptyBookingsSource(),
+                standingLoader: () async => _standing(
+                  activeCount: 1,
+                  status: CustomerBookingStandingStatus.warning,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('First booking warning'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(
+          find.byKey(const ValueKey('first-booking-warning-toggle')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Pay within the payment window'),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       },
     );

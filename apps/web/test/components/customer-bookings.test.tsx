@@ -169,7 +169,7 @@ describe("customer booking history and details", () => {
     if (balance) expect(screen.getAllByRole("button", {name: /^Pay /})).toHaveLength(1);
     else expect(screen.getByText("Choose a deposit or pay the entire service price now.")).toBeVisible();
     fireEvent.click(button);
-    await waitFor(() => expect(mocks.createCheckout).toHaveBeenCalledWith("provider-request-waiting-001", choice));
+    await waitFor(() => expect(mocks.createCheckout).toHaveBeenCalledWith("provider-request-waiting-001", choice, undefined));
   });
 
   it("keeps a processing payment non-actionable in the drawer", async () => {
@@ -316,7 +316,8 @@ describe("customer booking history and details", () => {
     expect(await screen.findByRole("button", {name: /^Pay ₱/})).toBeVisible();
     expect(screen.getAllByRole("button", {name: /^Pay /})).toHaveLength(1);
     expect(screen.getByText("Amount due now").closest("div")).toHaveTextContent("₱100,000.00");
-    expect(screen.getByText("Original payment terms").closest("details")).not.toHaveAttribute("open");
+    expect(screen.queryByText("Original payment terms")).not.toBeInTheDocument();
+    expect(screen.queryByText("Package payment terms")).not.toBeInTheDocument();
     expect(screen.getByText("You'll continue to secure payment checkout. FEASTA will update your booking after the payment is confirmed.")).toBeVisible();
     expect(screen.queryByText("Required upfront payment")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", {name: /Pay full/})).not.toBeInTheDocument();
@@ -385,7 +386,7 @@ describe("customer booking history and details", () => {
     fireEvent.click(paymentButton);
 
     expect(mocks.createCheckout).toHaveBeenCalledTimes(1);
-    expect(mocks.createCheckout).toHaveBeenCalledWith("provider-request-waiting-001", "minimum");
+    expect(mocks.createCheckout).toHaveBeenCalledWith("provider-request-waiting-001", "minimum", undefined);
     expect(screen.getByRole("button", {name: "Preparing secure checkout…"})).toBeDisabled();
 
     await act(async () => resolveCheckout(checkoutFixture()));

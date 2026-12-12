@@ -104,10 +104,60 @@ void main() {
         BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueRed).toJson(),
       );
       expect(map.mapType, MapType.satellite);
+      expect(map.scrollGesturesEnabled, isTrue);
+      expect(map.zoomGesturesEnabled, isTrue);
+      expect(map.rotateGesturesEnabled, isTrue);
+      expect(map.tiltGesturesEnabled, isTrue);
+      expect(map.gestureRecognizers, isNotEmpty);
       expect(map.padding.bottom, greaterThanOrEqualTo(300));
       expect(map.onCameraMove, isNull);
       expect(map.onCameraIdle, isNull);
       expect(api.requests, isEmpty);
+    },
+  );
+  testWidgets(
+    'swiping panel down reveals full map without closing picker and swiping up expands it again',
+    (tester) async {
+      await open(tester);
+      expect(map.padding.bottom, greaterThanOrEqualTo(300));
+      expect(find.text('Confirm Event Location'), findsOneWidget);
+
+      // Swipe down on the panel handle -> collapses to reveal the full map.
+      await tester.drag(
+        find.byKey(const ValueKey('location-panel-handle')),
+        const Offset(0, 120),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LocationPickerScreen), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('location-panel-collapsed-bar')),
+        findsOneWidget,
+      );
+      expect(find.text('Confirm Event Location'), findsNothing);
+      expect(map.padding.bottom, lessThan(140));
+
+      // Tapping the map while in full-map mode updates the live pin address.
+      map.onTap!(const LatLng(10.85, 124.35));
+      api.requests.single.complete(
+        initial.copyWith(
+          addressLabel: 'Full Map Venue',
+          fullAddress: 'Full Map Venue, Ormoc',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Full Map Venue'), findsOneWidget);
+
+      // Swipe up on the collapsed bar -> expands details and confirm action.
+      await tester.drag(
+        find.byKey(const ValueKey('location-panel-collapsed-bar')),
+        const Offset(0, -100),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Confirm Event Location'), findsOneWidget);
+      expect(map.padding.bottom, greaterThanOrEqualTo(300));
+      expect(tester.takeException(), isNull);
     },
   );
   testWidgets(

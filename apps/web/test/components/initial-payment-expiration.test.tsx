@@ -1,4 +1,4 @@
-import {cleanup, fireEvent, render, renderHook, screen} from "@testing-library/react";
+import {cleanup, render, renderHook, screen} from "@testing-library/react";
 import {createHash} from "node:crypto";
 import {afterEach, describe, expect, it, vi} from "vitest";
 vi.mock("server-only", () => ({}));
@@ -60,11 +60,13 @@ describe("frozen customer initial payment deadlines", () => {
     expect(screen.queryByText("Initial payment deadline")).not.toBeInTheDocument();
   });
   it("keeps historical compatibility and separate balance dates", () => {
-    render(<CustomerBookingProviderRequestCard request={request({status: "waiting_for_down_payment", lifecycle: undefined,
+    render(<CustomerBookingProviderRequestCard request={request({status: "confirmed", lifecycle: undefined,
+      settlementStatus: "deposit_settled", grossSettledAmountInCentavos: 30000, outstandingAmountInCentavos: 70000,
       expiresAt: frozenEvidence.deadline, remainingBalanceDueAt: "2026-11-24T02:00:00Z"})} />);
     expect(screen.queryByText("Initial payment deadline")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText("Original payment terms"));
-    expect(screen.getByText("Balance deadline")).toBeVisible();
+    expect(screen.queryByText("Original payment terms")).not.toBeInTheDocument();
+    expect(screen.queryByText("Package payment terms")).not.toBeInTheDocument();
+    expect(screen.getByText("Balance due")).toBeVisible();
   });
 });
 const raw = (extra = {}) => ({status: "waiting_for_down_payment", paymentStatus: "unpaid",

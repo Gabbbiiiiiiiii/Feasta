@@ -25,6 +25,9 @@ import {countFirestoreQuery} from "@/lib/firebase/count-query";
 import {computeTotalPages} from "@/lib/pagination";
 import {isChatLifecycleEligible} from "@/lib/messaging/chat-lifecycle";
 import {normalizeChatMessage} from "@/lib/messaging/message-normalization";
+import {
+  deduplicateChatRoomsByParticipant,
+} from "@/lib/messaging/room-deduplication";
 
 import type {
   CustomerChatMessage,
@@ -100,14 +103,28 @@ export async function getCustomerChatRoomPage(
     ? snapshot.docs.slice(0, pageSize)
     : snapshot.docs;
   const relationships = await loadRelationshipDocuments(documents);
-  const rooms: CustomerChatRoom[] = [];
+  const mappedEntries: Array<{
+    id: string;
+    participantKey: string;
+    lastMessage: string;
+    lastMessageAt: string;
+    room: CustomerChatRoom;
+  }> = [];
   let skippedMalformedCount = 0;
 
   for (const document of documents) {
-    const room = mapCustomerRoom(document, customerId, relationships);
-    if (room) rooms.push(room);
+    const mapped = mapCustomerRoomWithParticipant(
+      document,
+      customerId,
+      relationships,
+    );
+    if (mapped) mappedEntries.push(mapped);
     else skippedMalformedCount += 1;
   }
+
+  const rooms = deduplicateChatRoomsByParticipant(mappedEntries).map(
+    (entry) => entry.room,
+  );
 
   const lastDocument = documents.at(-1) ?? null;
   const nextCursor = hasMore && lastDocument
@@ -235,11 +252,17 @@ async function loadDocuments(
   return new Map(snapshots.map((snapshot) => [snapshot.id, snapshot]));
 }
 
-function mapCustomerRoom(
+function mapCustomerRoomWithParticipant(
   snapshot: DocumentSnapshot<DocumentData>,
   customerId: string,
   documents: RelationshipDocuments,
-): CustomerChatRoom | null {
+): {
+  id: string;
+  participantKey: string;
+  lastMessage: string;
+  lastMessageAt: string;
+  room: CustomerChatRoom;
+} | null {
   const data = snapshot.data() ?? {};
   const relationship = resolveRelationship(snapshot, customerId, documents);
   const lastMessage = optionalText(data.lastMessage, 4_000);
@@ -260,7 +283,7 @@ function mapCustomerRoom(
     return null;
   }
 
-  return {
+  const room: CustomerChatRoom = {
     id: snapshot.id,
     context: {
       providerRequestId: relationship.providerRequestId,
@@ -288,6 +311,26 @@ function mapCustomerRoom(
     createdAt,
     updatedAt,
   };
+
+  return {
+    id: room.id,
+    participantKey: relationship.providerId,
+    lastMessage: room.lastMessage,
+    lastMessageAt: room.lastMessageAt,
+    room,
+  };
+}
+
+function mapCustomerRoom(
+  snapshot: DocumentSnapshot<DocumentData>,
+  customerId: string,
+  documents: RelationshipDocuments,
+): CustomerChatRoom | null {
+  return mapCustomerRoomWithParticipant(
+    snapshot,
+    customerId,
+    documents,
+  )?.room ?? null;
 }
 
 function resolveRelationship(
@@ -308,7 +351,6 @@ function resolveRelationship(
     !providerId ||
     !providerOwnerId ||
     !providerRequestId ||
-    providerRequestId !== snapshot.id ||
     !mainEventId
   ) {
     return null;

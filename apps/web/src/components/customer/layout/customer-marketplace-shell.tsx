@@ -1,11 +1,12 @@
 "use client";
 
-import {usePathname} from "next/navigation";
-import {Suspense, useState, useSyncExternalStore, type ReactNode} from "react";
+import {usePathname, useRouter} from "next/navigation";
+import {Suspense, useMemo, useState, useSyncExternalStore, type ReactNode} from "react";
 
 import {CustomerPhoneVerificationModal} from "@/components/customer/auth/customer-phone-verification-modal";
 import {CustomerMarketplaceHeader} from "@/components/customer/layout/customer-marketplace-header";
 import {CustomerNavigationProgress} from "@/components/customer/layout/customer-navigation-progress";
+import {CustomerCompletedReviewPromptModal} from "@/components/customer/reviews/customer-completed-review-prompt-modal";
 import type {ServiceCategoryOption} from "@/lib/service-categories/service-category-types";
 import type {ActiveOccasionOption} from "@/lib/customer/planning/active-occasion-options-service";
 import {MobileNavigation} from "@/components/layout/mobile-navigation";
@@ -14,6 +15,14 @@ import {
   isCustomerPhonePromptDismissed,
   subscribeCustomerPhonePrompt,
 } from "@/lib/auth/customer-phone-prompt";
+import {
+  getCustomerReviewPromptVersion,
+  getHandledCustomerReviewRequestIds,
+  getQueuedCustomerReviewPrompts,
+  markCustomerReviewPromptsHandled,
+  subscribeCustomerReviewPrompt,
+  type PendingCustomerReviewPrompt,
+} from "@/lib/customer/reviews/customer-review-prompt";
 
 export function CustomerMarketplaceShell({
   accountUid = "",
@@ -25,6 +34,7 @@ export function CustomerMarketplaceShell({
   initialPhoneNumber = "",
   serviceCategoryOptions = [],
   occasionOptions = [],
+  pendingReviewPrompts = [],
   children,
 }: {
   accountUid?: string;
@@ -36,13 +46,18 @@ export function CustomerMarketplaceShell({
   initialPhoneNumber?: string;
   serviceCategoryOptions?: readonly ServiceCategoryOption[];
   occasionOptions?: readonly ActiveOccasionOption[];
+  pendingReviewPrompts?: readonly PendingCustomerReviewPrompt[];
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const promptKey = (accountUid || accountLabel).trim();
   const onVerifyPhoneRoute =
     pathname === "/customer/verify-phone" ||
     pathname.startsWith("/customer/verify-phone/");
+  const onPaymentFlowRoute =
+    pathname.startsWith("/customer/payments/sandbox-checkout") ||
+    pathname.endsWith("/receipt");
   const [verifiedAccountKey, setVerifiedAccountKey] = useState<string | null>(
     null,
   );
@@ -55,12 +70,43 @@ export function CustomerMarketplaceShell({
     () => true,
   );
 
+  const reviewPromptStoreVersion = useSyncExternalStore(
+    subscribeCustomerReviewPrompt,
+    () => getCustomerReviewPromptVersion(promptKey),
+    () => -1,
+  );
+
   const needsPhoneVerification =
     !isPhoneVerified &&
     !onVerifyPhoneRoute &&
     verifiedAccountKey !== promptKey;
 
   const phonePromptOpen = needsPhoneVerification && !promptDismissed;
+
+  const activeReviewPrompts = useMemo(() => {
+    if (reviewPromptStoreVersion < 0 || !promptKey) {
+      return [] as PendingCustomerReviewPrompt[];
+    }
+    const handled = getHandledCustomerReviewRequestIds(promptKey);
+    const queued = getQueuedCustomerReviewPrompts(promptKey);
+    const merged = new Map<string, PendingCustomerReviewPrompt>();
+    for (const item of [...queued, ...pendingReviewPrompts]) {
+      if (
+        item.providerRequestId &&
+        !handled.has(item.providerRequestId) &&
+        !merged.has(item.providerRequestId)
+      ) {
+        merged.set(item.providerRequestId, item);
+      }
+    }
+    return [...merged.values()];
+  }, [pendingReviewPrompts, promptKey, reviewPromptStoreVersion]);
+
+  const reviewPromptOpen =
+    !phonePromptOpen &&
+    !onVerifyPhoneRoute &&
+    !onPaymentFlowRoute &&
+    activeReviewPrompts.length > 0;
 
   const safeReturnTo =
     pathname && pathname.startsWith("/customer")
@@ -133,6 +179,23 @@ export function CustomerMarketplaceShell({
           }}
           onVerified={() => {
             setVerifiedAccountKey(promptKey);
+          }}
+        />
+      ) : null}
+
+      {reviewPromptOpen ? (
+        <CustomerCompletedReviewPromptModal
+          open={reviewPromptOpen}
+          prompts={activeReviewPrompts}
+          onDismissCurrent={(providerRequestId) => {
+            markCustomerReviewPromptsHandled(promptKey, [providerRequestId]);
+          }}
+          onDismissAll={(providerRequestIds) => {
+            markCustomerReviewPromptsHandled(promptKey, providerRequestIds);
+          }}
+          onSubmitted={(providerRequestId) => {
+            markCustomerReviewPromptsHandled(promptKey, [providerRequestId]);
+            router.refresh();
           }}
         />
       ) : null}

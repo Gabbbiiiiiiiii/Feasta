@@ -9,6 +9,7 @@ import {
 import {CustomerMarketplaceShell} from "@/components/customer/layout/customer-marketplace-shell";
 import {PublicProviderMarketplaceShell} from "@/components/customer/layout/public-provider-marketplace-shell";
 import {loadAccountManagementProfile} from "@/lib/auth/account-management";
+import {getPendingCustomerReviewPromptsForUid} from "@/lib/customer/bookings/customer-booking-service";
 import {
   getOptionalAccountContext,
   requireCustomer,
@@ -58,7 +59,10 @@ export default async function CustomerLayout({
     const account = await getOptionalAccountContext();
 
     if (account?.role === "customer" && account.emailVerified) {
-      const identity = await customerHeaderIdentity(account);
+      const [identity, pendingReviewPrompts] = await Promise.all([
+        customerHeaderIdentity(account),
+        getPendingCustomerReviewPromptsForUid(account.uid).catch(() => []),
+      ]);
       return (
         <CustomerMarketplaceShell
           accountUid={account.uid}
@@ -67,6 +71,7 @@ export default async function CustomerLayout({
           initialPhoneNumber={account.phoneNumber}
           serviceCategoryOptions={serviceCategoryOptions}
           occasionOptions={occasionOptions}
+          pendingReviewPrompts={pendingReviewPrompts}
           {...identity}
         >
           {children}
@@ -91,7 +96,10 @@ export default async function CustomerLayout({
       ? requireCustomer({returnTo: paymentReturnTo})
       : requireCustomer()),
   );
-  const identity = await customerHeaderIdentity(user);
+  const [identity, pendingReviewPrompts] = await Promise.all([
+    customerHeaderIdentity(user),
+    getPendingCustomerReviewPromptsForUid(user.uid).catch(() => []),
+  ]);
 
   return (
     <CustomerMarketplaceShell
@@ -100,7 +108,8 @@ export default async function CustomerLayout({
       isPhoneVerified={user.isPhoneVerified}
       initialPhoneNumber={user.phoneNumber}
       serviceCategoryOptions={serviceCategoryOptions}
-          occasionOptions={occasionOptions}
+      occasionOptions={occasionOptions}
+      pendingReviewPrompts={pendingReviewPrompts}
       {...identity}
     >
       {children}

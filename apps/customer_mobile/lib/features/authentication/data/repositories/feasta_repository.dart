@@ -22,6 +22,7 @@ import '../../../../shared/models/customer_payment_request.dart';
 import '../../../../shared/models/booking_complaint.dart';
 import '../../../../shared/models/feasta_models.dart';
 import '../../../../core/domain/service_category.dart';
+import '../../../customer/completed_review_prompt.dart';
 import '../../../../core/helpers/provider_category_helper.dart';
 import '../../../../core/helpers/provider_discovery.dart';
 
@@ -2473,53 +2474,91 @@ class FeastaRepository {
         .snapshots();
   }
 
-  /// Fast-path lookup for an already-existing chat room belonging to [booking].
+  /// Fast-path lookup for an already-existing active chat room already bound to
+  /// [booking].
   ///
-  /// Firestore rules allow participants to read existing rooms directly, so
-  /// checking existing room IDs avoids a redundant `openProviderRequestChat`
-  /// Cloud Function round-trip when the room is already created. Returns `null`
-  /// when no accessible room exists yet so callers can fall back to
-  /// [createChatRoom].
+  /// When a customer repeats a booking with the same provider, the unified room
+  /// keeps its original document ID while its active `providerRequestId` /
+  /// `mainEventId` are updated by `openProviderRequestChat`. This lookup checks
+  /// both direct IDs and the customer's active rooms for `booking.providerId`
+  /// so already-bound reused rooms open immediately without a Cloud Function
+  /// round-trip, while newly created repeat bookings still call
+  /// [createChatRoom] so the server can atomically rebind the shared room.
   Future<String?> findExistingChatRoomId({
     required BookingModel booking,
   }) async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) return null;
 
+    final requestIds = booking.providerRequestIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final providerId = booking.providerId.trim();
+
+    bool matchesBookingBinding(Map<String, dynamic> data) {
+      if (data['isActive'] == false) return false;
+      final customerMatches = data['customerId'] == uid;
+      final providerMatches =
+          providerId.isEmpty || data['providerId'] == providerId;
+      final roomEventId = (data['mainEventId'] ?? data['bookingId'])
+          ?.toString()
+          .trim();
+      final roomRequestId = data['providerRequestId']?.toString().trim() ?? '';
+      final bookingMatches =
+          roomEventId == booking.id ||
+          (roomRequestId.isNotEmpty && requestIds.contains(roomRequestId));
+      return customerMatches && providerMatches && bookingMatches;
+    }
+
     final candidates = <String>{
-      for (final id in booking.providerRequestIds)
-        if (id.trim().isNotEmpty) id.trim(),
+      ...requestIds,
       if (booking.id.trim().isNotEmpty) booking.id.trim(),
     }.toList();
 
-    if (candidates.isEmpty) return null;
+    if (candidates.isNotEmpty) {
+      final snapshots = await Future.wait(
+        candidates.map((roomId) async {
+          try {
+            return await _db
+                .collection(FirestoreCollections.chatRooms)
+                .doc(roomId)
+                .get();
+          } catch (_) {
+            // Non-existent rooms evaluate as permission-denied under
+            // participant read rules; treat as absent and fall back cleanly.
+            return null;
+          }
+        }),
+      );
 
-    final snapshots = await Future.wait(
-      candidates.map((roomId) async {
-        try {
-          return await _db
-              .collection(FirestoreCollections.chatRooms)
-              .doc(roomId)
-              .get();
-        } catch (_) {
-          // Non-existent rooms evaluate as permission-denied under participant
-          // read rules; treat as absent and fall back to server creation.
-          return null;
+      for (final snapshot in snapshots) {
+        if (snapshot == null || !snapshot.exists) continue;
+        final data = snapshot.data();
+        if (data != null && matchesBookingBinding(data)) {
+          return snapshot.id;
         }
-      }),
-    );
+      }
+    }
 
-    for (final snapshot in snapshots) {
-      if (snapshot == null || !snapshot.exists) continue;
-      final data = snapshot.data();
-      if (data == null) continue;
-      final customerMatches = data['customerId'] == uid;
-      final providerMatches =
-          booking.providerId.isEmpty || data['providerId'] == booking.providerId;
-      final bookingMatches =
-          (data['mainEventId'] ?? data['bookingId']) == booking.id;
-      if (customerMatches && providerMatches && bookingMatches) {
-        return snapshot.id;
+    if (providerId.isNotEmpty) {
+      try {
+        final activeRooms = await _db
+            .collection(FirestoreCollections.chatRooms)
+            .where('customerId', isEqualTo: uid)
+            .where('isActive', isEqualTo: true)
+            .orderBy('lastMessageAt', descending: true)
+            .orderBy(FieldPath.documentId, descending: true)
+            .limit(50)
+            .get();
+
+        for (final doc in activeRooms.docs) {
+          if (matchesBookingBinding(doc.data())) {
+            return doc.id;
+          }
+        }
+      } catch (_) {
+        // Fall back to server callable openProviderRequestChat.
       }
     }
 
@@ -2690,6 +2729,213 @@ class FeastaRepository {
       });
     } on FirebaseFunctionsException catch (error) {
       throw Exception(error.message ?? 'The review could not be deleted.');
+    }
+  }
+
+  /// Watches the authenticated customer's most recent completed bookings using
+  /// the existing `(customerId, status, __name__)` index so the app can prompt
+  /// for a post-event review as soon as an event is marked completed.
+  Stream<List<BookingModel>> watchCompletedBookingsForReviewPrompt(String uid) {
+    final normalizedUid = uid.trim();
+    if (normalizedUid.isEmpty || _auth.currentUser?.uid != normalizedUid) {
+      return Stream<List<BookingModel>>.value(const <BookingModel>[]);
+    }
+
+    return _db
+        .collection(FirestoreCollections.mainEvents)
+        .where('customerId', isEqualTo: normalizedUid)
+        .where('status', isEqualTo: BookingStatus.completed)
+        .orderBy(FieldPath.documentId, descending: true)
+        .limit(15)
+        .snapshots()
+        .map((snapshot) {
+          if (_auth.currentUser?.uid != normalizedUid) {
+            return const <BookingModel>[];
+          }
+          return sortCompletedBookingsForReviewPrompt(
+            snapshot.docs.map(BookingModel.fromDoc),
+          );
+        });
+  }
+
+  /// Resolves completed, unreviewed provider requests for the customer's
+  /// most recent completed bookings. Fails closed on transient read errors.
+  Future<List<CompletedReviewPromptItem>> loadPendingCompletedReviewPrompts({
+    required String uid,
+    required List<BookingModel> completedBookings,
+    required Set<String> handledRequestIds,
+    Set<String>? alreadyReviewedIds,
+  }) async {
+    final normalizedUid = uid.trim();
+    if (normalizedUid.isEmpty || _auth.currentUser?.uid != normalizedUid) {
+      return const <CompletedReviewPromptItem>[];
+    }
+
+    final sorted = sortCompletedBookingsForReviewPrompt(completedBookings);
+    final pending = <CompletedReviewPromptItem>[];
+    var checkedBookings = 0;
+
+    for (final booking in sorted) {
+      if (checkedBookings >= 5 || pending.length >= 6) break;
+
+      final candidateRequestIds = booking.providerRequestIds
+          .map((id) => id.trim())
+          .where(
+            (id) =>
+                isSafeReviewDocumentId(id) && !handledRequestIds.contains(id),
+          )
+          .toSet()
+          .toList(growable: false);
+
+      if (candidateRequestIds.isEmpty) continue;
+      checkedBookings++;
+
+      for (final providerRequestId in candidateRequestIds) {
+        if (pending.length >= 6) break;
+        if (_auth.currentUser?.uid != normalizedUid) {
+          return const <CompletedReviewPromptItem>[];
+        }
+
+        DocumentSnapshot<Map<String, dynamic>> requestSnapshot;
+        try {
+          requestSnapshot = await _db
+              .collection(FirestoreCollections.providerRequests)
+              .doc(providerRequestId)
+              .get();
+        } catch (_) {
+          continue;
+        }
+
+        final data = requestSnapshot.data();
+        final mainEventId = (data?['mainEventId'] ?? data?['bookingId'])
+            ?.toString()
+            .trim();
+        final providerId = data?['providerId']?.toString().trim() ?? '';
+        final storedRequestId = data?['providerRequestId']?.toString().trim();
+        if (!requestSnapshot.exists ||
+            data == null ||
+            data['customerId'] != normalizedUid ||
+            mainEventId != booking.id ||
+            (storedRequestId != null &&
+                storedRequestId.isNotEmpty &&
+                storedRequestId != providerRequestId) ||
+            data['status'] != 'completed' ||
+            !isSafeReviewDocumentId(providerId)) {
+          continue;
+        }
+
+        final reviewId = canonicalCustomerReviewId(
+          providerRequestId,
+          normalizedUid,
+        );
+        try {
+          final reviewSnapshot = await _db
+              .collection(FirestoreCollections.reviews)
+              .doc(reviewId)
+              .get();
+          if (reviewSnapshot.exists) {
+            alreadyReviewedIds?.add(providerRequestId);
+            continue;
+          }
+        } on FirebaseException catch (error) {
+          // Firestore review rules read `resource.data`, so a non-existent
+          // review doc denies with permission-denied while an existing owned
+          // review succeeds. Fail closed on all other errors.
+          if (error.code != 'permission-denied') {
+            continue;
+          }
+        } catch (_) {
+          continue;
+        }
+
+        final rawProviderName =
+            (data['providerBusinessName'] ?? data['providerName'])
+                ?.toString()
+                .trim() ??
+            '';
+        final providerName = rawProviderName.isNotEmpty
+            ? rawProviderName
+            : (booking.providerBusinessName.trim().isNotEmpty
+                  ? booking.providerBusinessName.trim()
+                  : 'Provider');
+
+        final rawServiceName =
+            (data['serviceName'] ?? data['packageName'])?.toString().trim() ??
+            '';
+        final serviceName = rawServiceName.isNotEmpty
+            ? rawServiceName
+            : (booking.packageName.trim().isNotEmpty
+                  ? booking.packageName.trim()
+                  : 'Booked service');
+
+        pending.add(
+          CompletedReviewPromptItem(
+            bookingId: booking.id,
+            bookingCode: booking.bookingCode,
+            providerRequestId: providerRequestId,
+            providerId: providerId,
+            providerName: providerName,
+            serviceName: serviceName,
+            eventType: booking.eventType,
+            eventDate: booking.eventDate,
+            completedAt:
+                dateFromTimestamp(data['completedAt']) ?? booking.completedAt,
+          ),
+        );
+      }
+    }
+
+    return pending;
+  }
+
+  /// Submits a review directly for a canonical completed provider request
+  /// (supports both single-provider and multi-provider bookings).
+  /// Returns `true` when newly created and `false` on an idempotent duplicate.
+  Future<bool> submitReviewForProviderRequest({
+    required String providerRequestId,
+    required int rating,
+    required String comment,
+  }) async {
+    final normalizedRequestId = providerRequestId.trim();
+    if (!isSafeReviewDocumentId(normalizedRequestId)) {
+      throw Exception('This provider service cannot be reviewed.');
+    }
+
+    try {
+      final result = await _functions.httpsCallable('submitReview').call({
+        'providerRequestId': normalizedRequestId,
+        'rating': rating,
+        'comment': comment.trim(),
+        'idempotencyKey': '${normalizedRequestId}_$currentUid',
+      });
+      final data = result.data;
+      if (data is Map && data['created'] is bool) {
+        return data['created'] as bool;
+      }
+      return true;
+    } on FirebaseFunctionsException catch (error) {
+      throw Exception(_reviewSubmitErrorMessage(error));
+    }
+  }
+
+  String _reviewSubmitErrorMessage(FirebaseFunctionsException error) {
+    switch (error.code) {
+      case 'unauthenticated':
+        return 'Please sign in again before submitting your review.';
+      case 'permission-denied':
+      case 'not-found':
+        return 'This provider service is not available for review.';
+      case 'failed-precondition':
+        return 'This provider service is not currently eligible for review.';
+      case 'invalid-argument':
+        return 'Check your rating and review comment before trying again.';
+      case 'resource-exhausted':
+        return 'Too many review attempts were made. Please wait before trying again.';
+      case 'unavailable':
+      case 'deadline-exceeded':
+        return 'The review service is temporarily unavailable. Please try again.';
+      default:
+        return error.message ?? 'Your review could not be submitted. Please try again.';
     }
   }
 
@@ -3343,6 +3589,15 @@ class FeastaRepository {
             )
             .toList(),
       );
+
+  Stream<List<ProviderModel>> popularProviders() =>
+      searchAllVerifiedProviders(
+        keyword: '',
+        eventType: 'All',
+        location: '',
+        minBudget: null,
+        maxBudget: null,
+      ).map(selectPopularProviders);
 
   /// Bounded public discovery. Filters apply locally to avoid relying on uneven
   /// legacy searchTokens coverage. Pagination remains a backend handoff.

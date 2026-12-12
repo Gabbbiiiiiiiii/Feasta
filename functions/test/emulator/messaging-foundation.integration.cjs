@@ -44,6 +44,7 @@ async function run() {
 
     const fixture = await createFixture();
     await assertCanonicalAndMultiProviderFlow(fixture);
+    await assertRepeatBookingSameProviderReusesRoom(fixture);
     await assertCrossParticipantDenial(fixture);
     await assertLegacyCompatibility(fixture);
     await assertTerminalAndInactiveDenial(fixture);
@@ -256,6 +257,83 @@ async function assertCanonicalAndMultiProviderFlow(fixture) {
     }),
     /INVALID_ARGUMENT/u,
   );
+}
+
+async function assertRepeatBookingSameProviderReusesRoom(fixture) {
+  const repeatEventId = "main_event_messages_repeat";
+  const repeatRequestId = "provider_request_message_a_repeat";
+  const repeatDate = Timestamp.fromDate(
+    new Date(Date.now() + 72 * 60 * 60 * 1000),
+  );
+
+  await Promise.all([
+    db.collection("mainEvents").doc(repeatEventId).set({
+      mainEventId: repeatEventId,
+      customerId: fixture.customer.uid,
+      providerId: fixture.providerAId,
+      providerRequestIds: [repeatRequestId],
+      status: "confirmed",
+      eventType: "Anniversary",
+      eventDate: repeatDate,
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    }),
+    seedRequest({
+      id: repeatRequestId,
+      mainEventId: repeatEventId,
+      customerId: fixture.customer.uid,
+      providerId: fixture.providerAId,
+      status: "confirmed",
+      eventDate: repeatDate,
+      serviceName: "Photography Repeat",
+    }),
+  ]);
+
+  const reopened = await callFunction(
+    "openProviderRequestChat",
+    fixture.customer,
+    {providerRequestId: repeatRequestId},
+  );
+  assert.equal(reopened.chatRoomId, fixture.requestAId);
+  assert.equal(reopened.providerRequestId, repeatRequestId);
+  assert.equal(reopened.mainEventId, repeatEventId);
+  assert.equal(reopened.created, false);
+  assert.equal(reopened.isLegacy, false);
+  assert.equal(
+    (await db.collection("chatRooms").doc(repeatRequestId).get()).exists,
+    false,
+  );
+
+  const sent = await callFunction("sendChatMessage", fixture.customer, {
+    chatRoomId: reopened.chatRoomId,
+    message: "Booking again with the same provider!",
+  });
+  assert.equal(sent.chatRoomId, fixture.requestAId);
+
+  const roomDoc = await db.collection("chatRooms").doc(fixture.requestAId).get();
+  assert.equal(roomDoc.data()?.providerRequestId, repeatRequestId);
+  assert.equal(roomDoc.data()?.mainEventId, repeatEventId);
+  assert.deepEqual(
+    roomDoc.data()?.linkedProviderRequestIds,
+    [fixture.requestAId, repeatRequestId],
+  );
+  assert.equal((await roomDoc.ref.collection("messages").get()).size, 3);
+
+  // Reopen original booking so subsequent terminal-denial assertions target it
+  // cleanly without altering repeat booking state.
+  await db.collection("providerRequests").doc(repeatRequestId).update({
+    status: "completed",
+  });
+  await db.collection("mainEvents").doc(repeatEventId).update({
+    status: "completed",
+  });
+  const backToFirst = await callFunction(
+    "openProviderRequestChat",
+    fixture.customer,
+    {providerRequestId: fixture.requestAId},
+  );
+  assert.equal(backToFirst.chatRoomId, fixture.requestAId);
+  assert.equal(backToFirst.providerRequestId, fixture.requestAId);
 }
 
 async function assertCrossParticipantDenial(fixture) {

@@ -4,6 +4,7 @@ import {
   getCustomerBookingDetails,
   getCustomerBookingResults,
   getCustomerBookingPage,
+  getPendingCustomerReviewPrompts,
   revalidateVisibleCustomerBookings,
 } from "@/lib/customer/bookings/customer-booking-service";
 import type {
@@ -11,6 +12,9 @@ import type {
   CustomerBookingFilters,
   CustomerBookingResults,
 } from "@/lib/customer/bookings/customer-booking-types";
+import type {
+  PendingCustomerReviewPrompt,
+} from "@/lib/customer/reviews/customer-review-prompt";
 
 export async function loadCustomerBookingsAction(
   filters: CustomerBookingFilters,
@@ -31,4 +35,10 @@ export async function loadCustomerBookingDetailsAction(
   bookingId: string,
 ): Promise<CustomerBookingDetailsResult> {
   return getCustomerBookingDetails(bookingId);
+}
+
+export async function loadPendingCustomerReviewPromptsAction(): Promise<
+  PendingCustomerReviewPrompt[]
+> {
+  return getPendingCustomerReviewPrompts();
 }
