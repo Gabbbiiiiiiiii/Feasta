@@ -49,6 +49,7 @@ export type ProviderSubscriptionAnalytics = {
     paidCount: number;
     completedCount: number;
   }[];
+  dataTruncated?: boolean;
 };
 
 function requireProviderId(value: unknown): string {
@@ -314,6 +315,10 @@ export async function getProviderSubscriptionAnalytics(
       ? Math.round((paidOrCompletedCount / requestCount) * 1000) / 10
       : null;
 
+  const dataTruncated =
+    requestDocuments.length >= PROVIDER_REPORT_RECORD_LIMIT ||
+    earningDocuments.length >= PROVIDER_REPORT_RECORD_LIMIT;
+
   return {
     available: true,
     level: "detailed",
@@ -328,5 +333,6 @@ export async function getProviderSubscriptionAnalytics(
     topPackages,
     earningsTrend,
     bookingsTrend,
+    dataTruncated,
   };
 }

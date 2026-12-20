@@ -6,9 +6,11 @@ import {
   MAX_PROVIDER_SUBSCRIPTION_PLANS,
   getCatalogPlans,
   slugifySubscriptionPlanId,
+  validateSubscriptionPlanInput,
   type ProviderSubscriptionAnalyticsLevel,
   type ProviderSubscriptionPlan,
 } from "@feasta/shared-types";
+import {validateMasterRecordText} from "@/lib/validation/master-record-validation";
 import {
   Archive,
   ArrowUpRight,
@@ -317,7 +319,9 @@ export function ProviderSubscriptionManagementClient({
     setEditorError(null);
 
     const isFreeBase = editingPlan?.kind === "free_base";
-    const priceInCentavos = centavosFromPesosInput(draft.pricePesos);
+    const priceInCentavos = isFreeBase
+      ? 0
+      : centavosFromPesosInput(draft.pricePesos);
     if (priceInCentavos === null) {
       setEditorError(
         "Monthly price must be a peso amount with up to 2 decimal places (example: 999 or 1499.50).",
@@ -367,8 +371,14 @@ export function ProviderSubscriptionManagementClient({
       ? (editingPlan?.maxPublishedAddonServices ?? maxPublishedPackages ?? 5)
       : maxPublishedPackages;
 
-    if (draft.internalReason.trim().length < 8) {
-      setEditorError("Internal reason must be at least 8 characters.");
+    const reasonError = validateMasterRecordText(
+      draft.internalReason,
+      "Internal reason",
+      500,
+      {minLength: 8},
+    );
+    if (reasonError) {
+      setEditorError(reasonError);
       return;
     }
 
@@ -379,8 +389,8 @@ export function ProviderSubscriptionManagementClient({
 
     const payload = {
       planId: generatedPlanId,
-      name: draft.name.trim(),
-      tagline: draft.tagline.trim(),
+      name: draft.name.trim().replace(/\s+/gu, " "),
+      tagline: draft.tagline.trim().replace(/\s+/gu, " "),
       description: draft.description.trim() || null,
       kind: isFreeBase ? ("free_base" as const) : ("paid" as const),
       displayOrder,
@@ -400,6 +410,16 @@ export function ProviderSubscriptionManagementClient({
       customHighlights: editingPlan?.customHighlights ?? [],
       internalReason: draft.internalReason.trim(),
     };
+
+    const planValidationError = validateSubscriptionPlanInput(
+      payload,
+      plans,
+      editorMode === "create" ? "create" : "update",
+    );
+    if (planValidationError) {
+      setEditorError(planValidationError);
+      return;
+    }
 
     startPlanTransition(async () => {
       try {
@@ -953,6 +973,7 @@ export function ProviderSubscriptionManagementClient({
             onChange={(e) => setBillingReason(e.target.value)}
             disabled={isBillingPending}
             rows={2}
+            maxLength={500}
             placeholder="Why this billing default change is being made"
           />
         </label>
@@ -1078,7 +1099,7 @@ export function ProviderSubscriptionManagementClient({
                         }));
                       }
                     }}
-                    disabled={isPlanPending}
+                    disabled={isPlanPending || editingIsFreeBase}
                     required
                   />
                 </label>
@@ -1319,6 +1340,7 @@ export function ProviderSubscriptionManagementClient({
                       setEditorError(null);
                     }}
                     placeholder="Why this plan is being added or updated (8–500 characters)"
+                    maxLength={500}
                     disabled={isPlanPending}
                     required
                   />
@@ -1397,6 +1419,7 @@ export function ProviderSubscriptionManagementClient({
                   setLifecycleError(null);
                 }}
                 placeholder="Explain why this plan status is changing (8–500 characters)"
+                maxLength={500}
                 disabled={isLifecyclePending}
               />
             </label>

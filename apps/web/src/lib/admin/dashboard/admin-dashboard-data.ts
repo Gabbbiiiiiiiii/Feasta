@@ -14,6 +14,7 @@ import {
   formatAuditRecordType,
   isMeaningfulAuditLog,
 } from "@/lib/admin/audit-logs/admin-audit-log-normalization";
+import { requireAdmin } from "@/lib/auth/session";
 import { adminDb } from "@/lib/firebase/admin";
 import { normalizeLedgerRow } from "@/lib/admin/reports/admin-financial-report-service";
 
@@ -342,22 +343,30 @@ async function getRevenueByRange(): Promise<
     dayRanges.at(-1)?.end ??
     new Date();
 
-  const snapshot = await adminDb
-    .collection("financialLedgerEntries")
-    .where("createdAt", ">=", Timestamp.fromDate(rangeStart))
-    .where("createdAt", "<", Timestamp.fromDate(rangeEnd))
-    .select(
-      "schemaVersion", "entryType", "ledgerEntryId", "paymentId",
-      "ordinaryCommissionAdjustmentInCentavos", "feastaCancellationFeeEarnedInCentavos", "providerEconomicEntitlementInCentavos",
-      "paymentDefaultAllocation", "customerRefundCompletedInCentavos", "commissionEarnedAfterInCentavos",
-      "providerRequestId", "mainEventId", "providerId", "currency",
-      "grossAmountInCentavos", "refundAmountInCentavos",
-      "commissionAccruedInCentavos", "commissionReversedInCentavos",
-      "providerVatInCentavos", "providerVatReversedInCentavos",
-      "platformVatInCentavos", "platformVatReversedInCentavos",
-      "withholdingInCentavos", "withholdingReversedInCentavos", "createdAt",
-    )
-    .get();
+  const [snapshot, subscriptionSnapshot] = await Promise.all([
+    adminDb
+      .collection("financialLedgerEntries")
+      .where("createdAt", ">=", Timestamp.fromDate(rangeStart))
+      .where("createdAt", "<", Timestamp.fromDate(rangeEnd))
+      .select(
+        "schemaVersion", "entryType", "ledgerEntryId", "paymentId",
+        "ordinaryCommissionAdjustmentInCentavos", "feastaCancellationFeeEarnedInCentavos", "providerEconomicEntitlementInCentavos",
+        "paymentDefaultAllocation", "customerRefundCompletedInCentavos", "commissionEarnedAfterInCentavos",
+        "providerRequestId", "mainEventId", "providerId", "currency",
+        "grossAmountInCentavos", "refundAmountInCentavos",
+        "commissionAccruedInCentavos", "commissionReversedInCentavos",
+        "providerVatInCentavos", "providerVatReversedInCentavos",
+        "platformVatInCentavos", "platformVatReversedInCentavos",
+        "withholdingInCentavos", "withholdingReversedInCentavos", "createdAt",
+      )
+      .get(),
+    adminDb
+      .collection("providerSubscriptionPayments")
+      .where("status", "==", "paid")
+      .select("amountInCentavos", "paidAt", "createdAt")
+      .get()
+      .catch(() => ({ docs: [] })),
+  ]);
 
   const revenueByDay =
     new Map<string, number>();
@@ -389,6 +398,25 @@ async function getRevenueByRange(): Promise<
       (revenueByMonth.get(monthKey) ?? 0) +
         amountInCentavos,
     );
+  }
+
+  for (const document of subscriptionSnapshot.docs) {
+    const data = document.data();
+    const amountInCentavos = nonNegativeInt(data.amountInCentavos);
+    if (amountInCentavos <= 0) continue;
+    const recordedAt = timestampToDate(data.paidAt) ?? timestampToDate(data.createdAt);
+    if (
+      !recordedAt ||
+      recordedAt.getTime() < rangeStart.getTime() ||
+      recordedAt.getTime() >= rangeEnd.getTime()
+    ) {
+      continue;
+    }
+    const dayKey = createDayKey(recordedAt);
+    const monthKey = createMonthKey(recordedAt);
+
+    revenueByDay.set(dayKey, (revenueByDay.get(dayKey) ?? 0) + amountInCentavos);
+    revenueByMonth.set(monthKey, (revenueByMonth.get(monthKey) ?? 0) + amountInCentavos);
   }
 
   const last30Days = dayRanges.map(
@@ -676,6 +704,7 @@ export async function getAdminFeastaRevenueInCentavos(): Promise<number> {
     commissionReversedSnapshot,
     defaultAdjustmentSnapshot,
     defaultFeeSnapshot,
+    subscriptionRevenueSnapshot,
   ] = await Promise.all([
     // Separate sums are intentional: settlement entries contain accruals,
     // while refund entries contain reversals. A combined Firestore aggregate
@@ -690,22 +719,29 @@ export async function getAdminFeastaRevenueInCentavos(): Promise<number> {
       .aggregate({totalInCentavos: AggregateField.sum("ordinaryCommissionAdjustmentInCentavos")}).get(),
     adminDb.collection("financialLedgerEntries").where("entryType", "==", "payment_default_allocation_completed")
       .aggregate({totalInCentavos: AggregateField.sum("feastaCancellationFeeEarnedInCentavos")}).get(),
+    adminDb.collection("providerSubscriptionPayments")
+      .where("status", "==", "paid")
+      .aggregate({ totalInCentavos: AggregateField.sum("amountInCentavos") })
+      .get()
+      .catch(() => ({ data: () => ({ totalInCentavos: 0 }) })),
   ]);
 
-  // Fee revenue after completed reversals, not customer collection or
-  // profit after gateway processing costs and taxes.
+  // Fee revenue after completed reversals plus paid provider subscription revenue,
+  // aligned with Admin Reports > Total Revenue.
   const commissionAccrued = commissionAccruedSnapshot.data().totalInCentavos;
   const commissionReversed = commissionReversedSnapshot.data().totalInCentavos;
+  const subscriptionRevenue = subscriptionRevenueSnapshot.data().totalInCentavos ?? 0;
   if (
     !Number.isSafeInteger(commissionAccrued) || commissionAccrued < 0 ||
-    !Number.isSafeInteger(commissionReversed) || commissionReversed < 0
+    !Number.isSafeInteger(commissionReversed) || commissionReversed < 0 ||
+    !Number.isSafeInteger(subscriptionRevenue) || subscriptionRevenue < 0
   ) {
     throw new Error("Dashboard revenue totals are invalid.");
   }
   const adjustment = defaultAdjustmentSnapshot.data().totalInCentavos;
   const defaultFee = defaultFeeSnapshot.data().totalInCentavos;
   if (![adjustment, defaultFee].every(value => Number.isSafeInteger(value) && value >= 0)) throw new Error("Dashboard default fee totals are invalid.");
-  return commissionAccrued - commissionReversed - adjustment + defaultFee;
+  return commissionAccrued - commissionReversed - adjustment + defaultFee + subscriptionRevenue;
 }
 
 const NON_DRAFT_BOOKING_STATUSES = [
@@ -856,6 +892,8 @@ function formatActorNameFromUserDoc(data: Record<string, unknown> | undefined): 
 }
 
 export async function getAdminDashboardData(): Promise<AdminDashboardData> {
+  await requireAdmin();
+
   const [
     settingsSnapshot,
     feastaRevenueInCentavos,

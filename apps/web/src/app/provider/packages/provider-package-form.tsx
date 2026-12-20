@@ -97,6 +97,7 @@ type ProviderPackageFormProps = {
 
   paymentPolicyBounds?:
     ProviderPackagePaymentPolicyBounds;
+  maxPackageGalleryImages?: number;
 
   initialPackage?: ProviderPackage;
   initialEditorProgress?: SavedEditorDraft | null;
@@ -123,6 +124,7 @@ export function ProviderPackageForm({
   maxGuestsPerEvent,
 
   paymentPolicyBounds = DEFAULT_PROVIDER_PACKAGE_PAYMENT_POLICY_BOUNDS,
+  maxPackageGalleryImages,
   initialPackage,
   initialEditorProgress: serverProgress,
   onProgressSaved,
@@ -617,10 +619,10 @@ export function ProviderPackageForm({
 
       if (
         !Number.isFinite(parsedPrice) ||
-        (usesV2 ? parsedPrice <= 0 : parsedPrice < 0) ||
+        parsedPrice <= 0 ||
         parsedPrice > 10_000_000
       ) {
-        return {field: "price", message: "Enter a valid package price."};
+        return {field: "price", message: "Package price must be greater than ₱0."};
       }
 
       if (minimumGuestsError) {
@@ -1623,7 +1625,12 @@ export function ProviderPackageForm({
       <ProviderPackageOfferBuilder section="tier-inclusions" value={offerDraft}
         onChange={setOfferDraft} disabled={submitting} />
       <section aria-label="Images" className="grid gap-3 rounded-2xl border border-border bg-muted/20 p-4 sm:p-5"><h3 className="text-sm font-bold uppercase text-primary-strong">Package images</h3>
-        <CatalogImageUploader images={images} onChange={setImages} disabled={submitting} />
+        <CatalogImageUploader
+          images={images}
+          onChange={setImages}
+          disabled={submitting}
+          maximumImages={maxPackageGalleryImages}
+        />
         <p className="text-xs text-muted-foreground">
           Images selected here remain in this editing session until a
           supported package save uploads them. Save Draft &amp; Exit

@@ -10,6 +10,7 @@ enum CustomerNotificationDestinationKind {
   chatRoom,
   bookingDetail,
   bookingsList,
+  paymentHistory,
   account,
   notifications,
 
@@ -66,10 +67,10 @@ CustomerNotificationDestination? resolveCustomerNotificationDestination({
   }
 
   if (normalizedType == 'payment') {
-    // Mobile has no dedicated payments inbox; bookings is the trusted next step.
-    return collection == 'payments' && id != null
+    return (collection == 'payments' || collection == 'providerrequests') &&
+            id != null
         ? const CustomerNotificationDestination(
-            CustomerNotificationDestinationKind.bookingsList,
+            CustomerNotificationDestinationKind.paymentHistory,
           )
         : null;
   }

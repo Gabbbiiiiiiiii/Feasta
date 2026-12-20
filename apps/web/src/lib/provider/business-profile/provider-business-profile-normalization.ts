@@ -1,5 +1,4 @@
 import {
-  PROVIDER_EVENT_TYPES,
   PROVIDER_SERVICE_TYPES,
   isServiceCategoryCode,
   normalizePhilippinePhone,
@@ -62,9 +61,8 @@ export function normalizeProviderBusinessProfile(input: {
   const city = requiredText(data.city, 2, 100);
   const province = requiredText(data.province, 2, 100);
   const serviceAreas = textList(data.serviceAreas, 50, 100);
-  const eventTypesSupported = allowedList(
+  const eventTypesSupported = canonicalEventTypeList(
     data.eventTypesSupported,
-    PROVIDER_EVENT_TYPES,
     50,
   );
   const logo = providerMedia(data, ownerId, "logo");
@@ -200,14 +198,19 @@ function allowedValue<TValue extends string>(
     : null;
 }
 
-function allowedList<TValue extends string>(
+function canonicalEventTypeList(
   value: unknown,
-  allowed: readonly TValue[],
   maximumItems: number,
-): readonly TValue[] | null {
+): readonly string[] | null {
   if (!Array.isArray(value) || value.length > maximumItems) return null;
-  if (value.some((item) => allowedValue(item, allowed) === null)) return null;
-  return [...new Set(value as TValue[])];
+  const results = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string") return null;
+    const candidate = item.trim();
+    if (!/^[a-z][a-z0-9_]{1,63}$/u.test(candidate)) return null;
+    results.add(candidate);
+  }
+  return [...results];
 }
 
 function serviceCategoryValue(

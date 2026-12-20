@@ -1630,8 +1630,9 @@ service cloud.firestore {
           settingId != 'refundPolicyBookingAgreement' &&
           settingId != 'cancellationPolicy' &&
           settingId != 'cancellationRefundRollout' &&
-            settingId != 'initialPaymentExpirationPhaseA' &&
-          settingId != 'customerBookingSearch';
+          settingId != 'initialPaymentExpirationPhaseA' &&
+          settingId != 'customerBookingSearch' &&
+          settingId != 'reportRetentionPolicy';
       allow delete: if false;
     }
 

@@ -19,6 +19,9 @@ import {providerAgreementClientData} from "@/lib/provider/provider-agreement-rec
 import {
   getActiveServiceCategoryOptions,
 } from "@/lib/service-categories/service-category-service";
+import {
+  getActiveOccasionOptions,
+} from "@/lib/customer/planning/active-occasion-options-service";
 
 import {providerProfileCompletedSteps} from "@/lib/provider/onboarding-readiness";
 
@@ -42,10 +45,14 @@ export default async function ProviderOnboardingStepPage({
     requestedStep?.number === 3 ||
     requestedStep?.number === 5;
 
-  const serviceCategories =
+  const [serviceCategories, occasionOptions] = await Promise.all([
     needsServiceCategories
-      ? await getActiveServiceCategoryOptions()
-      : [];
+      ? getActiveServiceCategoryOptions()
+      : Promise.resolve([]),
+    requestedStep?.number === 3
+      ? getActiveOccasionOptions()
+      : Promise.resolve([]),
+  ]);
   const agreement = requestedStep?.number === 6
     ? providerAgreementClientData(await getProviderOnboardingAgreement())
     : null;
@@ -101,6 +108,7 @@ export default async function ProviderOnboardingStepPage({
           serviceCategories={
             serviceCategories
           }
+          occasionOptions={occasionOptions}
           agreement={agreement}
           editingExistingApplication
         />
@@ -135,6 +143,7 @@ export default async function ProviderOnboardingStepPage({
         step={requestedStep}
         draft={{...draft, providerAgreementSnapshot: providerAgreementClientData(draft.providerAgreementSnapshot ?? null)}}
         serviceCategories={serviceCategories}
+        occasionOptions={occasionOptions}
         agreement={agreement}
       />
     </ProviderOnboardingShell>

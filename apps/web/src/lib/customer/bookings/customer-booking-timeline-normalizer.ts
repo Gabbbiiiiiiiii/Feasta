@@ -28,6 +28,10 @@ const CUSTOMER_TIMELINE_TYPES = [
   "refund_processing",
   "refund_failed",
   "refund_completed",
+  "booking_change_requested",
+  "booking_change_approved",
+  "booking_change_declined",
+  "booking_change_withdrawn",
 ] as const;
 const MAX_TIMELINE_TITLE_LENGTH = 200;
 const MAX_TIMELINE_DESCRIPTION_LENGTH = 1_000;
@@ -142,6 +146,14 @@ function customerTimelineTitle(type: CustomerTimelineType | null): string {
       return "Event service started";
     case "completed":
       return "Event service completed";
+    case "booking_change_requested":
+      return "Booking change requested";
+    case "booking_change_approved":
+      return "Booking change approved";
+    case "booking_change_declined":
+      return "Booking change declined";
+    case "booking_change_withdrawn":
+      return "Booking change withdrawn";
     case null:
       return "Booking updated";
   }

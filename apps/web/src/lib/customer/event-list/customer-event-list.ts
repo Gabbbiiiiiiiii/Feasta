@@ -113,13 +113,7 @@ export type CustomerEventListSchedule = {
   eventDate: string;
   eventTime: string;
   eventEndTime?: string;
-  eventType?:
-    | "birthday"
-    | "wedding"
-    | "debut"
-    | "corporate"
-    | "anniversary"
-    | "other";
+  eventType?: string;
   guestCount?: number;
   eventLocation?: string;
   eventAddress?: string;
@@ -699,16 +693,12 @@ function normalizeCustomerEventListSchedule(
   let eventType: CustomerEventListSchedule["eventType"];
   if (record.eventType !== undefined) {
     if (
-      record.eventType !== "birthday" &&
-      record.eventType !== "wedding" &&
-      record.eventType !== "debut" &&
-      record.eventType !== "corporate" &&
-      record.eventType !== "anniversary" &&
-      record.eventType !== "other"
+      typeof record.eventType !== "string" ||
+      !/^[a-z][a-z0-9_]{1,63}$/u.test(record.eventType.trim())
     ) {
       return null;
     }
-    eventType = record.eventType;
+    eventType = record.eventType.trim();
   }
 
   let guestCount: number | undefined;

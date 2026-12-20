@@ -310,19 +310,21 @@ export const confirmDirectRemainingBalancePayment = onCall(
     });
 
     const payload = requireObject(request.data, "Request");
-    rejectUnknownFields(payload, ["providerRequestId", "paymentMethod", "note"]);
+    rejectUnknownFields(payload, ["providerRequestId", "paymentMethod", "note", "referenceNumber"]);
     const providerRequestId = requireString(payload.providerRequestId, "providerRequestId", {
       minLength: 1,
       maxLength: 160,
     });
     const paymentMethod = parsePaymentMethod(payload.paymentMethod);
     const note = parseOptionalNote(payload.note);
+    const referenceNumber = parseOptionalReferenceNumber(payload.referenceNumber);
 
     return executeConfirmDirectRemainingBalancePayment({
       providerRequestId,
       actorUid: actor.uid,
       paymentMethod,
       note,
+      referenceNumber,
     });
   },
 );
@@ -618,10 +620,12 @@ export async function executeConfirmDirectRemainingBalancePayment(input: {
   actorUid: string;
   paymentMethod: DirectBalancePaymentMethod;
   note?: string | null;
+  referenceNumber?: string | null;
   now?: Date;
 }): Promise<ConfirmDirectBalanceResult> {
   const {providerRequestId, actorUid, paymentMethod} = input;
   const note = input.note?.trim() || null;
+  const referenceNumber = input.referenceNumber?.trim() || null;
   const actionNow = input.now ?? new Date();
 
   try {
@@ -772,6 +776,7 @@ export async function executeConfirmDirectRemainingBalancePayment(input: {
         currency: "PHP" as const,
         paymentMethod,
         note,
+        ...(referenceNumber ? {referenceNumber} : {}),
         recordedByUid: actorUid,
         recordedByRole: "provider" as const,
         recordedAt,
@@ -813,9 +818,13 @@ export async function executeConfirmDirectRemainingBalancePayment(input: {
         {
           type: "remaining_balance_paid_directly",
           title: "Remaining balance received directly",
-          description: note
-            ? `${providerName} confirmed receiving the remaining balance of ${amountLabel} directly (${methodLabel}). Note: ${note}`
-            : `${providerName} confirmed receiving the remaining balance of ${amountLabel} directly (${methodLabel}).`,
+          description: [
+            `${providerName} confirmed receiving the remaining balance of ${amountLabel} directly (${methodLabel}).`,
+            referenceNumber ? `Reference: ${referenceNumber}.` : null,
+            note ? `Note: ${note}` : null,
+          ]
+            .filter(Boolean)
+            .join(" "),
           createdAt: timestamp,
           createdByRole: "provider",
           providerRequestId,
@@ -865,6 +874,7 @@ export async function executeConfirmDirectRemainingBalancePayment(input: {
           providerId,
           amountInCentavos: actionable.remainingBalanceInCentavos,
           note,
+          ...(referenceNumber ? {referenceNumber} : {}),
         },
       });
 
@@ -963,6 +973,19 @@ function parseOptionalNote(value: unknown): string | null {
   if (trimmed.length === 0) return null;
   if (trimmed.length > 500) {
     throw new HttpsError("invalid-argument", "Note must be 500 characters or fewer.");
+  }
+  return trimmed;
+}
+
+function parseOptionalReferenceNumber(value: unknown): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string") {
+    throw new HttpsError("invalid-argument", "Reference number must be text.");
+  }
+  const trimmed = value.trim().replace(/\s+/gu, " ");
+  if (trimmed.length === 0) return null;
+  if (trimmed.length > 120) {
+    throw new HttpsError("invalid-argument", "Reference number must be 120 characters or fewer.");
   }
   return trimmed;
 }

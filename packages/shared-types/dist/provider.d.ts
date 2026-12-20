@@ -96,7 +96,7 @@ export interface ProviderOnboardingInput {
     locationCoordinates: ProviderLocationCoordinates | null;
     serviceAreas: readonly string[];
     maxServiceDistanceKm: number | null;
-    eventTypesSupported: readonly ProviderEventType[];
+    eventTypesSupported: readonly string[];
     minGuestsPerEvent: number;
     maxGuestsPerEvent: number;
     acceptsMultipleEventsPerDay: boolean;

@@ -27,6 +27,7 @@ import {
 
 import type {
   AdminBooking,
+  AdminBookingChangeRecord,
   AdminBookingCompletionHold,
   AdminBookingCustomer,
   AdminBookingDetailsResult,
@@ -324,11 +325,19 @@ export async function getAdminBookingDetails(
   ]);
   await hydrateCompletionHoldDiagnostics([snapshot], relations);
 
+  const changeRequests = await loadBookingChangeRecords(
+    normalizedBookingId,
+    relations.requestsByMainEventId.get(normalizedBookingId) ?? [],
+  );
+
   return {
-    booking: mapBookingDocument(
-      snapshot,
-      relations,
-    ),
+    booking: {
+      ...mapBookingDocument(
+        snapshot,
+        relations,
+      ),
+      changeRequests,
+    },
   };
 }
 
@@ -881,6 +890,7 @@ function mapBookingDocument(
 
     providerRequests,
     payments,
+    hasDivergedProviderSchedules: data.hasDivergedProviderSchedules === true,
 
     createdAt:
       isoDateValue(data.createdAt),
@@ -1006,6 +1016,36 @@ function mapProviderRequest(
 
     cancelledAt:
       isoDateValue(data.cancelledAt),
+
+    eventDate:
+      isoDateValue(data.eventDate),
+
+    eventTime:
+      nullableString(data.eventTime),
+
+    rescheduleCount:
+      typeof data.rescheduleCount === "number" &&
+      Number.isSafeInteger(data.rescheduleCount) &&
+      data.rescheduleCount > 0
+        ? data.rescheduleCount
+        : 0,
+
+    originalScheduleEventDate: (() => {
+      const orig = data.originalSchedule;
+      if (!orig || typeof orig !== "object" || Array.isArray(orig)) return null;
+      const rec = orig as Record<string, unknown>;
+      return nullableString(rec.eventDateKey) ?? isoDateValue(rec.eventDate);
+    })(),
+
+    originalScheduleEventTime: (() => {
+      const orig = data.originalSchedule;
+      if (!orig || typeof orig !== "object" || Array.isArray(orig)) return null;
+      const rec = orig as Record<string, unknown>;
+      return nullableString(rec.eventTime);
+    })(),
+
+    cancellationReason:
+      nullableString(data.cancellationReason),
 
     createdAt:
       isoDateValue(data.createdAt),
@@ -2537,6 +2577,62 @@ async function hydrateCompletionHoldDiagnostics(
       hold.blockers = [...new Set(blockers)];
     }),
   );
+}
+
+async function loadBookingChangeRecords(
+  mainEventId: string,
+  providerRequests: readonly AdminBookingProviderRequest[],
+): Promise<AdminBookingChangeRecord[]> {
+  try {
+    const providerNameByRequestId = new Map(
+      providerRequests.map((req) => [req.id, req.providerName]),
+    );
+    const snap = await adminDb
+      .collection("providerRequestChangeRequests")
+      .where("mainEventId", "==", mainEventId)
+      .limit(50)
+      .get();
+
+    const records: AdminBookingChangeRecord[] = snap.docs.map((doc) => {
+      const data = doc.data() ?? {};
+      const prev =
+        data.previousDetails && typeof data.previousDetails === "object"
+          ? (data.previousDetails as Record<string, unknown>)
+          : {};
+      const next =
+        data.requestedDetails && typeof data.requestedDetails === "object"
+          ? (data.requestedDetails as Record<string, unknown>)
+          : {};
+      const providerRequestId = stringValue(data.providerRequestId);
+      return {
+        id: doc.id,
+        providerRequestId,
+        providerName:
+          providerNameByRequestId.get(providerRequestId) ?? "Provider",
+        status: stringValue(data.status) || "pending",
+        customerName: nullableString(data.customerName),
+        reason: stringValue(data.reason),
+        previousEventDate: nullableString(prev.eventDate),
+        previousEventTime: nullableString(prev.eventTime),
+        requestedEventDate: nullableString(next.eventDate),
+        requestedEventTime: nullableString(next.eventTime),
+        reviewedByName:
+          nullableString(data.reviewedByName) ??
+          nullableString(data.reviewedBy),
+        declineReason: nullableString(data.declineReason),
+        providerNote: nullableString(data.providerNote),
+        updatedBookingStatus: nullableString(data.updatedBookingStatus),
+        submittedAt: isoDateValue(data.submittedAt),
+        reviewedAt: isoDateValue(data.reviewedAt),
+      };
+    });
+
+    return records.sort((a, b) =>
+      (b.submittedAt ?? "").localeCompare(a.submittedAt ?? ""),
+    );
+  } catch {
+    return [];
+  }
 }
 
 import {bookingPolicyV3Presentation} from "@/lib/payments/booking-policy-v3-presentation";

@@ -547,6 +547,15 @@ function BookingDetailsDrawer({
                 ) : null}
               </div>
 
+              {booking.hasDivergedProviderSchedules ? (
+                <p
+                  role="status"
+                  className="rounded-lg border border-warning/30 bg-warning-subtle/50 px-3 py-2 text-xs font-medium text-foreground"
+                >
+                  Provider schedules differ — one or more providers were rescheduled independently. Review each provider request below.
+                </p>
+              ) : null}
+
               {showNoAmountDue ? (
                 <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground">
                   No amount due
@@ -589,6 +598,88 @@ function BookingDetailsDrawer({
                 </EmptyDetailMessage>
               )}
             </section>
+
+            {booking.changeRequests && booking.changeRequests.length > 0 ? (
+              <section
+                data-print-card=""
+                className="grid min-w-0 gap-4 rounded-2xl border border-border bg-card p-5 shadow-card"
+                aria-labelledby="booking-reschedule-history-heading"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2
+                    id="booking-reschedule-history-heading"
+                    className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                  >
+                    Rescheduling &amp; change history
+                  </h2>
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {booking.changeRequests.length}{" "}
+                    {booking.changeRequests.length === 1 ? "record" : "records"}
+                  </p>
+                </div>
+
+                <ol className="grid gap-3">
+                  {booking.changeRequests.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="grid gap-1.5 rounded-xl border border-border/80 bg-muted/20 p-3.5 text-xs leading-5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-foreground">
+                          {entry.providerName} ·{" "}
+                          <span className="capitalize">{entry.status}</span>
+                        </span>
+                        {entry.submittedAt ? (
+                          <span className="text-muted-foreground">
+                            Requested {formatDateTime(entry.submittedAt)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-foreground">
+                        <span className="font-semibold text-muted-foreground">Original schedule: </span>
+                        {entry.previousEventDate ? formatDateOnly(entry.previousEventDate) : "Not recorded"}
+                        {entry.previousEventTime ? ` · ${formatEventTime(entry.previousEventTime)}` : ""}
+                      </p>
+                      <p className="text-foreground">
+                        <span className="font-semibold text-muted-foreground">Requested schedule: </span>
+                        {entry.requestedEventDate ? formatDateOnly(entry.requestedEventDate) : "Not recorded"}
+                        {entry.requestedEventTime ? ` · ${formatEventTime(entry.requestedEventTime)}` : ""}
+                      </p>
+                      <p className="text-muted-foreground">
+                        <span className="font-semibold text-foreground">Requested by: </span>
+                        {entry.customerName || booking.customer.fullName}
+                      </p>
+                      <p className="text-muted-foreground">
+                        <span className="font-semibold text-foreground">Reason: </span>
+                        {entry.reason || "Not provided"}
+                      </p>
+                      {entry.reviewedAt ? (
+                        <p className="text-muted-foreground">
+                          <span className="font-semibold text-foreground">Decision: </span>
+                          <span className="capitalize">{entry.status}</span> by{" "}
+                          {entry.reviewedByName || entry.providerName} on{" "}
+                          {formatDateTime(entry.reviewedAt)}
+                        </p>
+                      ) : null}
+                      {entry.declineReason ? (
+                        <p className="text-destructive">
+                          <span className="font-semibold">Decline reason: </span>
+                          {entry.declineReason}
+                        </p>
+                      ) : null}
+                      {entry.updatedBookingStatus ? (
+                        <p className="text-muted-foreground">
+                          <span className="font-semibold text-foreground">Updated booking status: </span>
+                          <span className="capitalize">
+                            {entry.updatedBookingStatus.replaceAll("_", " ")}
+                          </span>
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ) : null}
 
             <section
               data-print-card=""
@@ -897,6 +988,32 @@ function ProviderRequestCard({
             </span>
           )}
         </DetailFieldItem>
+
+        {(request.rescheduleCount ?? 0) > 0 ? (
+          <DetailFieldItem
+            variant="row"
+            label="Rescheduled"
+            value={
+              [
+                `${request.rescheduleCount}×`,
+                request.eventDate ? `Current: ${formatDateOnly(request.eventDate)}` : null,
+                request.originalScheduleEventDate
+                  ? `Original: ${formatDateOnly(request.originalScheduleEventDate)}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            }
+          />
+        ) : null}
+
+        {request.cancellationReason ? (
+          <DetailFieldItem
+            variant="row"
+            label="Cancellation reason"
+            value={request.cancellationReason}
+          />
+        ) : null}
       </DetailFieldList>
     </article>
   );

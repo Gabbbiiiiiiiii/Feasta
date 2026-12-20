@@ -78,6 +78,7 @@ const stretchedCardTriggerClass = [
 
 export function ProviderPackageCard({
   item,
+  providerApproved = true,
   serviceCategoryLabel,
   customOccasionLabels,
   onEdit,
@@ -88,6 +89,7 @@ export function ProviderPackageCard({
   onRecovered,
 }: {
   item: ProviderPackage;
+  providerApproved?: boolean;
   serviceCategoryLabel?: string;
   customOccasionLabels?: readonly string[];
   onEdit: React.MouseEventHandler<HTMLButtonElement>;
@@ -99,7 +101,7 @@ export function ProviderPackageCard({
 }) {
   const cover = item.imageUrls?.[0] || item.imageUrl;
   const individual = (item.offerStructure ?? item.v2?.offerStructure) === "individual";
-  const publicationBlocked = individual || (item.v2
+  const publicationBlocked = !providerApproved || individual || (item.v2
     ? item.v2.publicationReady !== true || !packageV2PublicationEnabled
     : Boolean(item.pricingModel));
   const occasionLabels = formatPackageOccasionLabels(
@@ -318,11 +320,13 @@ export function ProviderPackageCard({
                     type="button"
                     aria-label={`Publish ${item.name}`}
                     title={
-                      individual
-                        ? "Individual Food publication is unsupported"
-                        : !item.v2 && item.pricingModel
-                          ? "Review V2 recovery before publishing"
-                          : "Publish package"
+                      !providerApproved
+                        ? "Available once your provider account is approved"
+                        : individual
+                          ? "Individual Food publication is unsupported"
+                          : !item.v2 && item.pricingModel
+                            ? "Review V2 recovery before publishing"
+                            : "Publish package"
                     }
                     disabled={publicationBlocked}
                     onClick={onPublish}

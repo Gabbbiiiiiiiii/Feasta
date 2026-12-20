@@ -53,6 +53,7 @@ import {authorizedRepresentativeName} from "@/lib/provider/provider-agreement-re
 import type {
   ServiceCategoryOption,
 } from "@/lib/service-categories/service-category-service";
+import type {ActiveOccasionOption} from "@/lib/customer/planning/active-occasion-options-service";
 
 const CAPACITY_NUMBER_FIELDS = [
   "minGuestsPerEvent",
@@ -80,12 +81,14 @@ export function ProviderOnboardingStepForm({
   step,
   draft,
   serviceCategories = [],
+  occasionOptions = [],
   agreement = null,
   editingExistingApplication = false,
 }: {
   step: ProviderOnboardingStep;
   draft: ProviderOnboardingDraft;
   serviceCategories?: readonly ServiceCategoryOption[];
+  occasionOptions?: readonly ActiveOccasionOption[];
   agreement?: ProviderAgreementSnapshot | null;
   editingExistingApplication?: boolean;
 }) {
@@ -172,6 +175,7 @@ export function ProviderOnboardingStepForm({
       step.number,
       values,
       serviceCategories,
+      occasionOptions,
     );
     const imageErrors = step.number === 2
       ? Object.fromEntries(
@@ -383,6 +387,7 @@ export function ProviderOnboardingStepForm({
         step={step.number}
         values={values}
         serviceCategories={serviceCategories}
+        occasionOptions={occasionOptions}
         loading={loading}
         editingExistingApplication={editingExistingApplication}
         fieldErrors={fieldErrors}
@@ -500,6 +505,7 @@ function StepFields({
   step,
   values,
   serviceCategories,
+  occasionOptions,
   loading,
   editingExistingApplication,
   fieldErrors,
@@ -514,6 +520,7 @@ function StepFields({
   step: number;
   values: FormValues;
   serviceCategories: readonly ServiceCategoryOption[];
+  occasionOptions: readonly ActiveOccasionOption[];
   loading: boolean;
   editingExistingApplication: boolean;
   fieldErrors: Record<string, string>;
@@ -848,9 +855,27 @@ function StepFields({
       ),
     );
 
-    const predefinedEventTypes = PROVIDER_EVENT_TYPES.filter(
-      (eventType) => eventType !== "other",
-    );
+    const eventTypeOptions: readonly ActiveOccasionOption[] = (() => {
+      const base: ActiveOccasionOption[] =
+        occasionOptions.length > 0
+          ? [...occasionOptions]
+          : PROVIDER_EVENT_TYPES.map((eventType) => ({
+              id: eventType,
+              label: titleFromValue(eventType),
+            }));
+      const existingIds = new Set(base.map((option) => option.id));
+      for (const saved of values.eventTypesSupported) {
+        if (!existingIds.has(saved)) {
+          base.push({id: saved, label: titleFromValue(saved)});
+          existingIds.add(saved);
+        }
+      }
+      return base;
+    })();
+
+    const predefinedEventTypes = eventTypeOptions
+      .map((option) => option.id)
+      .filter((eventType) => eventType !== "other");
 
     const allPredefinedEventsSelected =
       predefinedEventTypes.length > 0 &&
@@ -1169,12 +1194,12 @@ function StepFields({
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            {PROVIDER_EVENT_TYPES.map((eventType) => (
+            {eventTypeOptions.map((option) => (
               <CheckboxField
-                key={eventType}
-                label={titleFromValue(eventType)}
+                key={option.id}
+                label={option.label}
                 checked={values.eventTypesSupported.includes(
-                  eventType,
+                  option.id,
                 )}
                 disabled={loading}
                 onChange={() =>
@@ -1182,7 +1207,7 @@ function StepFields({
                     "eventTypesSupported",
                     toggleList(
                       values.eventTypesSupported,
-                      eventType,
+                      option.id,
                     ),
                   )
                 }
@@ -1873,6 +1898,7 @@ function prepareStepValues(
   step: number,
   values: FormValues,
   serviceCategories: readonly ServiceCategoryOption[],
+  occasionOptions: readonly ActiveOccasionOption[] = [],
 ): {values: FormValues; errors: Record<string, string>} {
   const normalized = {...values};
   const errors: Record<string, string> = {};
@@ -1976,13 +2002,17 @@ function prepareStepValues(
         "Choose service categories that match the services your business provides.";
     }
 
+    const allowedEventTypes = new Set<string>([
+      ...PROVIDER_EVENT_TYPES,
+      ...occasionOptions.map((option) => option.id),
+    ]);
     if (values.eventTypesSupported.length === 0) {
       errors.eventTypesSupported =
         "Choose at least one event type.";
     } else if (
       values.eventTypesSupported.some(
         (eventType) =>
-          !PROVIDER_EVENT_TYPES.includes(eventType),
+          !allowedEventTypes.has(eventType),
       )
     ) {
       errors.eventTypesSupported =

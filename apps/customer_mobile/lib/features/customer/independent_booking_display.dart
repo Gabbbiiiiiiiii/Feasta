@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import '../../core/constants/status_constants.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_spacing.dart';
@@ -9,7 +10,10 @@ import '../../shared/models/customer_payment_request.dart';
 import '../../shared/models/feasta_models.dart';
 import '../../shared/models/independent_booking.dart';
 import '../authentication/data/repositories/customer_provider_requests_source.dart';
+import '../chat/chat_screen.dart';
 import 'booking_lifecycle_presentation.dart';
+import 'customer_booking_change_client.dart';
+import 'customer_payment_receipt_screen.dart';
 import 'customer_search_screen.dart';
 import 'payment_required_screen.dart';
 import 'customer_booking_change_status_card.dart';
@@ -387,21 +391,93 @@ class _IndependentBookingDetailsState extends State<IndependentBookingDetails> {
                             ),
                             const SizedBox(height: 8),
                           ],
-                          if (!request.initialPaymentReview &&
-                              request.status != 'expired')
-                            OutlinedButton.icon(
-                              icon: const Icon(Icons.event_busy_outlined),
-                              label: const Text('Cancellation options'),
-                              onPressed: () => showDialog<void>(
-                                context: context,
-                                builder: (_) => CustomerCancellationDialog(
-                                  providerRequestId:
-                                      request.assignment.requestId,
-                                  providerName: request.providerName,
-                                  serviceName: request.serviceName,
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (request.settledInCentavos != null &&
+                                  request.settledInCentavos! > 0)
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.receipt_long_outlined),
+                                  label: const Text('View payment receipt'),
+                                  onPressed: () => Navigator.push<void>(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          CustomerPaymentReceiptScreen(
+                                            bookingId: widget.booking.id,
+                                            providerRequestId:
+                                                request.assignment.requestId,
+                                          ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
+                              if (const {
+                                'accepted',
+                                'waiting_for_down_payment',
+                                'payment_processing',
+                                'confirmed',
+                                'in_progress',
+                                'completed',
+                              }.contains(request.status))
+                                OutlinedButton.icon(
+                                  icon: const Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                  ),
+                                  label: const Text('Chat with Provider'),
+                                  onPressed: () async {
+                                    try {
+                                      final roomId =
+                                          await CustomerBookingChangeClient()
+                                              .openChatRoom(
+                                                request.assignment.requestId,
+                                              );
+                                      if (!context.mounted) return;
+                                      await Navigator.push<void>(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (_) => ChatScreen(
+                                            chatRoomId: roomId,
+                                            chatTitle: request.providerName,
+                                            providerId:
+                                                request.assignment.providerId,
+                                            currentRole: UserRoles.customer,
+                                          ),
+                                        ),
+                                      );
+                                    } catch (error) {
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            error
+                                                .toString()
+                                                .replaceFirst('Bad state: ', ''),
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                ),
+                              if (!request.initialPaymentReview &&
+                                  request.status != 'expired' &&
+                                  request.status != 'cancelled')
+                                OutlinedButton.icon(
+                                  icon: const Icon(Icons.event_busy_outlined),
+                                  label: const Text('Cancellation options'),
+                                  onPressed: () => showDialog<void>(
+                                    context: context,
+                                    builder: (_) => CustomerCancellationDialog(
+                                      providerRequestId:
+                                          request.assignment.requestId,
+                                      providerName: request.providerName,
+                                      serviceName: request.serviceName,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ],
                       ),
                     ),

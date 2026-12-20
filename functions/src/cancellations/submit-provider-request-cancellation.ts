@@ -514,6 +514,22 @@ async function submitCancellation(input: {
       relatedCollection: "providerRequests",
       metadata: {cancellationRequestId, cancellationStatus: status},
     });
+    if (status === "under_review" || status === "awaiting_payment_resolution") {
+      createNotificationInTransaction(transaction, {
+        userId: input.actorUid,
+        title: "Cancellation Request Received",
+        message:
+          "Your cancellation request has been submitted for review. We will notify you once a decision and any refund are processed.",
+        type: "booking",
+        relatedId: mainEventId,
+        relatedCollection: "mainEvents",
+        metadata: {
+          cancellationRequestId,
+          providerRequestId: input.providerRequestId,
+          cancellationStatus: status,
+        },
+      });
+    }
     for (const adminId of adminIds) {
       createNotificationWithIdInTransaction(
         transaction,

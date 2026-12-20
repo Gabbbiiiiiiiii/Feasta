@@ -319,6 +319,13 @@ class _CustomerBookingChangeStatusCardState
                 _withdrawing ? 'Withdrawing…' : 'Withdraw request',
               ),
             ),
+            if (status.history.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _BookingChangeHistorySection(
+                history: status.history,
+                providerName: status.providerName,
+              ),
+            ],
           ],
         ),
       );
@@ -406,6 +413,13 @@ class _CustomerBookingChangeStatusCardState
                   ? null
                   : () => _handleMessageProvider(status),
             ),
+            if (status.history.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              _BookingChangeHistorySection(
+                history: status.history,
+                providerName: status.providerName,
+              ),
+            ],
           ],
         ),
       );
@@ -450,9 +464,151 @@ class _CustomerBookingChangeStatusCardState
               height: 1.4,
             ),
           ),
+        if (status.history.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.sm),
+          _BookingChangeHistorySection(
+            history: status.history,
+            providerName: status.providerName,
+          ),
+        ],
       ],
     );
   }
+}
+
+class _BookingChangeHistorySection extends StatelessWidget {
+  const _BookingChangeHistorySection({
+    required this.history,
+    required this.providerName,
+  });
+
+  final List<BookingChangeRequestModel> history;
+  final String providerName;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+        childrenPadding: const EdgeInsets.fromLTRB(
+          AppSpacing.sm,
+          0,
+          AppSpacing.sm,
+          AppSpacing.sm,
+        ),
+        title: Text(
+          'Rescheduling & change history (${history.length})',
+          style: AppTypography.caption.copyWith(
+            color: AppColors.mainText,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        children: [
+          for (final entry in history)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: AppSpacing.xs),
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.circular(AppRadius.small),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Decision: ${_capitalize(entry.status)}',
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.mainText,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Original date: ${_formatDate(entry.previousDetails.eventDate)}',
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.secondaryTextAccessible,
+                    ),
+                  ),
+                  Text(
+                    'Requested date: ${_formatDate(entry.requestedDetails.eventDate)}',
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.mainText,
+                    ),
+                  ),
+                  if (entry.submittedAt != null)
+                    Text(
+                      'Requested on: ${_formatIsoManila(entry.submittedAt!)}',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.secondaryTextAccessible,
+                      ),
+                    ),
+                  Text(
+                    'Requested by: ${entry.customerName ?? 'Customer'}',
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.secondaryTextAccessible,
+                    ),
+                  ),
+                  Text(
+                    'Reason: ${entry.reason}',
+                    style: AppTypography.caption.copyWith(
+                      color: AppColors.mainText,
+                    ),
+                  ),
+                  if (entry.reviewedAt != null)
+                    Text(
+                      'Reviewed by: ${entry.reviewedByName ?? providerName} on ${_formatIsoManila(entry.reviewedAt!)}',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.secondaryTextAccessible,
+                      ),
+                    ),
+                  if (entry.declineReason != null)
+                    Text(
+                      'Decline reason: ${entry.declineReason}',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.error,
+                      ),
+                    ),
+                  if (entry.updatedBookingStatus != null)
+                    Text(
+                      'Updated booking status: ${_capitalize(entry.updatedBookingStatus!.replaceAll('_', ' '))}',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.primaryStrong,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+String _capitalize(String value) {
+  final trimmed = value.trim();
+  if (trimmed.isEmpty) return trimmed;
+  return '${trimmed[0].toUpperCase()}${trimmed.substring(1)}';
+}
+
+String _formatIsoManila(String iso) {
+  final parsed = DateTime.tryParse(iso);
+  if (parsed == null) return iso;
+  final manila = parsed.toUtc().add(const Duration(hours: 8));
+  final dateKey =
+      '${manila.year.toString().padLeft(4, '0')}-${manila.month.toString().padLeft(2, '0')}-${manila.day.toString().padLeft(2, '0')}';
+  final hour = manila.hour % 12 == 0 ? 12 : manila.hour % 12;
+  final minute = manila.minute.toString().padLeft(2, '0');
+  final period = manila.hour >= 12 ? 'PM' : 'AM';
+  return '${_formatDate(dateKey)}, $hour:$minute $period PHT';
 }
 
 String _buildPendingSummary(

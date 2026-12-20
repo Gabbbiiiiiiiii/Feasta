@@ -3428,9 +3428,24 @@ function mapPaymentDocument(
     ? projectBookingPayment(providerRequestData)
     : nullableString(bookingData.paymentStatus);
   const requestFinancial = providerRequestData.financialSnapshot;
-  const expectedObligationAmount = data.paymentChoice === "minimum" ? requestFinancial?.requiredUpfrontAmountInCentavos :
-    data.paymentChoice === "full" ? requestFinancial?.grossAmountInCentavos :
-      data.paymentChoice === "remaining_balance" ? requestFinancial?.remainingBalanceInCentavos : null;
+  const customInitial =
+    typeof providerRequestData.customInitialAmountInCentavos === "number" &&
+    Number.isSafeInteger(providerRequestData.customInitialAmountInCentavos) &&
+    providerRequestData.customInitialAmountInCentavos > 0
+      ? providerRequestData.customInitialAmountInCentavos
+      : null;
+  const expectedObligationAmount = data.paymentChoice === "minimum"
+    ? (customInitial ?? requestFinancial?.requiredUpfrontAmountInCentavos)
+    : data.paymentChoice === "full"
+      ? requestFinancial?.grossAmountInCentavos
+      : data.paymentChoice === "remaining_balance"
+        ? (
+            customInitial !== null &&
+            typeof requestFinancial?.grossAmountInCentavos === "number"
+              ? Math.max(0, requestFinancial.grossAmountInCentavos - customInitial)
+              : requestFinancial?.remainingBalanceInCentavos
+          )
+        : null;
   const invalidSettlementRelation = hasBookingSettlement(providerRequestData) && (
     providerRequestData.mainEventId !== bookingId || providerRequestData.customerId !== customerId ||
     providerRequestData.providerId !== providerId ||
@@ -3517,7 +3532,9 @@ function mapPaymentDocument(
     paidAt: isoDateValue(data.paidAt),
     failedAt: isoDateValue(data.failedAt),
     expiredAt: isoDateValue(data.expiredAt),
-    refundedAt: isoDateValue(data.refundedAt),
+    refundedAt:
+      isoDateValue(data.refundedAt) ??
+      isoDateValue(data.lastRefundCompletedAt),
     refundedAmountFormatted: (() => {
       const accounting = bookingPaymentAccounting({
         status,

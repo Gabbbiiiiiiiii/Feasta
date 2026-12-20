@@ -29,7 +29,10 @@ import {
 } from "@/lib/firebase/admin";
 import {countFirestoreQuery} from "@/lib/firebase/count-query";
 import {computeTotalPages} from "@/lib/pagination";
-import {providerNetPesosFromRequestData} from "@/lib/provider/payments/provider-net-amount";
+import {
+  providerDownPaymentPesosFromRequestData,
+  providerNetPesosFromRequestData,
+} from "@/lib/provider/payments/provider-net-amount";
 
 import type {
   ProviderRequestListItem,
@@ -448,10 +451,8 @@ function mapProviderRequest(
 
     downPaymentAmount: (() => {
       const gross = nonNegativeMoney(data.amount);
-      const net = providerNetPesosFromRequestData(data, gross);
       const deposit = nonNegativeMoney(data.downPaymentAmount);
-      const ratio = gross > 0 ? deposit / gross : 0;
-      return Math.round(net.providerNetPesos * ratio * 100) / 100;
+      return providerDownPaymentPesosFromRequestData(data, gross, deposit);
     })(),
 
     providerNetAmount: (() => {

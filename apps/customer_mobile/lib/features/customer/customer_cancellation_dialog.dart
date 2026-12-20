@@ -569,10 +569,12 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
             maxLength: 1000,
             minLines: 3,
             maxLines: 5,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Cancellation reason',
               hintText: 'Explain why you need to cancel this service.',
-              border: OutlineInputBorder(),
+              helperText: 'Minimum 5 characters.',
+              errorText: _reason.text.isEmpty ? null : _validationError,
+              border: const OutlineInputBorder(),
             ),
             onChanged: (_) {
               setState(() {

@@ -52,7 +52,8 @@ import {
 import {db} from "../shared/firestore.js";
 import {
   isServiceCategoryCode,
-} from "../shared/service-category-code.js";
+  requireActiveServiceCategoryInTransaction,
+} from "../shared/service-category-policy.js";
 import {
   appCheckCallableOptions,
 } from "../shared/function-options.js";
@@ -997,6 +998,17 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                   );
                 }
 
+                const addonPricingType =
+                  typeof addon.pricingType === "string"
+                    ? addon.pricingType.trim()
+                    : "fixed";
+                if (addonPricingType === "custom_quote") {
+                  throw new HttpsError(
+                    "failed-precondition",
+                    "Custom-quote add-ons cannot be booked directly without a confirmed quote.",
+                  );
+                }
+
                 const rawPrice =
                   requireStoredMoney(
                     addon.price,
@@ -1007,7 +1019,17 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                   stringValue(addon.name) ||
                   "Unnamed add-on";
 
-                const origAddonCentavos = Math.round(rawPrice * 100);
+                const unitAddonCentavos = Math.round(rawPrice * 100);
+                let origAddonCentavos = unitAddonCentavos;
+                if (addonPricingType === "per_guest") {
+                  if (guestCount === null || guestCount < 1) {
+                    throw new HttpsError(
+                      "invalid-argument",
+                      "Guest count is required for per-guest add-on services.",
+                    );
+                  }
+                  origAddonCentavos = unitAddonCentavos * guestCount;
+                }
                 const resolvedAddonDiscount = resolveOfferingDiscountFromLoaded({
                   loaded: loadedDiscounts,
                   offeringData: addon,
@@ -1276,6 +1298,7 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
             }
           }
 
+          const checkedAddOnCategories = new Set<string>();
           for (const addon of selectedAddOns) {
             const expectedOwnerId =
               addon.providerId ===
@@ -1295,6 +1318,15 @@ async function handleBookingSelection(request: CallableRequest, disclosureOnly: 
                 "failed-precondition",
                 "An add-on is unavailable.",
               );
+            }
+
+            if (!checkedAddOnCategories.has(addon.category)) {
+              await requireActiveServiceCategoryInTransaction(
+                transaction,
+                addon.category,
+                "addon",
+              );
+              checkedAddOnCategories.add(addon.category);
             }
           }
 

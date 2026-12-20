@@ -3,6 +3,7 @@ import {
   onCall,
 } from "firebase-functions/v2/https";
 
+import {writeAuditLogInTransaction} from "../shared/audit.js";
 import {requireAuth} from "../shared/auth.js";
 import {requireRole} from "../shared/authorization.js";
 import {USER_ROLES} from "../shared/constants.js";
@@ -379,6 +380,27 @@ export const releaseMockProviderDisbursement = onCall(
         mockReleasedByAdminUid: actor.uid,
         destinationSnapshot: plan.destination,
         transportMode: "disabled",
+      });
+
+      writeAuditLogInTransaction(transaction, {
+        actorId: actor.uid,
+        actorRole: USER_ROLES.admin,
+        action: "provider_disbursement_mock_released",
+        targetCollection: "providerDisbursements",
+        targetId: providerDisbursementId,
+        before: {
+          status: disbursement.status ?? null,
+          amountInCentavos: disbursement.amountInCentavos ?? null,
+        },
+        after: {
+          status: "paid",
+          amountInCentavos: plan.amountInCentavos,
+          mockWithdrawalId: plan.withdrawalId,
+        },
+        metadata: {
+          providerId,
+          releaseChannel: "admin_disbursement",
+        },
       });
 
       return {

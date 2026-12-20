@@ -2159,6 +2159,43 @@ class _SummaryPriceState extends State<_SummaryPrice> {
                   value: estimatedTotalLabel,
                 ),
               ),
+              if (subtotalBeforeFee != null &&
+                  package.paymentPolicy == 'deposit_then_balance' &&
+                  package.depositPercentage != null &&
+                  package.depositPercentage! > 0 &&
+                  package.depositPercentage! < 100) ...[
+                () {
+                  final pct = package.depositPercentage!;
+                  final pctLabel = pct
+                      .toStringAsFixed(2)
+                      .replaceFirst(RegExp(r'\.?0+$'), '');
+                  final serviceDeposit =
+                      (subtotalBeforeFee * pct / 100.0);
+                  final remainingBal =
+                      (subtotalBeforeFee - serviceDeposit).clamp(0.0, double.infinity);
+                  final dueAtAcceptance =
+                      rateReady && serviceFee != null
+                          ? serviceDeposit + serviceFee
+                          : null;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 6),
+                      _EstimateRow(
+                        label: 'Estimated down payment ($pctLabel%)',
+                        value: money(serviceDeposit),
+                        detail: dueAtAcceptance != null
+                            ? 'Upfront with FEASTA fee: ${money(dueAtAcceptance)}'
+                            : null,
+                      ),
+                      _EstimateRow(
+                        label: 'Estimated remaining balance',
+                        value: money(remainingBal),
+                      ),
+                    ],
+                  );
+                }(),
+              ],
               const SizedBox(height: 8),
               if (hasUnconfirmedRequests)
                 const Text(

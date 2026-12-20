@@ -200,6 +200,17 @@ export function providerPaymentPresentation(
     };
   }
 
+  if (request.paymentStatus === "partially_refunded") {
+    return {
+      label: "Partially refunded",
+      status: "partially_refunded",
+      description:
+        "A partial refund has been recorded for this provider payment. Review your receipt for net paid and refunded amounts.",
+      showPaidAt: true,
+      showRefundedAt: true,
+    };
+  }
+
   if (
     request.status === "payment_processing" ||
     request.paymentStatus === "processing"
@@ -229,12 +240,18 @@ export function providerPaymentPresentation(
   }
 
   if (request.paymentStatus === "paid" || request.paymentStatus === "partially_paid") {
+    const isPartiallySettled =
+      request.settlementStatus === "deposit_settled" ||
+      request.paymentStatus === "partially_paid";
+    const isFullySettled = request.settlementStatus === "fully_settled";
     return {
-      label: request.settlementStatus === "deposit_settled" ? "Deposit paid" : request.settlementStatus === "fully_settled" ? "Full payment confirmed" : partialUpfront ? "Upfront payment confirmed" : "Full payment confirmed",
-      status: "paid",
-      description: partialUpfront
-        ? "Your initial payment is confirmed."
-        : "Your full payment is confirmed.",
+      label: request.settlementStatus === "deposit_settled" ? "Deposit paid" : isFullySettled ? "Full payment confirmed" : partialUpfront ? "Upfront payment confirmed" : "Full payment confirmed",
+      status: isPartiallySettled && !isFullySettled ? "partially_paid" : "paid",
+      description: isFullySettled
+        ? "Your full payment is confirmed."
+        : partialUpfront
+          ? "Your initial payment is confirmed."
+          : "Your full payment is confirmed.",
       showPaidAt: true,
       showRefundedAt: false,
     };

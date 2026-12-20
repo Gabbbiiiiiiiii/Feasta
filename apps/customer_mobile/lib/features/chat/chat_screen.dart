@@ -368,6 +368,42 @@ class _ChatScreenState extends State<ChatScreen> {
           ? const FeastaSkeletonChat()
           : Column(
               children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: AppColors.primarySubtle,
+                    border: Border(
+                      bottom: BorderSide(color: AppColors.border),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: Icon(
+                          Icons.info_outline_rounded,
+                          size: 16,
+                          color: AppColors.primaryStrong,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Messages are for coordination only. Schedule, venue, and cancellation changes must be submitted from your booking details.',
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.mainText,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 Expanded(
                   child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                     stream: _messagesStream,
@@ -794,6 +830,7 @@ class _ChatComposer extends StatelessWidget {
             Expanded(
               child: TextField(
                 controller: controller,
+                maxLength: 4000,
                 minLines: 1,
                 maxLines: 4,
                 textCapitalization: TextCapitalization.sentences,
@@ -803,6 +840,7 @@ class _ChatComposer extends StatelessWidget {
                   color: AppColors.mainText,
                 ),
                 decoration: InputDecoration(
+                  counterText: '',
                   hintText: hintText,
                   hintStyle: AppTypography.bodySmall.copyWith(
                     fontSize: 14,

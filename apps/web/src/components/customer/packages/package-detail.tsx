@@ -257,6 +257,16 @@ export function PackageDetail({
                   />
                 ) : null}
 
+                {packageRecord.pricingModel === "per_bundle" &&
+                packageRecord.maxDropOffOrderQuantity &&
+                packageRecord.maxDropOffOrderQuantity > 1 ? (
+                  <DetailFact
+                    icon={<PackageOpen aria-hidden="true" />}
+                    label="Order quantity limit"
+                    value={`Up to ${packageRecord.maxDropOffOrderQuantity} packages per order`}
+                  />
+                ) : null}
+
                 {serviceAreaSummary ? (
                   <DetailFact
                     icon={<MapPin aria-hidden="true" />}

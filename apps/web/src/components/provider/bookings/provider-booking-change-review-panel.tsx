@@ -228,28 +228,34 @@ export function ProviderBookingChangeReviewPanel({
 
   const active = statusData?.activeRequest ?? null;
   const latest = statusData?.latestRequest ?? null;
+  const history = statusData?.history ?? [];
 
   if (!active) {
-    if (!latest || latest.status === "withdrawn") return null;
+    if (!latest && history.length === 0) return null;
+    if (history.length === 0 && latest?.status === "withdrawn") return null;
     return (
       <section
         aria-label="Recent booking change history"
-        className="grid gap-2 rounded-2xl border border-border bg-card p-4 text-sm shadow-card"
+        className="grid gap-3 rounded-2xl border border-border bg-card p-4 text-sm shadow-card"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-bold text-foreground">
             <CalendarClock aria-hidden="true" className="size-4 text-primary" />
             <span>
-              {latest.status === "approved"
+              {latest?.status === "approved"
                 ? "Booking schedule updated"
-                : "Last booking change request declined"}
+                : latest?.status === "declined"
+                  ? "Last booking change request declined"
+                  : latest?.status === "withdrawn"
+                    ? "Last booking change request withdrawn"
+                    : "Booking change history"}
             </span>
           </div>
           <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
             {statusData?.approvedChangeCount ?? 0} of {statusData?.maxApprovedChanges ?? 2} changes used
           </span>
         </div>
-        {latest.status === "approved" ? (
+        {latest?.status === "approved" ? (
           <p className="text-xs leading-5 text-muted-foreground">
             Moved from {formatDateKey(latest.previousDetails.eventDate)} to{" "}
             <strong className="text-foreground">
@@ -257,11 +263,16 @@ export function ProviderBookingChangeReviewPanel({
             </strong>
             .
           </p>
-        ) : latest.declineReason ? (
+        ) : latest?.declineReason ? (
           <p className="text-xs leading-5 text-muted-foreground">
             Decline reason shared with customer: &ldquo;{latest.declineReason}&rdquo;
           </p>
         ) : null}
+        <ProviderBookingChangeHistoryList
+          history={history}
+          providerName={statusData?.providerName ?? "Provider"}
+          serviceTier={statusData?.serviceTier}
+        />
       </section>
     );
   }
@@ -787,7 +798,112 @@ export function ProviderBookingChangeReviewPanel({
           </div>
         ) : null}
       </ConfirmationDialog>
+
+      {history.length > 1 ? (
+        <ProviderBookingChangeHistoryList
+          history={history}
+          providerName={statusData?.providerName ?? "Provider"}
+          serviceTier={statusData?.serviceTier}
+        />
+      ) : null}
     </section>
+  );
+}
+
+function ProviderBookingChangeHistoryList({
+  history,
+  providerName,
+  serviceTier,
+}: {
+  history: BookingChangeStatusResponse["history"];
+  providerName: string;
+  serviceTier: string | null | undefined;
+}) {
+  if (!history || history.length === 0) return null;
+
+  return (
+    <details className="rounded-xl border border-border bg-muted/20 p-3 text-xs">
+      <summary className="cursor-pointer font-bold text-foreground">
+        Rescheduling &amp; change audit log ({history.length})
+      </summary>
+      <ol aria-label="Provider booking change history" className="mt-2.5 grid gap-2">
+        {history.map((entry) => (
+          <li
+            key={entry.id}
+            className="grid gap-1 rounded-lg border border-border bg-card p-2.5 leading-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold capitalize text-foreground">
+                Decision: {entry.status}
+              </span>
+              {entry.submittedAt ? (
+                <span className="text-muted-foreground">
+                  Requested {formatDateTime(entry.submittedAt)}
+                </span>
+              ) : null}
+            </div>
+            <p className="text-foreground">
+              <span className="font-semibold text-muted-foreground">Original schedule: </span>
+              {formatDateKey(entry.previousDetails.eventDate)}
+              {entry.previousDetails.eventTime
+                ? ` · ${formatDetailFieldValue("eventTime", entry.previousDetails)}`
+                : ""}
+            </p>
+            <p className="text-foreground">
+              <span className="font-semibold text-muted-foreground">Requested schedule: </span>
+              {formatDateKey(entry.requestedDetails.eventDate)}
+              {entry.requestedDetails.eventTime
+                ? ` · ${formatDetailFieldValue("eventTime", entry.requestedDetails)}`
+                : ""}
+            </p>
+            {entry.changedFields.some((f) => f !== "eventDate" && f !== "eventTime") ? (
+              <p className="text-muted-foreground">
+                <span className="font-semibold text-foreground">Other fields: </span>
+                {entry.changedFields
+                  .filter((f) => f !== "eventDate" && f !== "eventTime")
+                  .map(
+                    (field) =>
+                      `${fieldLabel(field, serviceTier)}: ${formatDetailFieldValue(field, entry.previousDetails)} → ${formatDetailFieldValue(field, entry.requestedDetails)}`,
+                  )
+                  .join("; ")}
+              </p>
+            ) : null}
+            <p className="text-muted-foreground">
+              <span className="font-semibold text-foreground">Requested by: </span>
+              {entry.customerName || "Customer"}
+            </p>
+            <p className="text-muted-foreground">
+              <span className="font-semibold text-foreground">Reason: </span>
+              {entry.reason}
+            </p>
+            {entry.reviewedAt ? (
+              <p className="text-muted-foreground">
+                <span className="font-semibold text-foreground">Reviewed by: </span>
+                {entry.reviewedByName || providerName} on {formatDateTime(entry.reviewedAt)}
+              </p>
+            ) : null}
+            {entry.declineReason ? (
+              <p className="text-destructive">
+                <span className="font-semibold">Decline reason: </span>
+                {entry.declineReason}
+              </p>
+            ) : null}
+            {entry.providerNote ? (
+              <p className="text-muted-foreground">
+                <span className="font-semibold text-foreground">Provider note: </span>
+                {entry.providerNote}
+              </p>
+            ) : null}
+            {entry.updatedBookingStatus ? (
+              <p className="text-muted-foreground">
+                <span className="font-semibold text-foreground">Updated booking status: </span>
+                <span className="capitalize">{entry.updatedBookingStatus.replaceAll("_", " ")}</span>
+              </p>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
 

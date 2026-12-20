@@ -157,7 +157,7 @@ describe("provider onboarding Services and event capabilities", () => {
 
     assert.match(
       form,
-      /PROVIDER_EVENT_TYPES\.filter\([\s\S]*eventType !== "other"/u,
+      /\.filter\([\s\S]*!== "other"/u,
     );
     assert.match(form, /Select all/u);
     assert.match(form, /Clear all/u);
@@ -414,7 +414,7 @@ describe("provider onboarding Capacity and schedule", () => {
     );
     assert.match(
       page,
-      /const serviceCategories\s*=\s*needsServiceCategories/u,
+      /needsServiceCategories\s*\?\s*getActiveServiceCategoryOptions\(\)/u,
     );
   });
 });
@@ -499,11 +499,11 @@ describe("provider onboarding Location and coverage", () => {
     );
     assert.match(
       locationMap,
-      /gestureHandling: "greedy"/u,
+      /gestureHandling:\s*(?:isPreview\s*\?\s*"none"\s*:\s*)?"greedy"/u,
     );
     assert.match(
       locationMap,
-      /zoomControl: !compact/u,
+      /zoomControl:\s*!(?:isCompact|compact)/u,
     );
     assert.match(locationMap, /compact = false/u);
     assert.match(

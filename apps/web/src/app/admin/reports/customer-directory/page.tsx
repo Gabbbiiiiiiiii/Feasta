@@ -16,17 +16,32 @@ export default async function CustomerDirectoryPage({searchParams}: {
     : "";
   const status = customerDirectoryStatuses.find((value) => value === params.status);
   const report = await getCustomerDirectoryReport({municipality, status});
+  const generatedLabel = `${new Intl.DateTimeFormat("en-PH", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    hour12: true,
+    timeZone: "Asia/Manila",
+  }).format(new Date())} PHT`;
+  const municipalityLabel = municipality
+    ? report.municipalities.find(([key]) => key === municipality)?.[1] ?? municipality
+    : "All municipalities";
+  const statusLabel = status ?? "All statuses";
 
   return (
     <div className="grid min-w-0 gap-6" data-admin-report>
       <div className="hidden items-center justify-between border-b-2 border-primary pb-3 print:flex">
         <FeastaPrintLogo className="h-7 w-auto" />
-        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Administration · Customer Directory
-        </span>
+        <div className="text-right text-xs text-muted-foreground">
+          <p className="font-semibold uppercase tracking-wider">
+            Administration · Customer Directory
+          </p>
+          <p className="mt-0.5">
+            Filters: {municipalityLabel} · {statusLabel} · Generated {generatedLabel}
+          </p>
+        </div>
       </div>
       <PageHeading title="Customer Directory" eyebrow="Administration"
-        description="Booking totals include submitted events and later cancellations. Drafts are excluded."
+        description={`Booking totals include submitted events and later cancellations. Drafts are excluded. Generated ${generatedLabel}.`}
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             <Link href="/admin/reports" className={buttonVariants({variant: "secondary"})}>Back to Reports</Link>

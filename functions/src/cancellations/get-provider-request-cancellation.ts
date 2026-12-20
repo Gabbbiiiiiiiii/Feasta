@@ -80,6 +80,8 @@ type SafeCancellation = {
     "service_started" | null;
   manualReviewRequired: boolean;
   decisionStatus: "pending" | "approved" | "rejected";
+  reason: string | null;
+  decisionReason: string | null;
   refund: SafeRefund;
   submittedAt: string;
   updatedAt: string;
@@ -719,6 +721,18 @@ function safeCancellationProjection(input: {
         "awaiting_payment_resolution",
 
     decisionStatus,
+
+    reason:
+      typeof input.cancellation.reason === "string" &&
+      input.cancellation.reason.trim().length > 0
+        ? input.cancellation.reason.trim()
+        : null,
+
+    decisionReason:
+      typeof decision?.reason === "string" &&
+      decision.reason.trim().length > 0
+        ? decision.reason.trim()
+        : null,
 
     refund:
       safeRefundProjection({

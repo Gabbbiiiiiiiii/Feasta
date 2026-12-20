@@ -300,7 +300,7 @@ export interface ProviderOnboardingInput {
   locationCoordinates: ProviderLocationCoordinates | null;
   serviceAreas: readonly string[];
   maxServiceDistanceKm: number | null;
-  eventTypesSupported: readonly ProviderEventType[];
+  eventTypesSupported: readonly string[];
   minGuestsPerEvent: number;
   maxGuestsPerEvent: number;
   acceptsMultipleEventsPerDay: boolean;
@@ -639,13 +639,12 @@ export function validateProviderOnboardingInput(
           "eventTypesSupported",
           issues,
         )
-      : enumList(
+      : canonicalOccasionIdList(
           input.eventTypesSupported,
           "eventTypesSupported",
-          PROVIDER_EVENT_TYPES,
           issues,
         )
-  ) as readonly ProviderEventType[];
+  );
   const minGuestsPerEvent = integerWithDefault(
     input.minGuestsPerEvent,
     "minGuestsPerEvent",
@@ -975,6 +974,34 @@ function serviceCategoryList(
   }
 
   return uniqueCategories;
+}
+
+function canonicalOccasionIdList(
+  value: unknown,
+  field: string,
+  issues: ProviderValidationIssue[],
+): readonly string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 50) {
+    issues.push({field, code: "invalid"});
+    return [];
+  }
+
+  const normalized: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      issues.push({field, code: "invalid"});
+      return [];
+    }
+    const candidate = item.trim();
+    if (!/^[a-z][a-z0-9_]{1,63}$/u.test(candidate)) {
+      issues.push({field, code: "invalid"});
+      return [];
+    }
+    if (!normalized.includes(candidate)) {
+      normalized.push(candidate);
+    }
+  }
+  return normalized;
 }
 
 function optionalNumber(

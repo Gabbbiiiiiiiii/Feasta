@@ -10,8 +10,10 @@ import type {ReactNode} from "react";
 import {
   bookingStatusLabel,
   boundedText,
+  formatBookingDate,
   formatBookingLabel,
   formatBookingDateTime,
+  formatBookingTimeRange,
   formatInitialPaymentDeadline,
   formatCurrency,
   providerRequestOutcomeLabel,
@@ -102,6 +104,16 @@ function CustomerBookingProviderRequestCard({
               Package: {boundedText(request.packageName, "Package", 120)}
             </p>
           ) : null}
+          {request.eventDate && (request.rescheduleCount ?? 0) > 0 ? (
+            <p className="mt-1 break-words text-xs font-semibold text-primary-strong">
+              Provider schedule: {formatBookingDate(request.eventDate)}
+              {request.eventTime
+                ? ` · ${formatBookingTimeRange(request.eventTime, request.eventEndTime ?? "")}`
+                : ""}
+              {" "}
+              (Rescheduled)
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-1.5 sm:max-w-[13rem] sm:justify-end">
           <BookingLifecycleStatus status={request.status} evidence={request.lifecycle} label={bookingStatusLabel(request.status)} />
@@ -169,19 +181,45 @@ function CustomerBookingProviderRequestCard({
           )}
         </> : request.platformCommissionModel === "customer_paid_flat_v1" &&
           request.serviceSubtotalInCentavos != null &&
-          request.platformFeeInCentavos != null ? (
-          <>
-            <FinancialMetric label="Service subtotal" value={formatCurrency(request.serviceSubtotalInCentavos / 100)} />
-            <FinancialMetric
-              label={
-                request.platformCommissionRateBps
-                  ? `FEASTA service fee (${Number.isInteger(request.platformCommissionRateBps / 100) ? String(request.platformCommissionRateBps / 100) : (request.platformCommissionRateBps / 100).toFixed(2).replace(/0+$/u, "").replace(/\.$/u, "")}%)`
-                  : "FEASTA service fee"
-              }
-              value={`+${formatCurrency(request.platformFeeInCentavos / 100)}`}
-            />
-          </>
-        ) : null}
+          request.platformFeeInCentavos != null ? (() => {
+          const serviceDepositCentavos =
+            request.remainingBalance > 0 && request.downPaymentAmount > 0
+              ? Math.max(
+                  0,
+                  Math.min(
+                    request.serviceSubtotalInCentavos,
+                    Math.round(request.downPaymentAmount * 100) - request.platformFeeInCentavos,
+                  ),
+                )
+              : null;
+          const showServiceDeposit =
+            serviceDepositCentavos !== null &&
+            serviceDepositCentavos > 0 &&
+            serviceDepositCentavos < request.serviceSubtotalInCentavos;
+          const downPaymentPctLabel =
+            request.downPaymentPercentage > 0 && request.downPaymentPercentage < 100
+              ? ` (${Number.isInteger(request.downPaymentPercentage) ? String(request.downPaymentPercentage) : request.downPaymentPercentage.toFixed(1).replace(/\.0$/u, "")}%)`
+              : "";
+          return (
+            <>
+              <FinancialMetric label="Service subtotal" value={formatCurrency(request.serviceSubtotalInCentavos / 100)} />
+              {showServiceDeposit ? (
+                <FinancialMetric
+                  label={`Service down payment${downPaymentPctLabel}`}
+                  value={formatCurrency(serviceDepositCentavos / 100)}
+                />
+              ) : null}
+              <FinancialMetric
+                label={
+                  request.platformCommissionRateBps
+                    ? `FEASTA service fee (${Number.isInteger(request.platformCommissionRateBps / 100) ? String(request.platformCommissionRateBps / 100) : (request.platformCommissionRateBps / 100).toFixed(2).replace(/0+$/u, "").replace(/\.$/u, "")}%)`
+                    : "FEASTA service fee"
+                }
+                value={`+${formatCurrency(request.platformFeeInCentavos / 100)}`}
+              />
+            </>
+          );
+        })() : null}
         <FinancialMetric
           label={
             request.specialOffer || request.platformCommissionModel === "customer_paid_flat_v1"
@@ -191,6 +229,22 @@ function CustomerBookingProviderRequestCard({
           value={formatCurrency(request.amount)}
         />
         {checkoutPresentation.currentAmount !== null ? <FinancialMetric label={checkoutPresentation.dueLabel} value={formatCurrency(checkoutPresentation.currentAmount)} /> : null}
+        {!checkoutPresentation.showRemainingBalance &&
+          request.settlementStatus !== "fully_settled" &&
+          request.platformCommissionModel === "customer_paid_flat_v1" &&
+          request.remainingBalance > 0 ? (
+          <FinancialMetric
+            label="Balance after down payment"
+            value={formatCurrency(request.remainingBalance)}
+          />
+        ) : null}
+        {request.settlementStatus === "fully_settled" &&
+          request.outstandingAmountInCentavos === 0 ? (
+          <FinancialMetric
+            label="Remaining balance"
+            value={formatCurrency(0)}
+          />
+        ) : null}
       </dl>
       <section
         aria-label="Service VAT information"
@@ -334,7 +388,11 @@ function CustomerBookingProviderRequestCard({
       {reviewAction}
       {changeRequestPanel}
       {cancellationStatus}
-      {!initialPaymentReview && request.status !== "expired" ? cancellationAction : null}
+      {!initialPaymentReview &&
+        request.status !== "expired" &&
+        request.status !== "cancelled"
+        ? cancellationAction
+        : null}
       {complaintAction}
 
       <section

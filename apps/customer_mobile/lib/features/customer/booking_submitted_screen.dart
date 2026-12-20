@@ -433,9 +433,9 @@ class _BookingProgressCard extends StatelessWidget {
 
           _ProgressStep(
             step: 3,
-            title: 'Pay full payment',
+            title: 'Complete required payment',
             description:
-                'If accepted, you will be asked to pay the full amount.',
+                'If accepted, pay the required down payment or full amount before the deadline.',
             state: _ProgressStepState.upcoming,
             showConnector: true,
           ),

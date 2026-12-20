@@ -13,9 +13,21 @@ import {PUBLIC_PACKAGE_MARKETPLACE_PATH} from "@/lib/customer/providers/provider
 
 export function PackageFilterForm({
   filters,
+  occasionOptions,
 }: {
   filters: PackageDiscoveryFilters;
+  occasionOptions?: readonly {id: string; label: string}[];
 }) {
+  const options =
+    occasionOptions && occasionOptions.length > 0
+      ? occasionOptions
+      : PROVIDER_EVENT_TYPES.map((eventType) => ({
+          id: eventType,
+          label: humanizeProviderValue(eventType),
+        }));
+  const activeOptionLabel =
+    options.find((option) => option.id === filters.eventType)?.label ??
+    humanizeProviderValue(filters.eventType);
   return (
     <section
       aria-labelledby="package-filter-title"
@@ -77,12 +89,12 @@ export function PackageFilterForm({
               All event types
             </option>
 
-            {PROVIDER_EVENT_TYPES.map((eventType) => (
+            {options.map((option) => (
               <option
-                key={eventType}
-                value={eventType}
+                key={option.id}
+                value={option.id}
               >
-                {humanizeProviderValue(eventType)}
+                {option.label}
               </option>
             ))}
           </select>
@@ -135,7 +147,7 @@ export function PackageFilterForm({
       {filters.eventType !== "all" ? (
         <div className="mt-4 border-t border-feasta-divider pt-4">
           <span className="inline-flex rounded-full border border-primary/15 bg-secondary px-3 py-1.5 text-xs font-bold text-primary-strong">
-            {humanizeProviderValue(filters.eventType)}
+            {activeOptionLabel}
           </span>
         </div>
       ) : null}

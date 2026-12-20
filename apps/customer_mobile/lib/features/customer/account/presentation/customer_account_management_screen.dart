@@ -187,6 +187,42 @@ class _CustomerAccountManagementScreenState
     return null;
   }
 
+  String? _nameValidator(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) {
+      return 'This field is required.';
+    }
+    if (text.length > 80) {
+      return 'Keep names to 80 characters or fewer.';
+    }
+    if (!RegExp(r"^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ\s'\-.]*$").hasMatch(text)) {
+      return 'Enter a valid name using letters only.';
+    }
+    return null;
+  }
+
+  bool get _hasAnyAddressInput =>
+      _useAsDefaultEventLocation ||
+      _streetAddressController.text.trim().isNotEmpty ||
+      _barangayController.text.trim().isNotEmpty ||
+      _cityController.text.trim().isNotEmpty ||
+      _provinceController.text.trim().isNotEmpty ||
+      _postalCodeController.text.trim().isNotEmpty;
+
+  String? _addressFieldValidator(String? value) {
+    final text = value?.trim() ?? '';
+    if (!_hasAnyAddressInput) {
+      return null;
+    }
+    if (text.isEmpty) {
+      return 'Complete all default address fields or leave them blank.';
+    }
+    if (text.length > 160) {
+      return 'Keep address fields to 160 characters or fewer.';
+    }
+    return null;
+  }
+
   String? _postalCodeValidator(String? value) {
     final text = value?.trim() ?? '';
 
@@ -708,7 +744,10 @@ class _CustomerAccountManagementScreenState
                       return 'This field is required.';
                     }
 
-                    if (includeEmail && !text.contains('@')) {
+                    if (includeEmail &&
+                        !RegExp(
+                          r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                        ).hasMatch(text)) {
                       return 'Enter a valid email address.';
                     }
 
@@ -969,7 +1008,8 @@ class _CustomerAccountManagementScreenState
                         label: 'First name',
                         controller: _firstNameController,
                         isRequired: true,
-                        validator: _required,
+                        maxLength: 80,
+                        validator: _nameValidator,
                         autofillHints: const [AutofillHints.givenName],
                       ),
                       const SizedBox(height: AppSpacing.md),
@@ -977,7 +1017,8 @@ class _CustomerAccountManagementScreenState
                         label: 'Last name',
                         controller: _lastNameController,
                         isRequired: true,
-                        validator: _required,
+                        maxLength: 80,
+                        validator: _nameValidator,
                         autofillHints: const [AutofillHints.familyName],
                       ),
                     ],
@@ -1087,37 +1128,38 @@ class _CustomerAccountManagementScreenState
                       _AccountFormField(
                         label: 'Street address',
                         controller: _streetAddressController,
-                        isRequired: true,
-                        validator: _required,
+                        maxLength: 160,
+                        validator: _addressFieldValidator,
                         autofillHints: const [AutofillHints.streetAddressLine1],
                       ),
                       const SizedBox(height: AppSpacing.md),
                       _AccountFormField(
                         label: 'Barangay',
                         controller: _barangayController,
-                        isRequired: true,
-                        validator: _required,
+                        maxLength: 100,
+                        validator: _addressFieldValidator,
                       ),
                       const SizedBox(height: AppSpacing.md),
                       _AccountFormField(
                         label: 'City or municipality',
                         controller: _cityController,
-                        isRequired: true,
-                        validator: _required,
+                        maxLength: 100,
+                        validator: _addressFieldValidator,
                         autofillHints: const [AutofillHints.addressCity],
                       ),
                       const SizedBox(height: AppSpacing.md),
                       _AccountFormField(
                         label: 'Province',
                         controller: _provinceController,
-                        isRequired: true,
-                        validator: _required,
+                        maxLength: 100,
+                        validator: _addressFieldValidator,
                         autofillHints: const [AutofillHints.addressState],
                       ),
                       const SizedBox(height: AppSpacing.md),
                       _AccountFormField(
                         label: 'Postal code',
                         controller: _postalCodeController,
+                        maxLength: 4,
                         validator: _postalCodeValidator,
                         keyboardType: TextInputType.number,
                         autofillHints: const [AutofillHints.postalCode],
@@ -1620,6 +1662,7 @@ class _AccountFormField extends StatelessWidget {
     this.validator,
     this.keyboardType,
     this.autofillHints,
+    this.maxLength,
   });
 
   final String label;
@@ -1628,6 +1671,7 @@ class _AccountFormField extends StatelessWidget {
   final FormFieldValidator<String>? validator;
   final TextInputType? keyboardType;
   final Iterable<String>? autofillHints;
+  final int? maxLength;
 
   @override
   Widget build(BuildContext context) {
@@ -1664,6 +1708,7 @@ class _AccountFormField extends StatelessWidget {
           TextFormField(
             controller: controller,
             enabled: true,
+            maxLength: maxLength,
             keyboardType: keyboardType,
             autofillHints: autofillHints,
             validator: validator,
@@ -1672,6 +1717,7 @@ class _AccountFormField extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
             decoration: InputDecoration(
+              counterText: '',
               filled: true,
               fillColor: AppColors.surface,
               isDense: false,

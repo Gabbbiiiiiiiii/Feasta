@@ -2646,6 +2646,14 @@
       ]
     },
     {
+      "collectionGroup": "providerSubscriptionPayments",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "status", "order": "ASCENDING"},
+        {"fieldPath": "amountInCentavos", "order": "ASCENDING"}
+      ]
+    },
+    {
       "collectionGroup": "providerRequestChangeRequests",
       "queryScope": "COLLECTION",
       "fields": [

@@ -118,12 +118,12 @@ export function serializeProviderPackageOfferDraft(
     if (
       draft.price.trim() === "" ||
       !Number.isFinite(price) ||
-      price < 0 ||
+      price <= 0 ||
       price > 10_000_000 ||
       Math.abs(price * 100 - Math.round(price * 100)) > 1e-8
     ) {
       return invalid(
-        `Enter a valid price with at most two decimal places for ${cateringPackageServiceTierLabel(tier)}.`,
+        `Enter a price greater than ₱0 with at most two decimal places for ${cateringPackageServiceTierLabel(tier)}.`,
       );
     }
 

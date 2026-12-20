@@ -6,6 +6,7 @@ import {PackagePagination} from "@/components/customer/packages/package-paginati
 import {PackageResults} from "@/components/customer/packages/package-results";
 import {getPublicPackagePage} from "@/lib/customer/discovery/package-discovery-service";
 import {parsePackageDiscoveryFilters} from "@/lib/customer/discovery/package-query";
+import {getActiveOccasionOptions} from "@/lib/customer/planning/active-occasion-options-service";
 
 export const metadata: Metadata = {
   title: {absolute: "Packages | FEASTA Marketplace"},
@@ -17,12 +18,19 @@ export default async function CustomerPackagesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const filters = parsePackageDiscoveryFilters(await searchParams);
+  const [resolvedParams, occasionOptions] = await Promise.all([
+    searchParams,
+    getActiveOccasionOptions(),
+  ]);
+  const filters = parsePackageDiscoveryFilters(
+    resolvedParams,
+    occasionOptions.map((option) => option.id),
+  );
   const page = await getPublicPackagePage(filters);
 
   return (
     <PackageDirectoryShell>
-      <PackageFilterForm filters={filters} />
+      <PackageFilterForm filters={filters} occasionOptions={occasionOptions} />
       <div className="grid min-w-0 gap-5">
         <PackageResults page={page} filters={filters} />
         <PackagePagination page={page} filters={filters} />

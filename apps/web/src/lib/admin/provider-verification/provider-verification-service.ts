@@ -297,7 +297,9 @@ function mapDocument(
     reviewedAt: getDate(data.reviewedAt)
       ? formatDateTime(data.reviewedAt)
       : null,
-    reviewedBy: getNullableString(data.reviewedBy),
+    reviewedBy: getNullableString(
+      data.reviewedByName ?? data.reviewedByEmail ?? data.reviewedBy,
+    ),
     isRequired: policy.requiredAll.includes(getString(data.documentType, document.id)),
     requirementKind: verificationDocumentRequirement(getString(data.documentType, document.id), policy),
     status: mapDocumentStatus(data.status),
@@ -1013,7 +1015,11 @@ export async function getProviderVerificationReview(
       verification.submittedAt ?? verification.createdAt,
     ),
     reviewedAt: formatDateTime(verification.reviewedAt),
-    reviewedBy: getNullableString(verification.reviewedBy),
+    reviewedBy: getNullableString(
+      verification.reviewedByName ??
+        verification.reviewedByEmail ??
+        verification.reviewedBy,
+    ),
     remarks: getNullableString(verification.remarks),
     rejectionReason: getNullableString(verification.rejectionReason),
     resubmissionReason: getNullableString(verification.resubmissionReason),

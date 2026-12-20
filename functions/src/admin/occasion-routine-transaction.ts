@@ -337,6 +337,24 @@ export async function activateRoutineOccasion(
       refreshedPackageIds,
       createdAt: now,
     });
+    tx.create(db.collection("adminLogs").doc(`occasion_activate_${id}`), {
+      actorId: actorUid,
+      actorRole: "admin",
+      action: "occasion_activated",
+      targetCollection: "occasions",
+      targetId: input.occasionId,
+      reason: input.reason,
+      source: "cloud_function",
+      before: {active: false, revision: occasion.revision},
+      after: {active: true, revision: result.occasionRevision},
+      metadata: {
+        operationId: id,
+        beforeCatalogRevision: catalog.revision,
+        afterCatalogRevision: result.catalogRevision,
+        refreshedPackageCount: refreshedPackageIds.length,
+      },
+      createdAt: now,
+    });
 
     return result;
   });

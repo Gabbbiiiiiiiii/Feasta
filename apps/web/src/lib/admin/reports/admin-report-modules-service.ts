@@ -1305,6 +1305,7 @@ async function queryUsersDirectoryReport(
           .collection("users")
           .select(
             "role",
+            "providerId",
             "fullName",
             "firstName",
             "lastName",
@@ -1321,7 +1322,7 @@ async function queryUsersDirectoryReport(
       readBounded(
         adminDb
           .collection("providers")
-          .select("businessName", "city", "location"),
+          .select("ownerId", "businessName", "city", "location"),
       ),
       readBounded(
         adminDb.collection("mainEvents").select("customerId", "status"),
@@ -1336,6 +1337,7 @@ async function queryUsersDirectoryReport(
   }
 
   const providerMeta = new Map<string, {businessName: string; city: string}>();
+  const providerIdByOwnerUid = new Map<string, string>();
   for (const doc of providerDocs) {
     const data = doc.data();
     const location =
@@ -1346,6 +1348,10 @@ async function queryUsersDirectoryReport(
       businessName: text(data.businessName),
       city: text(data.city) || text(location?.city),
     });
+    const ownerId = text(data.ownerId);
+    if (ownerId && !providerIdByOwnerUid.has(ownerId)) {
+      providerIdByOwnerUid.set(ownerId, doc.id);
+    }
   }
 
   const customerBookings = new Map<string, number>();
@@ -1378,7 +1384,9 @@ async function queryUsersDirectoryReport(
     }
     const role: "customer" | "provider" = rawRole;
 
-    const providerInfo = providerMeta.get(doc.id);
+    const resolvedProviderId =
+      text(data.providerId) || providerIdByOwnerUid.get(doc.id) || doc.id;
+    const providerInfo = providerMeta.get(resolvedProviderId);
     const city =
       role === "provider"
         ? providerInfo?.city || customerCities.get(doc.id) || ""
@@ -1414,7 +1422,7 @@ async function queryUsersDirectoryReport(
       municipality: city || "Unavailable",
       bookingsCount:
         role === "provider"
-          ? providerBookings.get(doc.id) ?? 0
+          ? providerBookings.get(resolvedProviderId) ?? 0
           : customerBookings.get(doc.id) ?? 0,
       dateJoinedLabel: joined ? dateFormatter.format(joined) : "Unavailable",
       status,

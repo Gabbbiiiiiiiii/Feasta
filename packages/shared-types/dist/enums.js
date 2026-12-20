@@ -31,6 +31,13 @@ export const PROVIDER_VERIFICATION_TRANSITIONS = {
     rejected: [],
     suspended: [],
 };
+export function isProviderVerificationTransitionAllowed(from, to, action) {
+    if (action === "restore") {
+        return from === "suspended" && to === "approved";
+    }
+    return PROVIDER_VERIFICATION_TRANSITIONS[from]
+        .includes(to);
+}
 export const VERIFICATION_DOCUMENT_STATUSES = [
     "pending",
     "verified",

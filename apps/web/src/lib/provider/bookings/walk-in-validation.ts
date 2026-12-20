@@ -20,8 +20,8 @@ export function walkInInputError(name: string, value: string, now = Date.now()):
       return /^\d{1,6}$/.test(text) && Number(text) >= 1 && Number(text) <= 100000
         ? "" : "Enter a whole number from 1 to 100,000.";
     case "agreed price":
-      return /^\d{1,9}(\.\d{1,2})?$/.test(text)
-        ? "" : "Enter a peso amount up to ₱999,999,999.99 with at most two decimal places.";
+      return /^\d{1,9}(\.\d{1,2})?$/.test(text) && Number(text) > 0
+        ? "" : "Enter a peso amount greater than ₱0 up to ₱999,999,999.99 with at most two decimal places.";
     case "event date": {
       const today = new Date(now + 8 * 3600000);
       const earliest = today.toISOString().slice(0, 10);

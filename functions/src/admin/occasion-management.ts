@@ -77,11 +77,22 @@ export function parseAdminOccasionMutation(value: unknown, create: boolean) {
     expectedCatalogRevision: v.expectedCatalogRevision, reason: v.reason,
     idempotencyKey: v.idempotencyKey, decision: "approve_new", newOccasion: v.occasion});
   if (parsed.decision !== "approve_new") fail("INVALID_REVIEW_TARGET", "invalid-argument");
+  const label = parsed.newOccasion.label;
+  if (/[<>]/u.test(label) || !/[\p{L}\p{N}]/u.test(label)) {
+    fail("INVALID_NAME", "invalid-argument");
+  }
+  if (parsed.newOccasion.aliases.some((alias) => /[<>]/u.test(alias) || !/[\p{L}\p{N}]/u.test(alias))) {
+    fail("INVALID_NAME", "invalid-argument");
+  }
+  const cleanReason = plainText(v.reason, 10, 500, "INVALID_REVIEW_REASON");
+  if (/(?:<\/?[a-zA-Z!/?][^>]*>|javascript\s*:)/iu.test(cleanReason)) {
+    fail("INVALID_REVIEW_REASON", "invalid-argument");
+  }
   return {occasion: parsed.newOccasion,
     expectedCatalogRevision: parsed.expectedCatalogRevision,
     expectedOccasionRevision: create ? null :
       positiveRevision(v.expectedOccasionRevision, "INVALID_REVIEW_TARGET"),
-    reason: plainText(v.reason, 10, 500, "INVALID_REVIEW_REASON"),
+    reason: cleanReason,
     idempotencyKey: mutationKey(v.idempotencyKey, "INVALID_REVIEW_TARGET")};
 }
 
@@ -180,6 +191,23 @@ async function mutate(request: CallableRequest, create: boolean) {
       action: create ? "create_inactive" : "edit_metadata", before: before ?? null,
       after: {...after, active: before?.active ?? false, moderationState: "approved"},
       beforeCatalogRevision: revision, afterCatalogRevision: revision + 1, createdAt: now,
+    });
+    tx.create(db.collection("adminLogs").doc(`occasion_${op.id}`), {
+      actorId: uid,
+      actorRole: "admin",
+      action: create ? "occasion_created" : "occasion_updated",
+      targetCollection: "occasions",
+      targetId: n.id,
+      reason: input.reason,
+      source: "cloud_function",
+      before: before ?? null,
+      after: {...after, active: before?.active ?? false, moderationState: "approved"},
+      metadata: {
+        operationId: op.id,
+        beforeCatalogRevision: revision,
+        afterCatalogRevision: revision + 1,
+      },
+      createdAt: now,
     });
     tx.create(op, {hash, result, actorUid: uid, createdAt: now});
     return result;
@@ -292,6 +320,25 @@ export const addAdminOccasionApplicableServices = onCall(appCheckCallableOptions
         revision: result.occasionRevision},
       addedServiceCategoryCodes: change.added, removedServiceCategoryCodes: [],
       beforeCatalogRevision: revision, afterCatalogRevision: result.catalogRevision,
+      createdAt: now,
+    });
+    tx.create(db.collection("adminLogs").doc(`occasion_${op.id}`), {
+      actorId: uid,
+      actorRole: "admin",
+      action: "occasion_applicable_services_added",
+      targetCollection: "occasions",
+      targetId: id,
+      reason,
+      source: "cloud_function",
+      before,
+      after: {...before, applicableServiceCategoryCodes: proposed,
+        revision: result.occasionRevision},
+      metadata: {
+        operationId: op.id,
+        addedServiceCategoryCodes: change.added,
+        beforeCatalogRevision: revision,
+        afterCatalogRevision: result.catalogRevision,
+      },
       createdAt: now,
     });
     tx.create(op, {hash, result, actorUid: uid, createdAt: now});

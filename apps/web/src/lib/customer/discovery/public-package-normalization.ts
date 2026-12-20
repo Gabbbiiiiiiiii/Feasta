@@ -125,7 +125,7 @@ export function normalizePublicPackage(
     providerId,
     providerName: providerNames.get(providerId)!,
     name,
-    description: safeText(value.description, 600),
+    description: safeText(value.description, 5000),
     eventType: safeText(value.eventType, 80),
     price:
       startingPrice !== null &&

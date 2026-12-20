@@ -87,8 +87,34 @@ export type AdminBookingProviderRequest = {
   rejectedAt: string | null;
   cancelledAt: string | null;
 
+  eventDate?: string | null;
+  eventTime?: string | null;
+  rescheduleCount?: number;
+  originalScheduleEventDate?: string | null;
+  originalScheduleEventTime?: string | null;
+  cancellationReason?: string | null;
+
   createdAt: string | null;
   updatedAt: string | null;
+};
+
+export type AdminBookingChangeRecord = {
+  id: string;
+  providerRequestId: string;
+  providerName: string;
+  status: string;
+  customerName: string | null;
+  reason: string;
+  previousEventDate: string | null;
+  previousEventTime: string | null;
+  requestedEventDate: string | null;
+  requestedEventTime: string | null;
+  reviewedByName: string | null;
+  declineReason: string | null;
+  providerNote: string | null;
+  updatedBookingStatus: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
 };
 
 export type AdminBookingPayment = {
@@ -160,6 +186,8 @@ export type AdminBooking = {
 
   providerRequests: AdminBookingProviderRequest[];
   payments: AdminBookingPayment[];
+  hasDivergedProviderSchedules?: boolean;
+  changeRequests?: AdminBookingChangeRecord[];
 
   createdAt: string | null;
   updatedAt: string | null;

@@ -166,7 +166,9 @@ export function ProviderLogoCard({
             tone={provider.isPremiumSubscriber ? "info" : "success"}
             className="absolute right-2 top-2 z-20 border border-white/80 bg-white/95 px-2 py-0.5 text-[10px] font-extrabold shadow-sm backdrop-blur"
           >
-            {provider.isPremiumSubscriber ? "Premium" : provider.approvalLabel}
+            {provider.isPremiumSubscriber
+              ? provider.subscriptionBadgeLabel || "Premium"
+              : provider.approvalLabel}
           </Badge>
 
           {availabilityLoading ? (

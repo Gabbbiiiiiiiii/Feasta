@@ -116,10 +116,12 @@ function serviceCategoryErrorMessage(
         return "The service category could not be found.";
 
       case "already-exists":
-        return "A service category with this code already exists.";
+        return specificCallableMessage(error.message) ??
+          "A service category with this name or code already exists.";
 
       case "invalid-argument":
-        return "The service category information is invalid.";
+        return specificCallableMessage(error.message) ??
+          "The service category information is invalid.";
 
       case "failed-precondition":
         return error.message ||
@@ -145,6 +147,13 @@ function serviceCategoryErrorMessage(
   }
 
   return "The service category change could not be completed.";
+}
+
+function specificCallableMessage(message: string): string | null {
+  const text = message.trim();
+  if (!text || !text.includes(" ") || text.length < 12) return null;
+  if (/^firebase\b/iu.test(text)) return null;
+  return text;
 }
 
 function normalizeCallableCode(

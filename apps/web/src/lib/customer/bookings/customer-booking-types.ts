@@ -102,6 +102,11 @@ export type CustomerBookingProviderRequest = {
   /** Validated frozen V4 deadline; absent on historical or conflicting records. */
   initialPaymentDeadlineAt?: string | null;
   cancellationCutoff?: import("@/lib/provider/cancellation-cutoff-view").BookingCancellationCutoffView | null;
+  eventDate?: string | null;
+  eventTime?: string | null;
+  eventEndTime?: string | null;
+  rescheduleCount?: number;
+  latestChangeRequestStatus?: string | null;
 
   reviewStatus: "not_submitted" | "submitted" | "unavailable";
 };

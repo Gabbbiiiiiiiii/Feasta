@@ -20,6 +20,7 @@ import '../customer/addon_payment_required_screen.dart';
 import '../customer/booking_details_screen.dart';
 import '../customer/customer_account_screen.dart';
 import '../customer/customer_main_screen.dart';
+import '../customer/customer_payment_history_screen.dart';
 import 'announcements_screen.dart';
 import 'customer_notification_destination.dart';
 
@@ -1359,6 +1360,12 @@ class _NotificationCardState extends State<NotificationCard> {
           await Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => const CustomerMainScreen(initialIndex: 2),
+            ),
+          );
+        case CustomerNotificationDestinationKind.paymentHistory:
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const CustomerPaymentHistoryScreen(),
             ),
           );
         case CustomerNotificationDestinationKind.account:

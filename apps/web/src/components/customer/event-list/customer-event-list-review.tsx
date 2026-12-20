@@ -138,7 +138,7 @@ type ProviderGroup = {
 };
 
 type EventDetailsDraft = {
-  eventType: CustomerPlanningEventType | "";
+  eventType: string;
   eventDate: string;
   eventTime: string;
   eventLocation: string;
@@ -156,10 +156,36 @@ type EventDetailsErrors =
 
 type CompleteEventSchedule =
   CustomerEventListSchedule & {
-    eventType: CustomerPlanningEventType;
+    eventType: string;
     eventLocation: string;
     eventAddress: string;
   };
+
+type EventTypeOption = {
+  id: string;
+  label: string;
+};
+
+function defaultEventTypeOptions(): EventTypeOption[] {
+  return CUSTOMER_PLANNING_EVENT_TYPES.map((type) => ({
+    id: type,
+    label: EVENT_TYPE_LABELS[type],
+  }));
+}
+
+function formatEventTypeDisplay(
+  value: string,
+  options: readonly EventTypeOption[],
+): string {
+  const matched = options.find((option) => option.id === value);
+  if (matched) return matched.label;
+  if (value in EVENT_TYPE_LABELS) {
+    return EVENT_TYPE_LABELS[value as CustomerPlanningEventType];
+  }
+  return value
+    .replaceAll("_", " ")
+    .replace(/\b\w/gu, (char) => char.toUpperCase());
+}
 
 type RefundPolicyStatus =
   | "idle"
@@ -169,9 +195,18 @@ type RefundPolicyStatus =
 
 function CustomerEventListReviewSession({
   platformCommissionRateBps,
+  occasionOptions,
 }: {
   platformCommissionRateBps?: number;
+  occasionOptions?: readonly EventTypeOption[];
 }) {
+  const activeEventTypeOptions = useMemo<EventTypeOption[]>(
+    () =>
+      occasionOptions && occasionOptions.length > 0
+        ? [...occasionOptions]
+        : defaultEventTypeOptions(),
+    [occasionOptions],
+  );
   const localList = useCustomerEventList();
   const cloudList = useCustomerEventListCloudAsync();
   const cloudProjections = useMemo(() =>
@@ -938,7 +973,10 @@ function CustomerEventListReviewSession({
     }
 
     const result =
-      validateEventDraft(eventDraft);
+      validateEventDraft(
+        eventDraft,
+        activeEventTypeOptions.map((option) => option.id),
+      );
 
     setEventErrors(
       result.errors,
@@ -1654,11 +1692,10 @@ function CustomerEventListReviewSession({
                     <PartyPopper className="size-4" />
                   }
                   label="Event type"
-                  value={
-                    EVENT_TYPE_LABELS[
-                      schedule.eventType
-                    ]
-                  }
+                  value={formatEventTypeDisplay(
+                    schedule.eventType,
+                    activeEventTypeOptions,
+                  )}
                 />
               ) : null}
 
@@ -2458,6 +2495,7 @@ function CustomerEventListReviewSession({
         errors={
           eventErrors
         }
+        eventTypeOptions={activeEventTypeOptions}
         onOpenChange={
           setEventDialogOpen
         }
@@ -2735,6 +2773,7 @@ function EventDetailsDialog({
   open,
   draft,
   errors,
+  eventTypeOptions,
   onOpenChange,
   onChange,
   onSave,
@@ -2742,6 +2781,7 @@ function EventDetailsDialog({
   open: boolean;
   draft: EventDetailsDraft;
   errors: EventDetailsErrors;
+  eventTypeOptions: readonly EventTypeOption[];
 
   onOpenChange: (
     open: boolean,
@@ -2799,17 +2839,13 @@ function EventDetailsDialog({
                 Select event type
               </option>
 
-              {CUSTOMER_PLANNING_EVENT_TYPES.map(
-                (type) => (
+              {eventTypeOptions.map(
+                (option) => (
                   <option
-                    key={type}
-                    value={type}
+                    key={option.id}
+                    value={option.id}
                   >
-                    {
-                      EVENT_TYPE_LABELS[
-                        type
-                      ]
-                    }
+                    {option.label}
                   </option>
                 ),
               )}
@@ -3243,6 +3279,7 @@ function eventDraftFromSchedule(
 function validateEventDraft(
   draft:
     EventDetailsDraft,
+  allowedEventTypeIds?: readonly string[],
 ): {
   errors:
     EventDetailsErrors;
@@ -3255,7 +3292,12 @@ function validateEventDraft(
     {};
 
   const eventType =
-    draft.eventType;
+    draft.eventType.trim();
+
+  const allowedIds =
+    allowedEventTypeIds && allowedEventTypeIds.length > 0
+      ? allowedEventTypeIds
+      : (CUSTOMER_PLANNING_EVENT_TYPES as readonly string[]);
 
   const eventDate =
     draft.eventDate.trim();
@@ -3274,7 +3316,7 @@ function validateEventDraft(
 
   if (
     !eventType ||
-    !CUSTOMER_PLANNING_EVENT_TYPES.includes(
+    !allowedIds.includes(
       eventType,
     )
   ) {
@@ -3341,8 +3383,7 @@ function validateEventDraft(
     errors,
 
     schedule: {
-      eventType:
-        eventType as CustomerPlanningEventType,
+      eventType,
 
       eventDate,
       eventTime,
@@ -3451,14 +3492,17 @@ import {
 // Reset editable and pending UI state when the authenticated session changes.
 export function CustomerEventListReview({
   platformCommissionRateBps,
+  occasionOptions,
 }: {
   platformCommissionRateBps?: number;
+  occasionOptions?: readonly EventTypeOption[];
 } = {}) {
   const session = useCustomerEventListSession();
   return (
     <CustomerEventListReviewSession
       key={session.generation}
       platformCommissionRateBps={platformCommissionRateBps}
+      occasionOptions={occasionOptions}
     />
   );
 }

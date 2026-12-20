@@ -24,6 +24,7 @@ import 'account/data/firebase_customer_account_repository.dart';
 import 'account/domain/customer_account_management.dart';
 import 'account/presentation/customer_account_management_screen.dart';
 import 'customer_main_screen.dart';
+import 'customer_payment_history_screen.dart';
 import 'phone_verification_screen.dart';
 
 const Color _primary = AppColors.primary;
@@ -149,6 +150,13 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
     );
   }
 
+  void _openPaymentHistory() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const CustomerPaymentHistoryScreen()),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -230,6 +238,12 @@ class _CustomerAccountScreenState extends State<CustomerAccountScreen> {
                                   title: 'Bookings',
                                   subtitle: 'Requests, payments, and chats',
                                   onTap: () => _openTab(2),
+                                ),
+                                _AccountMenuItem(
+                                  icon: Icons.receipt_long_outlined,
+                                  title: 'Payments & receipts',
+                                  subtitle: 'Transaction history and receipts',
+                                  onTap: _openPaymentHistory,
                                 ),
                                 _AccountMenuItem(
                                   icon: Icons.favorite_border_rounded,

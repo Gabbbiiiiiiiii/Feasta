@@ -426,9 +426,8 @@ export async function getCustomerPaymentReceipt(
       ),
 
     refundedAt:
-      isoDateValue(
-        payment.refundedAt,
-      ),
+      isoDateValue(payment.refundedAt) ??
+      isoDateValue(payment.lastRefundCompletedAt),
 
     recordNotice:
       "This Payment Receipt is a FEASTA platform payment record for the transaction shown. It is not a statutory fiscal document.",
@@ -1123,7 +1122,9 @@ function mapPaymentDocument(
     paidAt: isoDateValue(data.paidAt),
     failedAt: isoDateValue(data.failedAt),
     expiredAt: isoDateValue(data.expiredAt),
-    refundedAt: isoDateValue(data.refundedAt),
+    refundedAt:
+      isoDateValue(data.refundedAt) ??
+      isoDateValue(data.lastRefundCompletedAt),
   };
 }
 

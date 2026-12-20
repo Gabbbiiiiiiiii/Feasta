@@ -131,7 +131,9 @@ export function normalizeProviderPaymentRecord(input: {
     paidAt: timestampIso(payment.paidAt),
     failedAt: timestampIso(payment.failedAt),
     expiredAt: timestampIso(payment.expiredAt),
-    refundedAt: timestampIso(payment.refundedAt),
+    refundedAt:
+      timestampIso(payment.refundedAt) ??
+      timestampIso(payment.lastRefundCompletedAt),
   };
 
   return {

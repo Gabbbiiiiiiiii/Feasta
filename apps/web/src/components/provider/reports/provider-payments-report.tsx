@@ -443,7 +443,7 @@ export function ProviderPaymentsReport({
             </Link>
           </Button>
           <ReportExportMenu
-            disabled={loading || loadError !== null}
+            disabled={loading || loadError !== null || hasUnappliedFilterChanges}
             exportingLabel={exportingLabel}
             onExportExcel={() => {
               void handleExportExcel();
@@ -457,7 +457,7 @@ export function ProviderPaymentsReport({
             type="button"
             variant="secondary"
             size="compact"
-            disabled={loading || loadError !== null}
+            disabled={loading || loadError !== null || hasUnappliedFilterChanges}
             onClick={handlePrintValues}
           >
             <Printer aria-hidden="true" className="size-4" />
@@ -467,7 +467,7 @@ export function ProviderPaymentsReport({
             type="button"
             variant="secondary"
             size="compact"
-            disabled={loading || loadError !== null}
+            disabled={loading || loadError !== null || hasUnappliedFilterChanges}
             onClick={() => {
               setArchiveSubmitError(null);
               setArchiveDialogOpen(true);
@@ -527,6 +527,15 @@ export function ProviderPaymentsReport({
           </div>
         }
       />
+
+      {hasUnappliedFilterChanges ? (
+        <p
+          role="status"
+          className="rounded-xl border border-warning/30 bg-warning-subtle/50 px-4 py-2.5 text-xs font-medium text-foreground"
+        >
+          Filter changes have not been applied yet. Apply your filters before exporting, printing, or archiving.
+        </p>
+      ) : null}
 
       {validationError ? (
         <div

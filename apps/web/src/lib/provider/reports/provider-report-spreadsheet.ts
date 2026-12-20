@@ -31,10 +31,14 @@ const BORDER_COLOR = "FFD6DEDB";
 const INK_PRIMARY = "FF1C2421";
 const INK_MUTED = "FF61706B";
 
+type ProviderSpreadsheetColumnSpec = SpreadsheetColumnSpec & {
+  totalOverride?: number;
+};
+
 export type ProviderSpreadsheetSectionSpec = {
   title: string;
   emptyMessage?: string;
-  columns: SpreadsheetColumnSpec[];
+  columns: ProviderSpreadsheetColumnSpec[];
   rows: Array<Record<string, SpreadsheetCellValue>>;
 };
 
@@ -50,7 +54,7 @@ export type ProviderReportSpreadsheetSpec = {
   emptyMessage?: string;
   archiveMetadata?: ProviderReportArchiveExportMetadata;
   summary: SpreadsheetSummaryItem[];
-  columns: SpreadsheetColumnSpec[];
+  columns: ProviderSpreadsheetColumnSpec[];
   rows: Array<Record<string, SpreadsheetCellValue>>;
   extraSections?: readonly ProviderSpreadsheetSectionSpec[];
 };
@@ -196,6 +200,7 @@ export function buildProviderPaymentsSpreadsheetSpec(
         kind: "currency",
         width: 18,
         sumInTotal: true,
+        totalOverride: centavosToPesos(payload.summary.grossCustomerPaidInCentavos),
       },
       {
         key: "earned",
@@ -817,12 +822,16 @@ function appendExcelTableSection(
     const totalValues = section.columns.map((col, colIndex) => {
       if (colIndex === 0) return "Total";
       if (!col.sumInTotal) return "";
-      const sum = section.rows.reduce((acc, rowData) => {
-        const val = rowData[col.key];
-        return typeof val === "number" && Number.isFinite(val)
-          ? acc + val
-          : acc;
-      }, 0);
+      const override = (col as ProviderSpreadsheetColumnSpec).totalOverride;
+      const sum =
+        typeof override === "number" && Number.isFinite(override)
+          ? override
+          : section.rows.reduce((acc, rowData) => {
+              const val = rowData[col.key];
+              return typeof val === "number" && Number.isFinite(val)
+                ? acc + val
+                : acc;
+            }, 0);
       return col.kind === "currency"
         ? Math.round(sum * 100) / 100
         : Math.round(sum);
@@ -853,7 +862,7 @@ function appendCsvTableSection(
   rows: string[][],
   section: {
     heading?: string;
-    columns: readonly SpreadsheetColumnSpec[];
+    columns: readonly ProviderSpreadsheetColumnSpec[];
     rows: readonly Record<string, SpreadsheetCellValue>[];
   },
 ): void {
@@ -877,12 +886,15 @@ function appendCsvTableSection(
       section.columns.map((col, colIndex) => {
         if (colIndex === 0) return "Total";
         if (!col.sumInTotal) return "";
-        const sum = section.rows.reduce((acc, rowData) => {
-          const val = rowData[col.key];
-          return typeof val === "number" && Number.isFinite(val)
-            ? acc + val
-            : acc;
-        }, 0);
+        const sum =
+          typeof col.totalOverride === "number" && Number.isFinite(col.totalOverride)
+            ? col.totalOverride
+            : section.rows.reduce((acc, rowData) => {
+                const val = rowData[col.key];
+                return typeof val === "number" && Number.isFinite(val)
+                  ? acc + val
+                  : acc;
+              }, 0);
         return formatCsvValue(sum, col.kind);
       }),
     );

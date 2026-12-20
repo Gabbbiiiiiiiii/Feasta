@@ -14,6 +14,10 @@ import {listAdminOccasions, saveAdminOccasion, addAdminOccasionApplicableService
   type AdminOccasion, type AdminOccasionCatalog, type OccasionImpact,
   type OccasionMutation, type OccasionReadiness} from "@/lib/admin/file-maintenance/admin-occasion-client";
 import type {AdminServiceCategory} from "@/lib/admin/file-maintenance/admin-service-category-types";
+import {
+  validateMasterRecordName,
+  validateMasterRecordText,
+} from "@/lib/validation/master-record-validation";
 
 const empty = (): NewInactiveOccasionInput => ({id: "", label: "", aliases: [],
   sortOrder: 0, applicableServiceCategoryCodes: []});
@@ -147,13 +151,17 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
     setEditor(null); setDraft(empty()); setReason(""); setDirty(false); setDiscard(false);
     setConfirm(false); pending.current = undefined;
   }
-  function nameExists(name: string) {
+  function nameExists(name: string, excludeId?: string) {
     const normalized = normalizeOccasionName(name);
-    return catalog?.items.some((item) => [item.label, ...item.aliases]
-      .some((label) => normalizeOccasionName(label) === normalized));
+    if (!normalized) return false;
+    return catalog?.items.some((item) =>
+      item.id !== excludeId &&
+      [item.label, ...item.aliases].some((label) => normalizeOccasionName(label) === normalized),
+    );
   }
   const duplicateNameError = "This event type name already exists. Choose another name or use the existing event type.";
-  const createNameError = editor === "create" && nameExists(draft.label) ? duplicateNameError : "";
+  const editingOccasionId = editor && editor !== "create" ? editor.id : undefined;
+  const createNameError = editor && nameExists(draft.label, editingOccasionId) ? duplicateNameError : "";
   const categoryName = (code: string) => categories.find((category) => category.code === code)?.name ?? "Unknown service category";
   const originalApplicableCodes =
     editor !== null && editor !== "create"
@@ -182,8 +190,15 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
     if (!Number.isSafeInteger(draft.sortOrder)) return "Sort order must be a safe integer.";
     if (!draft.applicableServiceCategoryCodes.length || draft.applicableServiceCategoryCodes.some((code) =>
       !categories.some((c) => c.code === code && c.status === "active"))) return "Choose at least one active service category.";
-    if (draft.label.trim().length < 2 || draft.label.trim().length > 80) return "Event Type Name must contain 2-80 characters.";
-    if (reason.trim().length < 10 || reason.trim().length > 500) return "Provide a reason containing 10-500 characters.";
+    const labelError = validateMasterRecordName(draft.label, "Event Type Name", 2, 80);
+    if (labelError) return labelError;
+    for (const alias of draft.aliases) {
+      const aliasError = validateMasterRecordName(alias, "Alias", 2, 80);
+      if (aliasError) return aliasError;
+      if (nameExists(alias, editingOccasionId)) return duplicateNameError;
+    }
+    const reasonError = validateMasterRecordText(reason, "Reason", 500, {minLength: 10});
+    if (reasonError) return reasonError;
     return "";
   }
   async function save() {

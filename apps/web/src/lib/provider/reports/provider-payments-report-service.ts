@@ -238,8 +238,16 @@ export async function getProviderPaymentsReport(
   let providerNetInCentavos = 0;
   let refundAwaitingConfirmation = 0;
 
+  const SETTLED_CUSTOMER_PAYMENT_STATUSES = new Set([
+    "paid",
+    "partially_refunded",
+    "refunded",
+  ]);
+
   for (const row of rows) {
-    grossCustomerPaidInCentavos += row.amountInCentavos;
+    if (SETTLED_CUSTOMER_PAYMENT_STATUSES.has(row.status)) {
+      grossCustomerPaidInCentavos += row.amountInCentavos;
+    }
     providerEarnedInCentavos += row.providerEarnedInCentavos;
     providerReversedInCentavos += row.providerReversedInCentavos;
     providerNetInCentavos += row.providerNetAfterReversalsInCentavos;

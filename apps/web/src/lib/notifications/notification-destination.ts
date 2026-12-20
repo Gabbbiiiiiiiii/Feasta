@@ -177,6 +177,16 @@ export function resolveNotificationDestination(
       : "/provider/reviews";
   }
 
+  if (
+    role === "provider" &&
+    collection === "providerrequests" &&
+    (type === "booking" || type.includes("cancellation") || type.includes("booking_change"))
+  ) {
+    return relatedId
+      ? `/provider/bookings?request=${encodeURIComponent(relatedId)}`
+      : "/provider/bookings";
+  }
+
   /*
    * A provider request represents work that still belongs in the
    * Booking Requests workflow. Keep this check before the broader

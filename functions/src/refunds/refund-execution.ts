@@ -982,6 +982,23 @@ export async function approveCancellation(input: {
             )
           : null;
 
+      const activeChangeRequestId =
+        typeof providerRequest.activeChangeRequestId === "string" &&
+        providerRequest.activeChangeRequestId.trim().length > 0
+          ? providerRequest.activeChangeRequestId.trim()
+          : null;
+      const activeChangeRequestRef = activeChangeRequestId
+        ? db.collection("providerRequestChangeRequests").doc(activeChangeRequestId)
+        : null;
+      const activeChangeRequestSnap = activeChangeRequestRef
+        ? await transaction.get(activeChangeRequestRef)
+        : null;
+      const shouldExpireActiveChange = Boolean(
+        activeChangeRequestRef &&
+        activeChangeRequestSnap?.exists &&
+        activeChangeRequestSnap.data()?.status === "pending",
+      );
+
       if (!zeroRefund) {
         let reservationPlan;
 
@@ -1382,6 +1399,14 @@ export async function approveCancellation(input: {
           now: new Date(),
         });
 
+      if (shouldExpireActiveChange && activeChangeRequestRef) {
+        transaction.update(activeChangeRequestRef, {
+          status: "expired",
+          updatedBookingStatus: "cancelled",
+          updatedAt: timestamp,
+        });
+      }
+
       transaction.update(
         requestReference,
         {
@@ -1393,6 +1418,24 @@ export async function approveCancellation(input: {
 
           cancelledAt:
             timestamp,
+
+          cancellationReason:
+            typeof cancellation.reason === "string" &&
+            cancellation.reason.trim().length > 0
+              ? cancellation.reason.trim()
+              : null,
+
+          cancellationActor:
+            cancellation.source === SYSTEM_BALANCE_REFUND_SOURCE
+              ? "system"
+              : "customer",
+
+          activeChangeRequestId:
+            null,
+
+          ...(shouldExpireActiveChange
+            ? {latestChangeRequestStatus: "expired"}
+            : {}),
 
           approvedCancellationRequestId:
             input.cancellationRequestId,
@@ -3970,6 +4013,9 @@ export async function reconcileGatewayRefund(input: {
             metadata: {
               cancellationStatus:
                 "refund_completed",
+              mainEventId:
+                ids.mainEventId,
+              providerRequestId,
             },
           },
         );
@@ -4001,6 +4047,9 @@ export async function reconcileGatewayRefund(input: {
             metadata: {
               cancellationStatus:
                 "refund_completed",
+              mainEventId:
+                ids.mainEventId,
+              providerRequestId,
             },
           },
         );

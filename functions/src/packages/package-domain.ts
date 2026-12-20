@@ -934,12 +934,12 @@ function requiredMoney(
   if (
     typeof value !== "number" ||
     !Number.isFinite(value) ||
-    value < 0 ||
+    value <= 0 ||
     value > MAX_PACKAGE_PRICE
   ) {
     throw new HttpsError(
       "invalid-argument",
-      `${label} is invalid.`,
+      `${label} must be greater than ₱0 and at most ₱10,000,000.`,
     );
   }
 

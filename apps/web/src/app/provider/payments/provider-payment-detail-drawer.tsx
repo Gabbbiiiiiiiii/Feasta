@@ -184,6 +184,10 @@ export function ProviderPaymentDetailDrawer({
                   value={formatPaymentPurpose(payment)}
                 />
                 <DetailRow label="Currency" value={payment.currency} />
+                <DetailRow
+                  label="Payment reference"
+                  value={payment.paymentId}
+                />
               </div>
             </section>
 

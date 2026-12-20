@@ -468,7 +468,9 @@ async function acceptInTransaction(input: {
     transaction.update(changeRequestRef, {
       status: "approved",
       reviewedBy: input.actorUid,
+      reviewedByName: context.providerName,
       reviewedAt: timestamp,
+      updatedBookingStatus: trimmedString(context.providerRequest.status) || "confirmed",
       providerNote: input.providerNote,
       leadTimeWarningAcknowledged:
         liveCheck.classified.requiresLeadTimeAck &&
@@ -623,7 +625,9 @@ async function declineInTransaction(input: {
       status: "declined",
       declineReason: input.declineReason,
       reviewedBy: input.actorUid,
+      reviewedByName: context.providerName,
       reviewedAt: timestamp,
+      updatedBookingStatus: trimmedString(context.providerRequest.status) || "confirmed",
       updatedAt: timestamp,
     });
 

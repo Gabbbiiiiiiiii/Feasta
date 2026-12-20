@@ -158,6 +158,30 @@ class BookingDetailsScreen extends StatelessWidget {
                 paymentRequestsFuture: paymentRequestsFuture,
               ),
 
+              if (booking.status == BookingStatus.confirmed &&
+                  booking.providerRequestIds.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                CustomerBookingChangeStatusCard(
+                  key: ValueKey(
+                    'booking-change-${booking.providerRequestIds.first}',
+                  ),
+                  providerRequestId: booking.providerRequestIds.first,
+                  isConfirmed: true,
+                  onMessageProvider: (_) async {
+                    if (!context.mounted) return;
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatScreen(
+                          booking: booking,
+                          currentRole: UserRoles.customer,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+
               const SizedBox(height: AppSpacing.md),
 
                 ActionButtons(
@@ -3100,31 +3124,6 @@ class _ActionButtonsState extends State<ActionButtons> {
                           children: [
                             const Divider(height: 1, color: AppColors.border),
                             const SizedBox(height: AppSpacing.md),
-
-                            if (booking.status == BookingStatus.confirmed &&
-                                booking.providerRequestIds.isNotEmpty) ...[
-                              CustomerBookingChangeStatusCard(
-                                key: ValueKey(
-                                  'booking-change-${booking.providerRequestIds.first}',
-                                ),
-                                providerRequestId:
-                                    booking.providerRequestIds.first,
-                                isConfirmed: true,
-                                onMessageProvider: (_) async {
-                                  if (!context.mounted) return;
-                                  await Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => ChatScreen(
-                                        booking: booking,
-                                        currentRole: UserRoles.customer,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                            ],
 
                             FeastaSecondaryButton(
                               label: 'Chat with Provider',

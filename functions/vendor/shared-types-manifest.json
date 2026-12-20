@@ -1,7 +1,7 @@
 {
   "canonicalSource": "packages/shared-types",
   "archive": "feasta-shared-types-0.1.0.tgz",
-  "sha256": "8cbe84e06a61212f8ac3db1b6177d7ced7a06c202f9ff3bfba09dd92920b88f9",
+  "sha256": "74650114ddb633559b4a045bae399e73b704015f27c4f3936f79144cbd58935b",
   "files": [
     "dist/authentication.d.ts",
     "dist/authentication.js",

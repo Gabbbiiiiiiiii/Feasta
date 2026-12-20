@@ -53,6 +53,11 @@ import {
   updateAdminAgreementTemplate,
   updateAdminBusinessDocumentType,
 } from "@/lib/admin/file-maintenance/admin-document-catalog-client";
+import {
+  normalizeMasterRecordLookupName,
+  validateMasterRecordName,
+  validateMasterRecordText,
+} from "@/lib/validation/master-record-validation";
 import type {
   AdminAgreementTemplate,
   AdminBusinessDocumentRule,
@@ -944,9 +949,41 @@ export function BusinessDocumentManagement({
 
   const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const nameError = validateMasterRecordName(draft.name, "Document name", 2, 120);
+    if (nameError) {
+      setFormError(nameError);
+      return;
+    }
+    const descriptionError = validateMasterRecordText(draft.description, "Description", 500);
+    if (descriptionError) {
+      setFormError(descriptionError);
+      return;
+    }
     const name = draft.name.trim().replace(/\s+/g, " ");
-    if (name.length < 2) {
-      setFormError("Enter a document name between 2 and 120 characters.");
+    const normalizedLookup = normalizeMasterRecordLookupName(name);
+    if (
+      documents.some(
+        (doc) =>
+          doc.code !== editing?.code &&
+          normalizeMasterRecordLookupName(doc.name) === normalizedLookup,
+      )
+    ) {
+      setFormError("A business document with this name already exists.");
+      return;
+    }
+    if (!editing) {
+      const candidateCode = normalizeDocumentCode(name);
+      if (candidateCode.length < 2) {
+        setFormError("Enter a name with at least 2 letters or numbers to generate a valid document code.");
+        return;
+      }
+      if (documents.some((doc) => doc.code === candidateCode)) {
+        setFormError("A business document with this code already exists.");
+        return;
+      }
+    }
+    if (draft.rules.length > 12) {
+      setFormError("You can add at most 12 requirement rules per business document.");
       return;
     }
     const incompleteCategoryRule =
@@ -966,27 +1003,48 @@ export function BusinessDocumentManagement({
     }
     let rules: AdminBusinessDocumentRule[];
     try {
-      rules = draft.rules.map((entry) => ({
-        effect: "required" as const,
-        oneOfGroup: "",
-        registrationScope:
-          entry.registrationScope,
-
-        serviceTypes: [],
-
-        serviceCategoryCodes:
+      const seenRuleSignatures = new Set<string>();
+      rules = draft.rules.map((entry) => {
+        const serviceCategoryCodes =
           entry.targetMode === "service_category"
-            ? splitCodes(
-                entry.serviceCategoryCodes,
-              )
-            : [],
-
-        excludeServiceCategoryCodes: [],
-      }));
+            ? splitCodes(entry.serviceCategoryCodes)
+            : [];
+        const excludeServiceCategoryCodes = splitCodes(
+          entry.excludeServiceCategoryCodes,
+        );
+        const conflictingCategory = serviceCategoryCodes.find((categoryCode) =>
+          excludeServiceCategoryCodes.includes(categoryCode),
+        );
+        if (conflictingCategory) {
+          throw new Error(
+            `A rule cannot both require and exclude the same service category (${conflictingCategory}).`,
+          );
+        }
+        const normalizedRule: AdminBusinessDocumentRule = {
+          effect: entry.effect === "one_of" ? "one_of" : "required",
+          oneOfGroup: entry.effect === "one_of" ? entry.oneOfGroup : "",
+          registrationScope: entry.registrationScope,
+          serviceTypes: entry.serviceTypes,
+          serviceCategoryCodes,
+          excludeServiceCategoryCodes,
+        };
+        const signature = JSON.stringify({
+          ...normalizedRule,
+          serviceTypes: [...normalizedRule.serviceTypes].sort(),
+          serviceCategoryCodes: [...normalizedRule.serviceCategoryCodes].sort(),
+          excludeServiceCategoryCodes: [...normalizedRule.excludeServiceCategoryCodes].sort(),
+        });
+        if (seenRuleSignatures.has(signature)) {
+          throw new Error("Duplicate requirement rules are not allowed for the same business document.");
+        }
+        seenRuleSignatures.add(signature);
+        return normalizedRule;
+      });
     } catch (error: unknown) {
       setFormError(error instanceof Error ? error.message : "The requirement rules are invalid.");
       return;
     }
+    setFormError(undefined);
     startTransition(async () => {
       try {
         const input = {
@@ -1005,7 +1063,7 @@ export function BusinessDocumentManagement({
         const next: AdminBusinessDocumentType = {
           ...input,
           status: "active",
-          sortName: name.toLowerCase(),
+          sortName: normalizedLookup,
         };
         setDocuments((current) => [
           ...current.filter((documentType) => documentType.code !== next.code),
@@ -1058,8 +1116,6 @@ export function BusinessDocumentManagement({
               description: documentType.description,
               rules: documentType.rules.map((entry) => ({
                 ...entry,
-                effect: "required" as const,
-                oneOfGroup: "",
                 targetMode: ruleTargetMode(entry),
                 serviceCategoryCodes:
                   entry.serviceCategoryCodes.join(", "),
@@ -1273,9 +1329,10 @@ export function BusinessDocumentManagement({
         <Button
           type="button"
           variant="secondary"
+          disabled={draft.rules.length >= 12}
           onClick={() => setDraft((current) => ({
             ...current,
-            rules: [...current.rules, emptyRule()],
+            rules: current.rules.length >= 12 ? current.rules : [...current.rules, emptyRule()],
           }))}
         >
           Add requirement rule

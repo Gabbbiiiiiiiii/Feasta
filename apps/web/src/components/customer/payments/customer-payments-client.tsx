@@ -419,6 +419,7 @@ function PaymentCard({payment, disabled, onCheckout}: {
             />
           ) : null}
           <PaymentDetail label="Booking" value={payment.bookingCode || payment.bookingId} />
+          <PaymentDetail label="Reference" value={payment.paymentId} />
           <PaymentDetail
             label="Payment type"
             value={payment.paymentChoice === "full" ? "Full payment" : payment.paymentChoice === "minimum" ? "Minimum payment" : paymentTypeLabel(payment.paymentType)}

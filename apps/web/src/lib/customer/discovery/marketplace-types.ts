@@ -1,7 +1,7 @@
 import type {ServicePortfolio} from "@/lib/provider/service-portfolio";
 import type {FreelanceServiceDetails} from "@feasta/shared-types/freelance-service-details";
 import type {FoodChoiceGroupV2} from "@feasta/shared-types/provider-package-v2";
-import type {ActiveOfferingDiscount, ProviderEventType} from "@feasta/shared-types";
+import type {ActiveOfferingDiscount} from "@feasta/shared-types";
 
 import type {
   PackageServiceOptions,
@@ -65,7 +65,7 @@ export type PublicPackageDetail = {
   customization: PublicPackageCustomization;
 };
 export type PackageDiscoveryFilters = {
-  eventType: ProviderEventType | "all";
+  eventType: string;
   cursor: string | null;
 };
 

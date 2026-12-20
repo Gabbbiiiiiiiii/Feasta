@@ -350,7 +350,7 @@ export function validateProviderOnboardingInput(input) {
     const maxServiceDistanceKm = optionalNumber(input.maxServiceDistanceKm, "maxServiceDistanceKm", 1, 1000, issues);
     const eventTypesSupported = (input.serviceCategories === undefined
         ? compatibilityEventTypeList(input.eventTypesSupported, "eventTypesSupported", issues)
-        : enumList(input.eventTypesSupported, "eventTypesSupported", PROVIDER_EVENT_TYPES, issues));
+        : canonicalOccasionIdList(input.eventTypesSupported, "eventTypesSupported", issues));
     const minGuestsPerEvent = integerWithDefault(input.minGuestsPerEvent, "minGuestsPerEvent", 0, 100000, 0, issues);
     const maxGuestsPerEvent = integerWithDefault(input.maxGuestsPerEvent ?? input.guestCapacity, "maxGuestsPerEvent", 0, 100000, 0, issues);
     const acceptsMultipleEventsPerDay = booleanWithDefault(input.acceptsMultipleEventsPerDay, "acceptsMultipleEventsPerDay", false, issues);
@@ -532,6 +532,28 @@ function serviceCategoryList(value, legacyCategory, _providerServiceType, issues
         return uniqueCategories;
     }
     return uniqueCategories;
+}
+function canonicalOccasionIdList(value, field, issues) {
+    if (!Array.isArray(value) || value.length === 0 || value.length > 50) {
+        issues.push({ field, code: "invalid" });
+        return [];
+    }
+    const normalized = [];
+    for (const item of value) {
+        if (typeof item !== "string") {
+            issues.push({ field, code: "invalid" });
+            return [];
+        }
+        const candidate = item.trim();
+        if (!/^[a-z][a-z0-9_]{1,63}$/u.test(candidate)) {
+            issues.push({ field, code: "invalid" });
+            return [];
+        }
+        if (!normalized.includes(candidate)) {
+            normalized.push(candidate);
+        }
+    }
+    return normalized;
 }
 function optionalNumber(value, field, minimum, maximum, issues) {
     if (value === undefined || value === null)

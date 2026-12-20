@@ -28,6 +28,7 @@ import {formatManilaTime} from "@/lib/presentation/event-time";
 type CustomerBookingChangeStatusProps = {
   providerRequestId: string;
   requestStatus: string;
+  hasChangeHistory?: boolean;
   refreshToken?: number;
   triggerId: string;
   canMessageProvider: boolean;
@@ -60,6 +61,7 @@ function fieldLabel(
 export function CustomerBookingChangeStatus({
   providerRequestId,
   requestStatus,
+  hasChangeHistory = false,
   refreshToken = 0,
   triggerId,
   canMessageProvider,
@@ -67,14 +69,13 @@ export function CustomerBookingChangeStatus({
   onMessageProvider,
   onStatusChanged,
 }: CustomerBookingChangeStatusProps) {
+  const shouldRender = requestStatus === "confirmed" || hasChangeHistory;
   const [statusData, setStatusData] = useState<BookingChangeStatusResponse | null>(null);
-  const [loading, setLoading] = useState(requestStatus === "confirmed");
+  const [loading, setLoading] = useState(shouldRender);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
-
-  const shouldRender = requestStatus === "confirmed";
 
   const triggerReload = useCallback(() => {
     setLoading(true);
@@ -132,6 +133,11 @@ export function CustomerBookingChangeStatus({
 
   const active = statusData.activeRequest;
   const latest = statusData.latestRequest;
+  const history = statusData.history ?? [];
+
+  if (requestStatus !== "confirmed" && history.length === 0) {
+    return null;
+  }
 
   async function handleWithdraw() {
     if (!active || withdrawing) return;
@@ -223,6 +229,12 @@ export function CustomerBookingChangeStatus({
           loading={withdrawing}
           onConfirm={handleWithdraw}
         />
+
+        <CustomerBookingChangeHistoryList
+          history={history}
+          providerName={statusData.providerName}
+          serviceTier={statusData.serviceTier}
+        />
       </section>
     );
   }
@@ -281,6 +293,12 @@ export function CustomerBookingChangeStatus({
             </Button>
           ) : null}
         </div>
+
+        <CustomerBookingChangeHistoryList
+          history={history}
+          providerName={statusData.providerName}
+          serviceTier={statusData.serviceTier}
+        />
       </section>
     );
   }
@@ -304,24 +322,140 @@ export function CustomerBookingChangeStatus({
         </div>
       ) : null}
 
-      {statusData.eligible ? (
-        <Button
-          id={triggerId}
-          type="button"
-          variant="secondary"
-          fullWidth
-          onClick={() => onOpenDialog(statusData)}
-        >
-          <CalendarClock aria-hidden="true" className="size-4" />
-          Request booking change
-        </Button>
-      ) : statusData.ineligibleMessage ? (
-        <p className="rounded-xl border border-border bg-muted/25 px-3 py-2.5 text-xs leading-5 text-muted-foreground">
-          {statusData.ineligibleMessage}
-        </p>
+      {requestStatus === "confirmed" ? (
+        statusData.eligible ? (
+          <Button
+            id={triggerId}
+            type="button"
+            variant="secondary"
+            fullWidth
+            onClick={() => onOpenDialog(statusData)}
+          >
+            <CalendarClock aria-hidden="true" className="size-4" />
+            Request booking change
+          </Button>
+        ) : statusData.ineligibleMessage ? (
+          <p className="rounded-xl border border-border bg-muted/25 px-3 py-2.5 text-xs leading-5 text-muted-foreground">
+            {statusData.ineligibleMessage}
+          </p>
+        ) : null
       ) : null}
+
+      <CustomerBookingChangeHistoryList
+        history={history}
+        providerName={statusData.providerName}
+        serviceTier={statusData.serviceTier}
+      />
     </div>
   );
+}
+
+function CustomerBookingChangeHistoryList({
+  history,
+  providerName,
+  serviceTier,
+}: {
+  history: BookingChangeStatusResponse["history"];
+  providerName: string;
+  serviceTier: string | null | undefined;
+}) {
+  if (!history || history.length === 0) return null;
+
+  return (
+    <details className="rounded-xl border border-border bg-card/80 p-3 text-xs">
+      <summary className="cursor-pointer font-bold text-foreground">
+        Rescheduling &amp; change history ({history.length})
+      </summary>
+      <ol aria-label="Booking change history" className="mt-2.5 grid gap-2">
+        {history.map((entry) => (
+          <li
+            key={entry.id}
+            className="grid gap-1 rounded-lg border border-border bg-background p-2.5 leading-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold capitalize text-foreground">
+                Decision: {entry.status}
+              </span>
+              {entry.submittedAt ? (
+                <span className="text-muted-foreground">
+                  Requested {formatSafeDateTime(entry.submittedAt)}
+                </span>
+              ) : null}
+            </div>
+            <p className="text-foreground">
+              <span className="font-semibold text-muted-foreground">Original schedule: </span>
+              {formatSafeDate(entry.previousDetails.eventDate)}
+              {entry.previousDetails.eventTime
+                ? ` · ${formatField("eventTime", entry.previousDetails)}`
+                : ""}
+            </p>
+            <p className="text-foreground">
+              <span className="font-semibold text-muted-foreground">Requested schedule: </span>
+              {formatSafeDate(entry.requestedDetails.eventDate)}
+              {entry.requestedDetails.eventTime
+                ? ` · ${formatField("eventTime", entry.requestedDetails)}`
+                : ""}
+            </p>
+            {entry.changedFields.some((f) => f !== "eventDate" && f !== "eventTime") ? (
+              <p className="text-muted-foreground">
+                <span className="font-semibold text-foreground">Other changes: </span>
+                {entry.changedFields
+                  .filter((f) => f !== "eventDate" && f !== "eventTime")
+                  .map(
+                    (field) =>
+                      `${fieldLabel(field, serviceTier)}: ${formatField(field, entry.previousDetails)} → ${formatField(field, entry.requestedDetails)}`,
+                  )
+                  .join("; ")}
+              </p>
+            ) : null}
+            <p className="text-muted-foreground">
+              <span className="font-semibold text-foreground">Requested by: </span>
+              {entry.customerName || "Customer"}
+            </p>
+            <p className="text-muted-foreground">
+              <span className="font-semibold text-foreground">Reason: </span>
+              {entry.reason}
+            </p>
+            {entry.reviewedAt ? (
+              <p className="text-muted-foreground">
+                <span className="font-semibold text-foreground">Reviewed by: </span>
+                {entry.reviewedByName || providerName} on {formatSafeDateTime(entry.reviewedAt)}
+              </p>
+            ) : null}
+            {entry.declineReason ? (
+              <p className="text-destructive">
+                <span className="font-semibold">Decline reason: </span>
+                {entry.declineReason}
+              </p>
+            ) : null}
+            {entry.providerNote ? (
+              <p className="text-muted-foreground">
+                <span className="font-semibold text-foreground">Provider note: </span>
+                {entry.providerNote}
+              </p>
+            ) : null}
+            {entry.updatedBookingStatus ? (
+              <p className="text-muted-foreground">
+                <span className="font-semibold text-foreground">Updated booking status: </span>
+                <span className="capitalize">{entry.updatedBookingStatus.replaceAll("_", " ")}</span>
+              </p>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function formatSafeDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return `${new Intl.DateTimeFormat("en-PH", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    hour12: true,
+    timeZone: "Asia/Manila",
+  }).format(date)} PHT`;
 }
 
 function formatField(

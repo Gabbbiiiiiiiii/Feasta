@@ -79,6 +79,8 @@ type ProviderPackagesClientProps = {
   paymentPolicyBounds?:
     ProviderPackagePaymentPolicyBounds;
   premiumPromo?: ProviderPremiumPromo | null;
+  maxPackageGalleryImages?: number;
+  providerApproved?: boolean;
 };
 
 export function ProviderPackagesClient({
@@ -94,6 +96,8 @@ export function ProviderPackagesClient({
   paymentPolicyBounds =
     DEFAULT_PROVIDER_PACKAGE_PAYMENT_POLICY_BOUNDS,
   premiumPromo = null,
+  maxPackageGalleryImages,
+  providerApproved = true,
 }: ProviderPackagesClientProps) {
   const [
     packages,
@@ -434,7 +438,12 @@ export function ProviderPackagesClient({
           <DialogTrigger asChild><Button
             ref={newPackageButton}
             type="button"
-            disabled={loading}
+            disabled={loading || !providerApproved}
+            title={
+              providerApproved
+                ? undefined
+                : "Your provider account must be approved before creating or publishing packages."
+            }
             onClick={(event) => {
               packageOpener.current = event.currentTarget;
               openNewPackage();
@@ -446,6 +455,23 @@ export function ProviderPackagesClient({
         </div>
         }
       />
+
+      {!providerApproved ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/30 bg-warning-subtle px-4 py-3 text-sm text-warning-foreground"
+        >
+          <p className="font-medium">
+            Creating and publishing packages is locked until your provider account is approved.
+          </p>
+          <Link
+            href="/provider/status"
+            className="font-bold underline underline-offset-4"
+          >
+            View verification status
+          </Link>
+        </div>
+      ) : null}
 
       <DialogContent
         className="flex h-[calc(100dvh-2rem)] min-h-0 min-w-0 max-w-[70rem] flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100%-3rem)]"
@@ -480,6 +506,7 @@ export function ProviderPackagesClient({
           minGuestsPerEvent={minGuestsPerEvent}
           maxGuestsPerEvent={maxGuestsPerEvent}
           paymentPolicyBounds={paymentPolicyBounds}
+          maxPackageGalleryImages={maxPackageGalleryImages}
           onSubmittingChange={(busy) => { saveBusy.current = busy; setFormBusy(busy); }}
           onCancel={requestEditorClose}
           onSaved={async () => { await loadPackages(); if (packageEditorProgressEnabled) await refreshSavedProgress(); closePackageEditor(true); }}
@@ -682,6 +709,7 @@ export function ProviderPackagesClient({
         <section aria-label="Provider package results">
           {filteredPackages.length ? <div className="grid min-w-0 auto-rows-fr grid-cols-1 items-stretch gap-2.5 sm:grid-cols-2 sm:gap-3 md:grid-cols-3 lg:grid-cols-4">
             {visiblePackages.map((item) => <ProviderPackageCard key={item.id} item={item}
+              providerApproved={providerApproved}
               customOccasionLabels={customOccasionsByPackage[item.id]}
               onRecovered={loadPackages}
               serviceCategoryLabel={packageCategoryOptions.find((category) => category.code === item.serviceCategoryCode)?.name}
@@ -697,7 +725,7 @@ export function ProviderPackagesClient({
             <h2 className="text-lg font-extrabold tracking-[-0.02em] text-foreground">{packages.length ? "No packages match your filters." : "No packages yet"}</h2>
             {packages.length ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : <>
               <p className="max-w-md text-sm text-feasta-text-secondary">Create your first package so customers can discover and book your services.</p>
-              <Button onClick={(event) => { packageOpener.current = event.currentTarget; openNewPackage(); }}>Create package</Button>
+              <Button disabled={!providerApproved} onClick={(event) => { packageOpener.current = event.currentTarget; openNewPackage(); }}>Create package</Button>
             </>}
           </div>}
           {totalPackagePages > 1 ? (

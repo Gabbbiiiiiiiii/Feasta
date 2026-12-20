@@ -1,6 +1,5 @@
 import {
   PROVIDER_EVENT_TYPES,
-  type ProviderEventType,
 } from "@feasta/shared-types";
 
 import {PUBLIC_PACKAGE_MARKETPLACE_PATH} from "@/lib/customer/providers/provider-route-policy";
@@ -8,15 +7,22 @@ import {PUBLIC_PACKAGE_MARKETPLACE_PATH} from "@/lib/customer/providers/provider
 import type {PackageDiscoveryFilters} from "./marketplace-types";
 
 type SearchParameters = Record<string, string | string[] | undefined>;
+const OCCASION_ID_PATTERN = /^[a-z][a-z0-9_]{1,63}$/u;
 
 export function parsePackageDiscoveryFilters(
   parameters: SearchParameters,
+  allowedEventIds?: readonly string[],
 ): PackageDiscoveryFilters {
   const eventType = first(parameters.event).trim();
+  const allowed =
+    allowedEventIds && allowedEventIds.length > 0
+      ? allowedEventIds
+      : (PROVIDER_EVENT_TYPES as readonly string[]);
   return {
-    eventType: (PROVIDER_EVENT_TYPES as readonly string[]).includes(eventType)
-      ? eventType as ProviderEventType
-      : "all",
+    eventType:
+      OCCASION_ID_PATTERN.test(eventType) && allowed.includes(eventType)
+        ? eventType
+        : "all",
     cursor: packageCursorValue(first(parameters.cursor)),
   };
 }
@@ -38,6 +44,7 @@ export function packageDiscoveryHref(
 
 export function parsePackageDirectoryReturnHref(
   value: string | string[] | undefined,
+  allowedEventIds?: readonly string[],
 ): string {
   const candidate = first(value);
   if (
@@ -61,7 +68,7 @@ export function parsePackageDirectoryReturnHref(
   const filters = parsePackageDiscoveryFilters({
     event: parameters.getAll("event"),
     cursor: parameters.getAll("cursor"),
-  });
+  }, allowedEventIds);
   return packageDiscoveryHref(filters, filters.cursor);
 }
 

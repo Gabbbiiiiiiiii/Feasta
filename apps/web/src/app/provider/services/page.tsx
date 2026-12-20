@@ -60,6 +60,11 @@ export default async function ProviderServicesPage() {
     <ProviderServicesClient
       providerId={account.provider.id}
       isFreelancer={provider.businessRegistrationType === "individual"}
+      providerApproved={
+        provider.verificationStatus === "approved" &&
+        provider.isActive &&
+        !provider.isSuspended
+      }
       serviceCategories={
         account.provider.serviceCategories
       }

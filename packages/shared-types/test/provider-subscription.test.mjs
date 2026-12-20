@@ -568,6 +568,79 @@ test("validateSubscriptionPlanInput and validateSubscriptionBillingDefaults enfo
     /already exists/u,
   );
 
+  // Free base plan must remain ₱0
+  assert.match(
+    validateSubscriptionPlanInput(
+      {
+        planId: "basic",
+        name: "Basic",
+        tagline: "Free starter tier",
+        kind: "free_base",
+        displayOrder: 0,
+        isFeatured: false,
+        priceInCentavos: 50_000,
+        introPriceInCentavos: null,
+        maxPublishedPackages: 5,
+        maxPublishedAddonServices: 5,
+        maxPackageGalleryImages: 6,
+        discoveryBoostWeight: 0,
+        analyticsLevel: "basic",
+        showVerifiedBadge: false,
+      },
+      existing,
+      "update",
+    ) ?? "",
+    /must be ₱0/u,
+  );
+
+  // Paid plan intro price cannot be ₱0 (would fail checkout)
+  assert.match(
+    validateSubscriptionPlanInput(
+      {
+        planId: "exclusive",
+        name: "Exclusive",
+        tagline: "Top tier",
+        displayOrder: 2,
+        isFeatured: false,
+        priceInCentavos: 199_900,
+        introPriceInCentavos: 0,
+        maxPublishedPackages: null,
+        maxPublishedAddonServices: null,
+        maxPackageGalleryImages: 30,
+        discoveryBoostWeight: 200,
+        analyticsLevel: "detailed",
+        showVerifiedBadge: true,
+      },
+      existing,
+      "create",
+    ) ?? "",
+    /greater than ₱0/u,
+  );
+
+  // Invalid HTML characters in plan name rejected
+  assert.match(
+    validateSubscriptionPlanInput(
+      {
+        planId: "bad_html",
+        name: "<script>Gold</script>",
+        tagline: "Top tier",
+        displayOrder: 2,
+        isFeatured: false,
+        priceInCentavos: 199_900,
+        introPriceInCentavos: null,
+        maxPublishedPackages: null,
+        maxPublishedAddonServices: null,
+        maxPackageGalleryImages: 30,
+        discoveryBoostWeight: 200,
+        analyticsLevel: "detailed",
+        showVerifiedBadge: true,
+      },
+      existing,
+      "create",
+    ) ?? "",
+    /angle brackets/u,
+  );
+
   assert.equal(
     validateSubscriptionBillingDefaults({billingPeriodDays: 30, gracePeriodDays: 7}),
     null,

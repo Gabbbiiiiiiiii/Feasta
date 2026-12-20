@@ -155,11 +155,15 @@ export const reconcileProviderSubscriptions = onSchedule(
           );
 
           const providerData = providerSnap.data() ?? {};
-          const ownerUid =
-            typeof providerData.ownerUid === "string" &&
-            providerData.ownerUid.trim().length > 0
-              ? providerData.ownerUid.trim()
-              : null;
+          const rawOwner =
+            typeof providerData.ownerId === "string" &&
+            providerData.ownerId.trim().length > 0
+              ? providerData.ownerId.trim()
+              : typeof providerData.ownerUid === "string" &&
+                  providerData.ownerUid.trim().length > 0
+                ? providerData.ownerUid.trim()
+                : null;
+          const ownerUid = rawOwner;
 
           if (ownerUid) {
             const periodKey = entitlement.currentPeriodEndAt

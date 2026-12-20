@@ -16,6 +16,8 @@ export type ParticipantCancellationProjection = {
     frozenStage: RefundEligibilityStage | null;
     manualReviewRequired: boolean;
     decisionStatus: "pending" | "approved" | "rejected";
+    reason?: string | null;
+    decisionReason?: string | null;
     refund: ParticipantRefundProjection;
     submittedAt: string;
     updatedAt: string;

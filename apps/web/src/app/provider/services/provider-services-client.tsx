@@ -21,6 +21,7 @@ import {
   useState,
 } from "react";
 
+import Link from "next/link";
 import {SearchInput} from "@/components/forms/search-input";
 import {
   PageHeading,
@@ -59,6 +60,7 @@ import {
 
 type ProviderServicesClientProps = {
   isFreelancer?: boolean;
+  providerApproved?: boolean;
   providerId: string;
   serviceCategories:
   readonly ServiceCategoryCode[];
@@ -68,6 +70,7 @@ type ProviderServicesClientProps = {
 
 export function ProviderServicesClient({
   isFreelancer,
+  providerApproved = true,
   providerId,
   serviceCategories,
   serviceCategoryOptions,
@@ -406,6 +409,23 @@ export function ProviderServicesClient({
         </div>
       ) : null}
 
+      {!providerApproved ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/30 bg-warning-subtle px-4 py-3 text-sm text-warning-foreground"
+        >
+          <p className="font-medium">
+            You can prepare draft services now, but publishing is locked until your provider account is approved.
+          </p>
+          <Link
+            href="/provider/status"
+            className="font-bold underline underline-offset-4"
+          >
+            View verification status
+          </Link>
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3" aria-label="Event service overview">
         {[
           {label: createsMediaPackages ? "Total packages" : "Total services", value: services.length},
@@ -602,6 +622,7 @@ export function ProviderServicesClient({
                 <ProviderServiceCard
                   key={service.id}
                   service={service}
+                  providerApproved={providerApproved}
                   categoryLabel={category}
                   createsMediaPackages={createsMediaPackages}
                   needsGuestLimits={needsGuestLimits}

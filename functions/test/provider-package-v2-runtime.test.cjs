@@ -23,7 +23,15 @@ test("Functions installed V2 contract subpath loads through require and import",
   });
   const contract = require("@feasta/shared-types/provider-package-v2");
   assert.equal((await import("@feasta/shared-types/provider-package-v2")).default, contract);
-  assert.deepEqual(Object.keys(contract), []);
+  assert.deepEqual(Object.keys(contract).sort(), [
+    "MAX_DROP_OFF_ORDER_QUANTITY",
+    "MAX_PRIVATE_OCCASION_LENGTH",
+    "MAX_PRIVATE_PACKAGE_OCCASIONS",
+    "dropOffOrderLimit",
+    "isDropOffOrderQuantity",
+    "parsePrivatePackageOccasions",
+    "privateOccasionKey",
+  ]);
   const declaration = fs.readFileSync(resolved.replace(/\.cjs$/, ".d.cts"), "utf8");
   assert.match(declaration, /export type CreateProviderPackageV2Request/);
   assert.match(declaration, /export interface CompletePackageEditorDraftResponse/);

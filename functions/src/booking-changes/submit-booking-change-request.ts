@@ -261,6 +261,14 @@ async function submitChangeInTransaction(input: {
       providerId: context.providerId,
       providerOwnerId: context.providerOwnerId,
       customerId: context.customerId,
+      customerName:
+        (typeof context.providerRequest.customerName === "string" &&
+          context.providerRequest.customerName.trim().length > 0
+          ? context.providerRequest.customerName.trim()
+          : typeof context.mainEvent.customerName === "string" &&
+              context.mainEvent.customerName.trim().length > 0
+            ? context.mainEvent.customerName.trim()
+            : null),
       status: "pending",
       reason: input.reason,
       changedFields,
@@ -273,6 +281,8 @@ async function submitChangeInTransaction(input: {
       submittedAt: timestamp,
       reviewedAt: null,
       reviewedBy: null,
+      reviewedByName: null,
+      updatedBookingStatus: null,
       withdrawnAt: null,
       updatedAt: timestamp,
       submissionOperationKey: input.operationKey,

@@ -81,9 +81,11 @@ function catalogErrorMessage(error: unknown, subject: string): string {
       case "not-found":
         return `The ${subject} record could not be found.`;
       case "already-exists":
-        return `A ${subject} record with this code already exists.`;
+        return specificCallableMessage(error.message) ??
+          `A ${subject} record with this name or code already exists.`;
       case "invalid-argument":
-        return `The ${subject} information is invalid.`;
+        return specificCallableMessage(error.message) ??
+          `The ${subject} information is invalid.`;
       case "failed-precondition":
         return error.message ||
           `This ${subject} record cannot be changed in its current state.`;

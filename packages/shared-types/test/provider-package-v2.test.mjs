@@ -13,7 +13,15 @@ test("V2 subpath resolves from ESM and CommonJS without importing Firebase", asy
   const cjs = require("@feasta/shared-types/provider-package-v2");
   const esm = await import("@feasta/shared-types/provider-package-v2");
   assert.equal(esm.default, cjs);
-  assert.equal(Object.keys(cjs).length, 0, "Contracts have no runtime side effects or activation exports");
+  assert.deepEqual(Object.keys(cjs).sort(), [
+    "MAX_DROP_OFF_ORDER_QUANTITY",
+    "MAX_PRIVATE_OCCASION_LENGTH",
+    "MAX_PRIVATE_PACKAGE_OCCASIONS",
+    "dropOffOrderLimit",
+    "isDropOffOrderQuantity",
+    "parsePrivatePackageOccasions",
+    "privateOccasionKey",
+  ], "Contracts expose only pure side-effect-free validation helpers");
 });
 
 for (const [name, options, fixtures] of [

@@ -73,11 +73,14 @@ export type CustomerCancellationRefundPreview = {
 };
 
 export type CustomerCancellationProjection = {
+  cancellationRequestId?: string;
   status: ProviderRequestCancellationStatus;
   policyEvidenceStatus: "policy_backed" | "legacy";
   frozenStage: RefundEligibilityStage | null;
   manualReviewRequired: boolean;
   decisionStatus: "pending" | "approved" | "rejected";
+  reason?: string | null;
+  decisionReason?: string | null;
   refund: {
     status: ParticipantRefundProgressStatus;
     amountInCentavos: number | null;
@@ -364,7 +367,7 @@ function parseSubmission(
 
 function parseProjection(value: unknown, expectedId: string): CustomerCancellationProjection {
   const record = requireRecord(value);
-  requireDocumentId(record.cancellationRequestId);
+  const cancellationRequestId = requireDocumentId(record.cancellationRequestId);
   matchingProviderRequestId(record.providerRequestId, expectedId);
   const status = requireCancellationStatus(record.status);
   const policyEvidenceStatus = requirePolicyEvidenceStatus(record.policyEvidenceStatus);
@@ -397,12 +400,24 @@ function parseProjection(value: unknown, expectedId: string): CustomerCancellati
     throw invalidResponse();
   }
 
+  const reason =
+    typeof record.reason === "string" && record.reason.trim().length > 0
+      ? record.reason.trim().slice(0, 1_000)
+      : null;
+  const decisionReason =
+    typeof record.decisionReason === "string" && record.decisionReason.trim().length > 0
+      ? record.decisionReason.trim().slice(0, 1_000)
+      : null;
+
   return {
+    cancellationRequestId,
     status,
     policyEvidenceStatus,
     frozenStage,
     manualReviewRequired: record.manualReviewRequired,
     decisionStatus: record.decisionStatus,
+    ...(reason !== null ? {reason} : {}),
+    ...(decisionReason !== null ? {decisionReason} : {}),
     refund: {
       status: refund.status as ParticipantRefundProgressStatus,
       amountInCentavos,

@@ -669,7 +669,25 @@ function buildBasePrintableReportSpec(
         })),
       };
 
-    case "bookings":
+    case "bookings": {
+      const hasFinancialRowTotals = payload.rows.some(
+        (row) =>
+          typeof row.paidInCentavos === "number" ||
+          typeof row.refundedInCentavos === "number",
+      );
+      const totalPaidInCentavos = payload.rows.reduce(
+        (sum, row) => sum + (row.paidInCentavos ?? 0),
+        0,
+      );
+      const totalRefundedInCentavos = payload.rows.reduce(
+        (sum, row) => sum + (row.refundedInCentavos ?? 0),
+        0,
+      );
+      const formatPhp = (centavos: number) =>
+        `₱${new Intl.NumberFormat("en-PH", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(centavos / 100)}`;
       return {
         module: "bookings",
         fileSlug: "feasta-bookings-report",
@@ -688,6 +706,12 @@ function buildBasePrintableReportSpec(
           {label: "Cancelled", value: formatInteger(payload.summary.cancelledBookings)},
           {label: "Expired", value: formatInteger(payload.summary.expiredBookings)},
           {label: "Rejected", value: formatInteger(payload.summary.rejectedBookings)},
+          ...(hasFinancialRowTotals
+            ? [
+                {label: "Total paid", value: formatPhp(totalPaidInCentavos)},
+                {label: "Total refunded", value: formatPhp(totalRefundedInCentavos)},
+              ]
+            : []),
         ],
         columns: [
           {key: "bookingCode", header: "Booking", weight: 1.1},
@@ -712,6 +736,7 @@ function buildBasePrintableReportSpec(
           refundedFormatted: row.refundedFormatted,
         })),
       };
+    }
 
     case "providers": {
       const categoryLabel = payload.filters.serviceCategory

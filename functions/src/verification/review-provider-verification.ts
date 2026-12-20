@@ -239,9 +239,27 @@ export const reviewProviderVerification = onCall(
               "The provider and verification statuses are inconsistent.",
             );
           }
-          const ownerSnapshot = await transaction.get(
-            db.collection("users").doc(ownerId),
-          );
+          const [ownerSnapshot, adminSnapshot] = await Promise.all([
+            transaction.get(db.collection("users").doc(ownerId)),
+            transaction.get(db.collection("users").doc(authenticatedUser.uid)),
+          ]);
+          const adminUserData = adminSnapshot.data() ?? {};
+          const adminName =
+            [
+              typeof adminUserData.firstName === "string"
+                ? adminUserData.firstName.trim()
+                : "",
+              typeof adminUserData.lastName === "string"
+                ? adminUserData.lastName.trim()
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" ") || null;
+          const adminEmail =
+            typeof adminUserData.email === "string" &&
+            adminUserData.email.trim().length > 0
+              ? adminUserData.email.trim()
+              : (authenticatedUser.email ?? null);
           if (!ownerSnapshot.exists) {
             throw new HttpsError(
               "failed-precondition",
@@ -320,9 +338,9 @@ export const reviewProviderVerification = onCall(
           const packageSnapshot = await transaction.get(
             db.collection("packages")
               .where("providerId", "==", providerId)
-              .limit(101),
+              .limit(451),
           );
-          if (packageSnapshot.size > 100) {
+          if (packageSnapshot.size > 450) {
             throw new HttpsError(
               "failed-precondition",
               "Provider package visibility requires administrative support.",
@@ -335,6 +353,8 @@ export const reviewProviderVerification = onCall(
               nextStatus,
               adminId:
                 authenticatedUser.uid,
+              adminName,
+              adminEmail,
               remarks,
             });
 
@@ -342,6 +362,8 @@ export const reviewProviderVerification = onCall(
             buildProviderUpdate({
               nextStatus,
               adminId: authenticatedUser.uid,
+              adminName,
+              adminEmail,
               remarks,
               publiclyVisible:
                 nextStatus === "approved" &&
@@ -655,6 +677,8 @@ function buildVerificationUpdate({
   action,
   nextStatus,
   adminId,
+  adminName,
+  adminEmail,
   remarks,
 }: {
   action: ReviewAction;
@@ -665,11 +689,15 @@ function buildVerificationUpdate({
     | "resubmission_required"
     | "suspended";
   adminId: string;
+  adminName?: string | null;
+  adminEmail?: string | null;
   remarks: string;
 }): Record<string, unknown> {
   const update: Record<string, unknown> = {
     status: nextStatus,
     reviewedBy: adminId,
+    reviewedByName: adminName ?? null,
+    reviewedByEmail: adminEmail ?? null,
     remarks:
       remarks.length > 0
         ? remarks
@@ -688,16 +716,23 @@ function buildVerificationUpdate({
       serverTimestamp();
     update.approvedAt =
       serverTimestamp();
+    update.approvedBy = adminId;
+    update.approvedByName = adminName ?? null;
+    update.approvedByEmail = adminEmail ?? null;
     update.rejectedAt = null;
     update.suspendedAt = null;
+    update.suspendedBy = null;
     update.rejectionReason = null;
     update.resubmissionReason = null;
     update.suspensionReason = null;
   }
 
   if (action === "suspend") {
+    update.reviewedAt =
+      serverTimestamp();
     update.suspendedAt =
       serverTimestamp();
+    update.suspendedBy = adminId;
     update.suspensionReason = remarks;
     update.resubmissionReason = null;
   }
@@ -754,6 +789,8 @@ function adminUserVerificationStatus(
 function buildProviderUpdate({
   nextStatus,
   adminId,
+  adminName,
+  adminEmail,
   remarks,
   publiclyVisible,
 }: {
@@ -764,6 +801,8 @@ function buildProviderUpdate({
     | "resubmission_required"
     | "suspended";
   adminId: string;
+  adminName?: string | null;
+  adminEmail?: string | null;
   remarks: string;
   publiclyVisible: boolean;
 }): Record<string, unknown> {
@@ -775,17 +814,35 @@ function buildProviderUpdate({
     isSuspended:
       nextStatus === "suspended",
     publiclyVisible,
+    reviewedAt: serverTimestamp(),
+    reviewedBy: adminId,
+    reviewedByName: adminName ?? null,
+    reviewedByEmail: adminEmail ?? null,
     ...(nextStatus === "suspended" ? {
       suspendedAt: serverTimestamp(),
       suspendedBy: adminId,
       suspensionReason: remarks,
     } : {}),
+    ...(nextStatus === "rejected" ? {
+      rejectedAt: serverTimestamp(),
+      rejectedBy: adminId,
+      rejectionReason: remarks,
+      resubmissionReason: null,
+    } : {}),
+    ...(nextStatus === "resubmission_required" ? {
+      resubmissionReason: remarks,
+      rejectionReason: null,
+    } : {}),
     ...(nextStatus === "approved" ? {
       approvedAt: serverTimestamp(),
       approvedBy: adminId,
+      approvedByName: adminName ?? null,
+      approvedByEmail: adminEmail ?? null,
       suspendedAt: null,
       suspendedBy: null,
       suspensionReason: null,
+      rejectionReason: null,
+      resubmissionReason: null,
     } : {}),
     updatedAt:
       serverTimestamp(),

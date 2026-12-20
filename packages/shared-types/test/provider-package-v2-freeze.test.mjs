@@ -18,10 +18,12 @@ test("Phase 1 definitions preserve the frozen contract's exact fields and unions
   // F2 explicitly adds this optional field to the canonical interfaces. Keep
   // every frozen member/union exact; permit only this reviewed additive shape.
   const extensions = {
-    OfferV2: ["foodChoiceGroups?:FoodChoiceGroupV2[];"],
+    OfferV2: ["foodChoiceGroups?:FoodChoiceGroupV2[];", "maxDropOffOrderQuantity?:number;"],
     PackageEditorProgressV2: ["foodChoiceGroups?:FoodChoiceGroupV2[];",
       "offerStructure?:'fixed'|'customizable'|'individual';", "packageStyle?:string;",
-      "individualFoodItems?:IndividualFoodItemV2[];", "individualFoodDraft?:IndividualFoodDraftV2;"],
+      "individualFoodItems?:IndividualFoodItemV2[];", "individualFoodDraft?:IndividualFoodDraftV2;",
+      "privateOccasionLabels?:string[];", "maxDropOffOrderQuantityText?:string;",
+      "fullPaymentAllowed?:boolean;", "customAmountAllowed?:boolean;"],
   };
   const definitions = new Map(actual.statements.filter((s) => s.name).map((statement) => {
     let node = statement;
@@ -38,7 +40,7 @@ test("Phase 1 definitions preserve the frozen contract's exact fields and unions
       assert.ok(ts.isIntersectionTypeNode(statement.type));
       const extension = statement.type.types.at(-1);
       assert.equal(normalize(extension, actual),
-        "{offerStructure?:'fixed'|'customizable'|'individual';packageStyle?:string;}");
+        "{offerStructure?:'fixed'|'customizable'|'individual';packageStyle?:string;privateOccasionLabels?:string[];}");
       node = ts.factory.updateTypeAliasDeclaration(statement, statement.modifiers, statement.name,
         statement.typeParameters, ts.factory.createIntersectionTypeNode(statement.type.types.slice(0,-1)));
     }

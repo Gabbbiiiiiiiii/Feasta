@@ -242,6 +242,11 @@ export function ProviderCompletedBookingsReport({
     }
   }
 
+  const hasUnappliedFilterChanges = useMemo(
+    () => JSON.stringify(draftFilters) !== JSON.stringify(payload.filters),
+    [draftFilters, payload.filters],
+  );
+
   const exportingLabel =
     exportingFormat === "excel"
       ? "Exporting Excel..."
@@ -385,7 +390,7 @@ export function ProviderCompletedBookingsReport({
             onToggle={() => setAmountsVisible((current) => !current)}
           />
           <ReportExportMenu
-            disabled={loading || Boolean(error)}
+            disabled={loading || Boolean(error) || hasUnappliedFilterChanges}
             exportingLabel={exportingLabel}
             onExportExcel={() => {
               void handleExportExcel();
@@ -399,7 +404,7 @@ export function ProviderCompletedBookingsReport({
             type="button"
             variant="secondary"
             size="compact"
-            disabled={loading || Boolean(error)}
+            disabled={loading || Boolean(error) || hasUnappliedFilterChanges}
             onClick={handlePrintValues}
           >
             <Printer aria-hidden="true" className="size-4" />
@@ -420,6 +425,15 @@ export function ProviderCompletedBookingsReport({
         endDateLabel="To event date"
         ariaLabel="Completed bookings report filters"
       />
+
+      {hasUnappliedFilterChanges ? (
+        <p
+          role="status"
+          className="rounded-xl border border-warning/30 bg-warning-subtle/50 px-4 py-2.5 text-xs font-medium text-foreground"
+        >
+          Filter changes have not been applied yet. Apply your filters before exporting or printing.
+        </p>
+      ) : null}
 
       {validationError ? (
         <div

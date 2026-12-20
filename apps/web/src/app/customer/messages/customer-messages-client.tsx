@@ -3,10 +3,13 @@
 import {
   ArrowLeft,
   Building2,
+  ExternalLink,
+  Info,
   MessageSquareText,
   RefreshCw,
   Send,
 } from "lucide-react";
+import Link from "next/link";
 import {usePathname, useRouter} from "next/navigation";
 import {
   useCallback,
@@ -499,6 +502,26 @@ export function CustomerMessagesClient({
                   router.replace(pathname, {scroll: false});
                 }}
               />
+              <div
+                role="note"
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-info-subtle/40 px-4 py-2 text-xs text-muted-foreground sm:px-6"
+              >
+                <p className="flex min-w-0 flex-1 items-start gap-2">
+                  <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-info" />
+                  <span>
+                    Messages are for coordination only. Schedule, venue, or cancellation changes must be submitted through formal booking actions.
+                  </span>
+                </p>
+                {selectedRoom.context.mainEventId ? (
+                  <Link
+                    href={`/customer/bookings/${encodeURIComponent(selectedRoom.context.mainEventId)}`}
+                    className="inline-flex shrink-0 items-center gap-1 font-bold text-primary-strong underline-offset-2 hover:underline"
+                  >
+                    Open booking
+                    <ExternalLink aria-hidden="true" className="size-3" />
+                  </Link>
+                ) : null}
+              </div>
               <div
                 ref={messageViewport}
                 aria-label={`Messages with ${selectedRoom.context.providerBusinessName}`}

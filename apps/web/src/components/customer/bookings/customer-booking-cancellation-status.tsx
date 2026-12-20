@@ -121,6 +121,21 @@ function CustomerBookingCancellationStatus({
       <div className="grid gap-1 text-xs leading-5 text-muted-foreground">
         <p>{status.description}</p>
         <p className="font-semibold text-foreground">Next step: {status.nextStep}</p>
+        {cancellation.cancellationRequestId ? (
+          <p className="font-mono text-[11px] text-muted-foreground">
+            Reference: {cancellation.cancellationRequestId}
+          </p>
+        ) : null}
+        {cancellation.reason ? (
+          <p>
+            <strong className="text-foreground">Your reason:</strong> {cancellation.reason}
+          </p>
+        ) : null}
+        {cancellation.decisionReason ? (
+          <p className="rounded-lg border border-destructive/20 bg-destructive-subtle/40 px-2.5 py-1.5 text-foreground">
+            <strong>Review decision note:</strong> {cancellation.decisionReason}
+          </p>
+        ) : null}
       </div>
       <div className="rounded-lg border border-info/15 bg-card/75 p-3">
         <p className="text-sm font-bold">{refund.title}</p>
@@ -130,7 +145,9 @@ function CustomerBookingCancellationStatus({
         ) : null}
       </div>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-info/15 pt-2.5 text-xs text-muted-foreground">
-        <span>Updated {formatBookingDateTime(cancellation.updatedAt)}</span>
+        <span>
+          Submitted {formatBookingDateTime(cancellation.submittedAt)} · Updated {formatBookingDateTime(cancellation.updatedAt)}
+        </span>
         <Button variant="secondary" size="compact" onClick={() => void loadStatus(true)}>
           <RefreshCcw aria-hidden="true" className="size-4" />
           Refresh status

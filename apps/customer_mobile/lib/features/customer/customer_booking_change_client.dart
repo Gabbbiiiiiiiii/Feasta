@@ -46,8 +46,12 @@ class BookingChangeRequestModel {
     required this.changedFields,
     required this.previousDetails,
     required this.requestedDetails,
+    this.customerName,
     this.declineReason,
     this.providerNote,
+    this.reviewedBy,
+    this.reviewedByName,
+    this.updatedBookingStatus,
     this.submittedAt,
     this.reviewedAt,
   });
@@ -61,8 +65,12 @@ class BookingChangeRequestModel {
   final List<String> changedFields;
   final BookingChangeScheduleDetails previousDetails;
   final BookingChangeScheduleDetails requestedDetails;
+  final String? customerName;
   final String? declineReason;
   final String? providerNote;
+  final String? reviewedBy;
+  final String? reviewedByName;
+  final String? updatedBookingStatus;
   final String? submittedAt;
   final String? reviewedAt;
 
@@ -86,8 +94,12 @@ class BookingChangeRequestModel {
       requestedDetails: BookingChangeScheduleDetails.fromMap(
         _asMap(map['requestedDetails']),
       ),
+      customerName: _optionalString(map['customerName']),
       declineReason: _optionalString(map['declineReason']),
       providerNote: _optionalString(map['providerNote']),
+      reviewedBy: _optionalString(map['reviewedBy']),
+      reviewedByName: _optionalString(map['reviewedByName']),
+      updatedBookingStatus: _optionalString(map['updatedBookingStatus']),
       submittedAt: _optionalString(map['submittedAt']),
       reviewedAt: _optionalString(map['reviewedAt']),
     );
@@ -112,6 +124,7 @@ class BookingChangeStatusModel {
     required this.providerServiceAreas,
     required this.activeRequest,
     required this.latestRequest,
+    this.history = const [],
   });
 
   final String providerRequestId;
@@ -130,10 +143,12 @@ class BookingChangeStatusModel {
   final List<String> providerServiceAreas;
   final BookingChangeRequestModel? activeRequest;
   final BookingChangeRequestModel? latestRequest;
+  final List<BookingChangeRequestModel> history;
 
   factory BookingChangeStatusModel.fromMap(Map<String, dynamic> map) {
     final activeRaw = map['activeRequest'];
     final latestRaw = map['latestRequest'];
+    final historyRaw = map['history'];
     return BookingChangeStatusModel(
       providerRequestId: (map['providerRequestId'] ?? '').toString().trim(),
       mainEventId: (map['mainEventId'] ?? '').toString().trim(),
@@ -162,6 +177,12 @@ class BookingChangeStatusModel {
       latestRequest: latestRaw is Map
           ? BookingChangeRequestModel.fromMap(_asMap(latestRaw))
           : null,
+      history: historyRaw is List
+          ? historyRaw
+                .whereType<Map<dynamic, dynamic>>()
+                .map((entry) => BookingChangeRequestModel.fromMap(_asMap(entry)))
+                .toList()
+          : const [],
     );
   }
 }

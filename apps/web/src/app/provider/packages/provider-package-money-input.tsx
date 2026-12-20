@@ -19,8 +19,8 @@ export function ProviderPackageMoneyInput({value, error, disabled, onChange, rea
   const composing = useRef(false);
   const selection = useRef({start: 0, end: 0});
   const [compositionText, setCompositionText] = useState<string | null>(null);
-  const validation = error || (value !== "" && packageMoneyCentavos(value) === null
-    ? "Enter a price from PHP 0.00 to PHP 10,000,000.00 with at most two decimal places." : undefined);
+  const validation = error || (value !== "" && (packageMoneyCentavos(value) === null || packageMoneyCentavos(value) === 0)
+    ? "Enter a price greater than PHP 0.00 up to PHP 10,000,000.00 with at most two decimal places." : undefined);
 
   function rememberSelection(element: HTMLInputElement) {
     selection.current = {start: element.selectionStart ?? 0, end: element.selectionEnd ?? 0};

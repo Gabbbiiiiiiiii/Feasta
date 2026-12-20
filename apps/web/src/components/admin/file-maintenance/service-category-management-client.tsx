@@ -53,6 +53,10 @@ import {
   FileMaintenanceRecordActions,
   type FileMaintenanceLifecycleAction,
 } from "@/components/admin/file-maintenance/file-maintenance-record-actions";
+import {
+  normalizeMasterRecordLookupName,
+  validateMasterRecordName,
+} from "@/lib/validation/master-record-validation";
 
 type Props = {
   categories: AdminServiceCategory[];
@@ -225,14 +229,53 @@ function ServiceCategoryManagementClient({
   ) => {
     event.preventDefault();
 
+    const nameError = validateMasterRecordName(
+      draft.name,
+      "Service category name",
+      2,
+      100,
+    );
+
+    if (nameError) {
+      setFormError(nameError);
+      return;
+    }
+
     const name =
       draft.name.trim().replace(/\s+/g, " ");
+    const normalizedLookup =
+      normalizeMasterRecordLookupName(name);
 
-    if (name.length < 2 || name.length > 100) {
+    const hasDuplicateName = categories.some(
+      (category) =>
+        category.code !== editing?.code &&
+        normalizeMasterRecordLookupName(category.name) === normalizedLookup,
+    );
+
+    if (hasDuplicateName) {
       setFormError(
-        "Enter a service category name between 2 and 100 characters.",
+        "A service category with this name already exists.",
       );
       return;
+    }
+
+    if (!editing) {
+      const candidateCode =
+        normalizeServiceCategoryCode(name);
+
+      if (candidateCode.length < 2) {
+        setFormError(
+          "Enter a name with at least 2 letters or numbers to generate a valid category code.",
+        );
+        return;
+      }
+
+      if (categories.some((category) => category.code === candidateCode)) {
+        setFormError(
+          "A service category with this code already exists.",
+        );
+        return;
+      }
     }
 
     setFormError(undefined);
@@ -300,9 +343,9 @@ function ServiceCategoryManagementClient({
           const code =
             normalizeServiceCategoryCode(name);
 
-          if (!code) {
+          if (code.length < 2) {
             setFormError(
-              "Enter a name that can generate a valid service category code.",
+              "Enter a name with at least 2 letters or numbers to generate a valid category code.",
             );
             return;
           }
@@ -445,7 +488,7 @@ function ServiceCategoryManagementClient({
               Service categories
             </h2>
             <p className="mt-1.5 max-w-3xl text-sm text-muted-foreground">
-              Manage the service categories providers can select across FEASTA. Inactive categories remain available for existing records but cannot be newly selected.
+              Manage the service categories providers can select across FEASTA. Inactive categories cannot be newly selected, while historical transactions remain preserved. Categories assigned to active providers or live services must be reassigned before deactivating.
             </p>
           </div>
           <Button onClick={openCreate}>
@@ -460,7 +503,7 @@ function ServiceCategoryManagementClient({
         <PageHeading
           eyebrow="File Maintenance"
           title="Service Categories"
-          description="Manage the service categories providers can select across FEASTA. Inactive categories remain available for existing records but cannot be newly selected."
+          description="Manage the service categories providers can select across FEASTA. Inactive categories cannot be newly selected, while historical transactions remain preserved. Categories assigned to active providers or live services must be reassigned before deactivating."
           actions={
             <Button onClick={openCreate}>
               <Plus
@@ -920,7 +963,7 @@ function confirmationDescription(
 
   switch (action) {
     case "discontinue":
-      return `${category.name} will no longer be available for new provider selections or category changes. Existing records will remain unchanged.`;
+      return `${category.name} will no longer be available for new provider selections or category changes while historical transactions remain preserved. Deactivation is allowed only when no active provider, live service, or live package is assigned to this category.`;
 
     case "reactivate":
       return `${category.name} will become available for new provider selections again.`;

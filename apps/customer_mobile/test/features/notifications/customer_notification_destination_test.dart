@@ -45,7 +45,15 @@ void main() {
           relatedCollection: 'payments',
           relatedId: 'payment_123',
         )?.kind,
-        CustomerNotificationDestinationKind.bookingsList,
+        CustomerNotificationDestinationKind.paymentHistory,
+      );
+      expect(
+        resolveCustomerNotificationDestination(
+          type: 'payment',
+          relatedCollection: 'providerRequests',
+          relatedId: 'provider_request_123',
+        )?.kind,
+        CustomerNotificationDestinationKind.paymentHistory,
       );
       expect(
         resolveCustomerNotificationDestination(

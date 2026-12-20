@@ -293,11 +293,7 @@ export const registerProvider = onCall(
     }
     const eventTypesSupported = input.serviceCategories === undefined
       ? optionalStringList(input.eventTypesSupported, "eventTypesSupported")
-      : optionalEnumList(
-          input.eventTypesSupported,
-          "eventTypesSupported",
-          PROVIDER_EVENT_TYPES,
-        );
+      : await optionalSupportedEventTypes(input.eventTypesSupported);
     const maxServiceDistanceKm = optionalNumber(
       input.maxServiceDistanceKm,
       "maxServiceDistanceKm",
@@ -1066,6 +1062,58 @@ function requireProviderRegistrationConsent(
       "Accept the required Terms and Privacy Policy before completing provider setup.",
     );
   }
+}
+
+const CANONICAL_OCCASION_ID_PATTERN = /^[a-z][a-z0-9_]{1,63}$/u;
+
+async function optionalSupportedEventTypes(
+  value: unknown,
+): Promise<string[]> {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 50) {
+    throw new HttpsError(
+      "invalid-argument",
+      "eventTypesSupported must be a list of up to 50 valid event types.",
+    );
+  }
+  const normalized: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new HttpsError(
+        "invalid-argument",
+        "eventTypesSupported contains an invalid event type.",
+      );
+    }
+    const candidate = item.trim();
+    if (!CANONICAL_OCCASION_ID_PATTERN.test(candidate)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "eventTypesSupported contains an unsupported event type.",
+      );
+    }
+    if (!normalized.includes(candidate)) {
+      normalized.push(candidate);
+    }
+  }
+  const dynamicIds = normalized.filter(
+    (id) => !(PROVIDER_EVENT_TYPES as readonly string[]).includes(id),
+  );
+  if (dynamicIds.length > 0) {
+    const snapshots = await Promise.all(
+      dynamicIds.map((id) => db.collection("occasions").doc(id).get()),
+    );
+    const invalidIndex = snapshots.findIndex((snap) => {
+      const data = snap.data();
+      return !snap.exists || data?.active !== true || data?.moderationState !== "approved";
+    });
+    if (invalidIndex >= 0) {
+      throw new HttpsError(
+        "invalid-argument",
+        `Event type "${dynamicIds[invalidIndex]}" is unavailable or inactive.`,
+      );
+    }
+  }
+  return normalized;
 }
 
 function optionalStringList(value: unknown, field: string): string[] {

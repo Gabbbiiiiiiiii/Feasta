@@ -1,6 +1,5 @@
 import type {
   ProviderBusinessRegistrationType,
-  ProviderEventType,
   ProviderServiceType,
   ServiceCategoryCode,
 } from "@feasta/shared-types";
@@ -23,7 +22,7 @@ export type ProviderBusinessProfile = {
   primaryServiceCategory: ServiceCategoryCode | null;
   serviceCategories: readonly ServiceCategoryCode[];
   serviceAreas: readonly string[];
-  eventTypesSupported: readonly ProviderEventType[];
+  eventTypesSupported: readonly string[];
   maxServiceDistanceKm: number | null;
   logo: ProviderBusinessMedia | null;
   coverImage: ProviderBusinessMedia | null;

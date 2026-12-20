@@ -290,6 +290,10 @@ function CustomerBookingDetailContent({
                     <CustomerBookingChangeStatus
                       providerRequestId={request.providerRequestId}
                       requestStatus={request.status}
+                      hasChangeHistory={Boolean(
+                        (request.rescheduleCount ?? 0) > 0 ||
+                        request.latestChangeRequestStatus,
+                      )}
                       refreshToken={changeRefreshTokens[request.providerRequestId] ?? 0}
                       triggerId={`${cancellationTriggerPrefix}-change-${index}`}
                       canMessageProvider={canMessageProviderRequest(request, booking)}

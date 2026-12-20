@@ -12,6 +12,7 @@ import {
   MIN_BALANCE_DUE_DAYS_BEFORE_EVENT,
   MIN_DEPOSIT_RATE_BPS,
   PACKAGE_PAYMENT_POLICIES,
+  PLATFORM_COMMISSION_MODEL_CUSTOMER_PAID_FLAT_V1,
   PLATFORM_COMMISSION_MODEL_TIERED_CAPPED_2PCT_V1,
   TAX_REGISTRATION_STATUSES,
   TIERED_COMMISSION_ABSOLUTE_CAP_CENTAVOS,
@@ -305,16 +306,23 @@ test(
 );
 
 test(
-  "defaults model 2 percent tiered capped commission and 12 percent VAT",
+  "defaults model 0.20 percent customer-paid flat fee and 12 percent VAT",
   () => {
     assert.equal(
       DEFAULT_PLATFORM_COMMISSION_RATE_BPS,
-      200,
+      20,
     );
 
     assert.equal(
       DEFAULT_PLATFORM_COMMISSION_MODEL,
-      PLATFORM_COMMISSION_MODEL_TIERED_CAPPED_2PCT_V1,
+      PLATFORM_COMMISSION_MODEL_CUSTOMER_PAID_FLAT_V1,
+    );
+
+    assert.equal(
+      parsePlatformCommissionModel(
+        PLATFORM_COMMISSION_MODEL_CUSTOMER_PAID_FLAT_V1,
+      ),
+      PLATFORM_COMMISSION_MODEL_CUSTOMER_PAID_FLAT_V1,
     );
 
     assert.equal(
@@ -360,6 +368,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         500_000,
+        200,
       ),
       10_000,
     );
@@ -367,6 +376,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         1_000_000,
+        200,
       ),
       20_000,
     );
@@ -374,6 +384,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         2_500_000,
+        200,
       ),
       TIERED_COMMISSION_STANDARD_CAP_CENTAVOS,
     );
@@ -381,6 +392,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         2_500_001,
+        200,
       ),
       TIERED_COMMISSION_STANDARD_CAP_CENTAVOS,
     );
@@ -388,6 +400,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         4_000_000,
+        200,
       ),
       TIERED_COMMISSION_STANDARD_CAP_CENTAVOS,
     );
@@ -395,6 +408,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         7_500_000,
+        200,
       ),
       TIERED_COMMISSION_STANDARD_CAP_CENTAVOS,
     );
@@ -402,6 +416,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         8_000_000,
+        200,
       ),
       60_000,
     );
@@ -409,6 +424,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         8_750_000,
+        200,
       ),
       75_000,
     );
@@ -416,6 +432,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         9_950_000,
+        200,
       ),
       99_000,
     );
@@ -423,6 +440,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         10_000_000,
+        200,
       ),
       TIERED_COMMISSION_ABSOLUTE_CAP_CENTAVOS,
     );
@@ -430,6 +448,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         15_000_000,
+        200,
       ),
       TIERED_COMMISSION_ABSOLUTE_CAP_CENTAVOS,
     );
@@ -437,6 +456,7 @@ test(
     assert.equal(
       computeTieredCappedCommissionInCentavos(
         -1,
+        200,
       ),
       null,
     );

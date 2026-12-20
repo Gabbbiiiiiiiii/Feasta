@@ -33,7 +33,9 @@ import {
   serverTimestamp,
 } from "../shared/timestamps.js";
 import {
+  normalizeMasterRecordLookupName,
   requireObject,
+  requireSafeMasterRecordName,
   requireString,
 } from "../shared/validation.js";
 
@@ -85,14 +87,14 @@ function requireCategoryCode(
 function requireCategoryName(
   value: unknown,
 ): string {
-  return requireString(
+  return requireSafeMasterRecordName(
     value,
-    "name",
+    "Service category name",
     {
       minLength: 2,
       maxLength: 100,
     },
-  ).trim();
+  );
 }
 
 function requireCategoryServiceType(
@@ -275,17 +277,17 @@ async function categoryUsageCounts(
     transaction.get(
       db.collection("providers")
         .where("providerCategory", "==", code)
-        .limit(5),
+        .limit(50),
     ),
     transaction.get(
       db.collection("addons")
         .where("category", "==", code)
-        .limit(5),
+        .limit(50),
     ),
     transaction.get(
       db.collection("packages")
         .where("serviceCategoryCode", "==", code)
-        .limit(5),
+        .limit(50),
     ),
   ]);
 
@@ -343,18 +345,34 @@ export const createServiceCategory = onCall(
       serviceType,
       capacityCapabilities,
       status: "active",
-      sortName: name.toLowerCase(),
+      sortName: normalizeMasterRecordLookupName(name),
     };
 
     await db.runTransaction(
       async (transaction) => {
-        const snapshot =
-          await transaction.get(reference);
+        const [snapshot, allCategories] = await Promise.all([
+          transaction.get(reference),
+          transaction.get(db.collection(COLLECTION)),
+        ]);
 
         if (snapshot.exists) {
           throw new HttpsError(
             "already-exists",
             "A service category with this code already exists.",
+          );
+        }
+
+        const duplicateName = allCategories.docs.some((doc) => {
+          if (doc.id === code) return false;
+          const existingName = doc.data()?.name;
+          return typeof existingName === "string" &&
+            normalizeMasterRecordLookupName(existingName) === category.sortName;
+        });
+
+        if (duplicateName) {
+          throw new HttpsError(
+            "already-exists",
+            "A service category with this name already exists.",
           );
         }
 
@@ -421,13 +439,32 @@ export const updateServiceCategory = onCall(
 
     await db.runTransaction(
       async (transaction) => {
-        const snapshot =
-          await transaction.get(reference);
+        const [snapshot, allCategories] = await Promise.all([
+          transaction.get(reference),
+          transaction.get(db.collection(COLLECTION)),
+        ]);
 
         if (!snapshot.exists) {
           throw new HttpsError(
             "not-found",
             "The service category was not found.",
+          );
+        }
+
+        const normalizedSortName =
+          normalizeMasterRecordLookupName(name);
+
+        const duplicateName = allCategories.docs.some((doc) => {
+          if (doc.id === code) return false;
+          const existingName = doc.data()?.name;
+          return typeof existingName === "string" &&
+            normalizeMasterRecordLookupName(existingName) === normalizedSortName;
+        });
+
+        if (duplicateName) {
+          throw new HttpsError(
+            "already-exists",
+            "A service category with this name already exists.",
           );
         }
 
@@ -469,7 +506,7 @@ export const updateServiceCategory = onCall(
           name,
           serviceType,
           capacityCapabilities,
-          sortName: name.toLowerCase(),
+          sortName: normalizedSortName,
         };
 
         transaction.update(
@@ -548,7 +585,12 @@ async function changeCategoryStatus(
         );
 
       if (before.status === nextStatus) {
-        return;
+        throw new HttpsError(
+          "failed-precondition",
+          nextStatus === "active"
+            ? "This service category is already active."
+            : "This service category is already inactive.",
+        );
       }
 
       if (nextStatus === "discontinued") {

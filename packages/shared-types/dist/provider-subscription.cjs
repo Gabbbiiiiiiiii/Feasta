@@ -782,22 +782,57 @@ function validateSubscriptionBillingDefaults(input) {
     }
     return null;
 }
+const SUBSCRIPTION_UNSAFE_CONTROL_PATTERN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\uFFFD]/u;
+const SUBSCRIPTION_ANGLE_BRACKET_PATTERN = /[<>]/u;
+const SUBSCRIPTION_HTML_TAG_PATTERN = /(?:<\/?[a-zA-Z!/?][^>]*>|javascript\s*:)/iu;
+const SUBSCRIPTION_ALPHANUMERIC_PATTERN = /[\p{L}\p{N}]/u;
+const MAX_SUBSCRIPTION_PRICE_IN_CENTAVOS = 1_000_000_000;
+function normalizeSubscriptionLookupName(value) {
+    return value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+}
 function validateSubscriptionPlanInput(input, existingPlans, mode) {
     const planId = typeof input.planId === "string" ? input.planId.trim() : "";
     if (!exports.SUBSCRIPTION_PLAN_ID_PATTERN.test(planId)) {
         return "Plan ID must be 2–40 lowercase letters, numbers, hyphens, or underscores.";
     }
-    const name = typeof input.name === "string" ? input.name.trim() : "";
+    const rawName = typeof input.name === "string" ? input.name : "";
+    if (SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(rawName)) {
+        return "Plan name contains invalid control or invisible characters.";
+    }
+    const name = rawName.trim().replace(/\s+/gu, " ");
     if (name.length < 2 || name.length > 40) {
         return "Plan name must be between 2 and 40 characters.";
     }
-    const tagline = typeof input.tagline === "string" ? input.tagline.trim() : "";
+    if (SUBSCRIPTION_ANGLE_BRACKET_PATTERN.test(name)) {
+        return "Plan name cannot contain angle brackets (< or >).";
+    }
+    if (!SUBSCRIPTION_ALPHANUMERIC_PATTERN.test(name)) {
+        return "Plan name must include at least one letter or number.";
+    }
+    const rawTagline = typeof input.tagline === "string" ? input.tagline : "";
+    if (SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(rawTagline)) {
+        return "Plan tagline contains invalid control or invisible characters.";
+    }
+    const tagline = rawTagline.trim().replace(/\s+/gu, " ");
     if (tagline.length < 2 || tagline.length > 80) {
         return "Plan tagline must be between 2 and 80 characters.";
     }
-    const description = typeof input.description === "string" ? input.description.trim() : "";
+    if (SUBSCRIPTION_ANGLE_BRACKET_PATTERN.test(tagline)) {
+        return "Plan tagline cannot contain angle brackets (< or >).";
+    }
+    if (!SUBSCRIPTION_ALPHANUMERIC_PATTERN.test(tagline)) {
+        return "Plan tagline must include at least one letter or number.";
+    }
+    const rawDescription = typeof input.description === "string" ? input.description : "";
+    if (SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(rawDescription.replace(/\r\n|\n/gu, ""))) {
+        return "Plan description contains invalid control or invisible characters.";
+    }
+    const description = rawDescription.trim();
     if (description.length > 180) {
         return "Plan description must be 180 characters or fewer.";
+    }
+    if (SUBSCRIPTION_HTML_TAG_PATTERN.test(description)) {
+        return "Plan description cannot contain HTML tags or script content.";
     }
     const existingTarget = existingPlans.find((plan) => plan.planId === planId);
     if (mode === "create") {
@@ -818,8 +853,9 @@ function validateSubscriptionPlanInput(input, existingPlans, mode) {
     else if (!existingTarget) {
         return `Subscription plan "${planId}" was not found.`;
     }
-    const normalizedName = name.toLowerCase();
-    const duplicateName = existingPlans.find((plan) => plan.planId !== planId && plan.name.trim().toLowerCase() === normalizedName);
+    const normalizedName = normalizeSubscriptionLookupName(name);
+    const duplicateName = existingPlans.find((plan) => plan.planId !== planId &&
+        normalizeSubscriptionLookupName(plan.name) === normalizedName);
     if (duplicateName) {
         return `A subscription plan named "${name}" already exists.`;
     }
@@ -831,8 +867,8 @@ function validateSubscriptionPlanInput(input, existingPlans, mode) {
     }
     if (isFreeBase) {
         if (!Number.isSafeInteger(input.priceInCentavos) ||
-            input.priceInCentavos < 0) {
-            return "Basic price must be a non-negative centavo amount.";
+            input.priceInCentavos !== 0) {
+            return "Basic free plan price must be ₱0.";
         }
         if (input.maxPublishedPackages === null ||
             !Number.isSafeInteger(input.maxPublishedPackages) ||
@@ -849,13 +885,14 @@ function validateSubscriptionPlanInput(input, existingPlans, mode) {
     }
     else {
         if (!Number.isSafeInteger(input.priceInCentavos) ||
-            input.priceInCentavos <= 0) {
-            return "Paid plan monthly price must be greater than ₱0.";
+            input.priceInCentavos <= 0 ||
+            input.priceInCentavos > MAX_SUBSCRIPTION_PRICE_IN_CENTAVOS) {
+            return "Paid plan monthly price must be between ₱0.01 and ₱10,000,000.";
         }
         if (input.introPriceInCentavos !== null) {
             if (!Number.isSafeInteger(input.introPriceInCentavos) ||
-                input.introPriceInCentavos < 0) {
-                return "First-month intro price must be a non-negative centavo amount.";
+                input.introPriceInCentavos <= 0) {
+                return "First-month intro price must be greater than ₱0, or left blank.";
             }
             if (input.introPriceInCentavos > input.priceInCentavos) {
                 return "First-month intro price cannot exceed the regular monthly price.";
@@ -893,9 +930,17 @@ function validateSubscriptionPlanInput(input, existingPlans, mode) {
         input.displayOrder > 999) {
         return "Display order must be a whole number between 0 and 999.";
     }
-    if (typeof input.badgeLabel === "string" &&
-        input.badgeLabel.trim().length > 32) {
-        return "Badge label must be 32 characters or fewer.";
+    if (typeof input.badgeLabel === "string") {
+        if (SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(input.badgeLabel)) {
+            return "Badge label contains invalid control or invisible characters.";
+        }
+        const cleanBadge = input.badgeLabel.trim();
+        if (cleanBadge.length > 32) {
+            return "Badge label must be 32 characters or fewer.";
+        }
+        if (cleanBadge.length > 0 && SUBSCRIPTION_ANGLE_BRACKET_PATTERN.test(cleanBadge)) {
+            return "Badge label cannot contain angle brackets (< or >).";
+        }
     }
     if (input.customHighlights !== undefined) {
         if (!Array.isArray(input.customHighlights)) {

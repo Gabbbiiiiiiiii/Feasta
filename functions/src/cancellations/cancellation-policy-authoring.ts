@@ -204,6 +204,7 @@ async function saveAdminDefaultPolicy(input: {
             defaultCutoffHoursBeforeEvent: current.defaultCutoffHoursBeforeEvent,
             minCutoffHoursBeforeEvent: current.minCutoffHoursBeforeEvent,
             maxCutoffHoursBeforeEvent: current.maxCutoffHoursBeforeEvent,
+            guidanceNote: current.guidanceNote,
           }
         : null,
       after: {
@@ -211,6 +212,7 @@ async function saveAdminDefaultPolicy(input: {
         defaultCutoffHoursBeforeEvent: input.draft.defaultCutoffHoursBeforeEvent,
         minCutoffHoursBeforeEvent: input.draft.minCutoffHoursBeforeEvent,
         maxCutoffHoursBeforeEvent: input.draft.maxCutoffHoursBeforeEvent,
+        guidanceNote: input.draft.guidanceNote,
       },
     });
 

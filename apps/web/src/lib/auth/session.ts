@@ -9,12 +9,10 @@ import {
 
 import {
   PROVIDER_AGREEMENT_VERSION,
-  PROVIDER_EVENT_TYPES,
   PROVIDER_OPERATING_DAYS,
   isServiceCategoryCode,
   parseProviderServiceType,
   verificationDocumentsSatisfyPolicy,
-  type ProviderEventType,
   type ProviderOperatingDay,
   type ServiceCategoryCode,
   type UserRole,
@@ -623,10 +621,9 @@ export async function loadProviderOnboardingDraft(
       Number.isFinite(draft.maxServiceDistanceKm)
         ? draft.maxServiceDistanceKm
         : null,
-    eventTypesSupported: enumList(
+    eventTypesSupported: canonicalEventTypeList(
       draft.eventTypesSupported,
-      PROVIDER_EVENT_TYPES,
-    ) as ProviderEventType[],
+    ),
     minGuestsPerEvent: integer(draft.minGuestsPerEvent, 1),
     maxGuestsPerEvent: integer(draft.maxGuestsPerEvent, 0),
     acceptsMultipleEventsPerDay:
@@ -916,10 +913,9 @@ export async function loadProviderOnboardingReview(
         : null,
 
     eventTypesSupported:
-      enumList(
+      canonicalEventTypeList(
         provider.eventTypesSupported,
-        PROVIDER_EVENT_TYPES,
-      ) as ProviderEventType[],
+      ),
 
     minGuestsPerEvent:
       integer(
@@ -1217,6 +1213,20 @@ export async function loadTrustedAccountContext(
 
 export function homeForAccount(account: SessionUser): string {
   return accountHomePath(account.role);
+}
+
+function canonicalEventTypeList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const results: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const candidate = item.trim();
+    if (/^[a-z][a-z0-9_]{1,63}$/u.test(candidate) && !results.includes(candidate)) {
+      results.push(candidate);
+    }
+    if (results.length >= 50) break;
+  }
+  return results;
 }
 
 async function synchronizeTrustedAuthFields(input: {

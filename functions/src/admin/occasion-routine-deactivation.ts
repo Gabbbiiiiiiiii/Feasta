@@ -287,6 +287,24 @@ export async function deactivateRoutineOccasion(
       galleryWithdrawalLedger: [],
       createdAt: now,
     });
+    tx.create(db.collection("adminLogs").doc(`occasion_deactivate_${id}`), {
+      actorId: actorUid,
+      actorRole: "admin",
+      action: "occasion_deactivated",
+      targetCollection: "occasions",
+      targetId: input.occasionId,
+      reason: input.reason,
+      source: "cloud_function",
+      before: {active: true, revision: occasion.revision},
+      after: {active: false, revision: result.occasionRevision},
+      metadata: {
+        operationId: id,
+        beforeCatalogRevision: catalog.revision,
+        afterCatalogRevision: result.catalogRevision,
+        refreshedPackageCount: refreshedPackageIds.length,
+      },
+      createdAt: now,
+    });
 
     return result;
   });

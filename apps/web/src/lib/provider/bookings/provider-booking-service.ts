@@ -32,7 +32,10 @@ import {requireApprovedProvider} from "@/lib/auth/session";
 import {adminDb} from "@/lib/firebase/admin";
 import {countFirestoreQuery} from "@/lib/firebase/count-query";
 import {computeTotalPages} from "@/lib/pagination";
-import {providerNetPesosFromRequestData} from "@/lib/provider/payments/provider-net-amount";
+import {
+  providerDownPaymentPesosFromRequestData,
+  providerNetPesosFromRequestData,
+} from "@/lib/provider/payments/provider-net-amount";
 
 import type {
   ProviderBooking,
@@ -541,13 +544,11 @@ function mapProviderBooking(
       null,
     requestedAmount: netMoney.providerNetPesos,
     acceptedAmount: request.acceptedAt ? netMoney.providerNetPesos : null,
-    downPaymentAmount: (() => {
-      const ratio =
-        acceptedGross > 0
-          ? nonNegativeMoney(request.downPaymentAmount) / acceptedGross
-          : 0;
-      return Math.round(netMoney.providerNetPesos * ratio * 100) / 100;
-    })(),
+    downPaymentAmount: providerDownPaymentPesosFromRequestData(
+      request,
+      acceptedGross,
+      nonNegativeMoney(request.downPaymentAmount),
+    ),
     paymentAmount: payment?.amount ?? null,
     providerNetAmount: netMoney.providerNetPesos,
     commissionAmount: netMoney.commissionPesos,

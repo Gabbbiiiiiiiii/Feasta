@@ -73,9 +73,28 @@ export const getProviderRequestChangeStatus = onCall(
       .limit(MAX_HISTORY_ITEMS)
       .get();
 
+    const fallbackCustomerName =
+      nonEmptyString(context.providerRequest.customerName) ??
+      nonEmptyString(context.mainEvent.customerName);
+    const currentBookingStatus = nonEmptyString(context.providerRequest.status);
+
     const history = historySnap.docs
       .map((doc) => projectBookingChangeRequest(doc.id, doc.data()))
-      .filter((item): item is BookingChangeRequestProjection => item !== null);
+      .filter((item): item is BookingChangeRequestProjection => item !== null)
+      .map((item) => ({
+        ...item,
+        customerName: item.customerName ?? fallbackCustomerName,
+        reviewedByName:
+          item.reviewedByName ??
+          (item.status === "approved" || item.status === "declined"
+            ? context.providerName
+            : null),
+        updatedBookingStatus:
+          item.updatedBookingStatus ??
+          (item.status === "approved" || item.status === "declined"
+            ? currentBookingStatus
+            : null),
+      }));
 
     const activeId = nonEmptyString(
       context.providerRequest.activeChangeRequestId,

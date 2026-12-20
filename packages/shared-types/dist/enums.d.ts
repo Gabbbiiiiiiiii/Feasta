@@ -13,6 +13,7 @@ export declare const PROVIDER_VERIFICATION_TRANSITIONS: {
     readonly rejected: readonly [];
     readonly suspended: readonly [];
 };
+export declare function isProviderVerificationTransitionAllowed(from: ProviderVerificationStatus, to: ProviderVerificationStatus, action?: string): boolean;
 export declare const VERIFICATION_DOCUMENT_STATUSES: readonly ["pending", "verified", "rejected", "expired"];
 export type VerificationDocumentStatus = (typeof VERIFICATION_DOCUMENT_STATUSES)[number];
 export declare const VERIFICATION_DOCUMENT_TYPES: readonly ["business_permit", "dti_registration", "bir_registration", "valid_id", "sanitary_permit", "mayors_permit", "other"];

@@ -594,6 +594,10 @@ export const publishProviderService = onCall(
       );
     }
 
+    const providerRef = db
+      .collection(COLLECTIONS.providers)
+      .doc(provider.id);
+
     const reference =
       db
         .collection(COLLECTIONS.addons)
@@ -601,10 +605,22 @@ export const publishProviderService = onCall(
 
     await db.runTransaction(
       async (transaction) => {
-        const snapshot =
-          await transaction.get(
-            reference,
+        const [providerSnapshot, snapshot] = await Promise.all([
+          transaction.get(providerRef),
+          transaction.get(reference),
+        ]);
+
+        const liveProviderData = providerSnapshot.data();
+        if (
+          !providerSnapshot.exists ||
+          liveProviderData?.ownerId !== actor.uid ||
+          !isApprovedProviderForOperations(liveProviderData)
+        ) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Your provider account must be approved and active before publishing event services.",
           );
+        }
 
         if (!snapshot.exists) {
           throw new HttpsError(

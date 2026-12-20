@@ -870,6 +870,16 @@ function mapProviderRequestDocument(
       hasExpires: data.expiresAt != null,
     }),
     cancellationCutoff: parseBookingCancellationCutoffView(data.cancellationPolicySnapshot),
+    eventDate: isoDateValue(data.eventDate),
+    eventTime: nullableString(data.eventTime),
+    eventEndTime: nullableString(data.eventEndTime),
+    rescheduleCount:
+      typeof data.rescheduleCount === "number" &&
+      Number.isSafeInteger(data.rescheduleCount) &&
+      data.rescheduleCount > 0
+        ? data.rescheduleCount
+        : 0,
+    latestChangeRequestStatus: nullableString(data.latestChangeRequestStatus),
     reviewStatus: "unavailable",
   };
 }

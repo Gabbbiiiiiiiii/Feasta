@@ -44,6 +44,7 @@ const cardActionPublishClass = [
   "transition-[border-color,background-color,color] duration-fast",
   "hover:border-primary hover:bg-primary hover:text-primary-foreground",
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+  "disabled:cursor-not-allowed disabled:border-feasta-border-soft disabled:bg-disabled disabled:text-muted-foreground disabled:opacity-70",
 ].join(" ");
 
 const cardActionDestructiveIconClass = [
@@ -66,6 +67,7 @@ const stretchedCardTriggerClass = [
 
 export function ProviderServiceCard({
   service,
+  providerApproved = true,
   categoryLabel,
   createsMediaPackages = false,
   needsGuestLimits,
@@ -76,6 +78,7 @@ export function ProviderServiceCard({
   onDelete,
 }: {
   service: ProviderService;
+  providerApproved?: boolean;
   categoryLabel: string;
   createsMediaPackages?: boolean;
   needsGuestLimits: boolean;
@@ -302,7 +305,14 @@ export function ProviderServiceCard({
               <button
                 type="button"
                 aria-label={`Publish ${service.name}`}
-                title={createsMediaPackages ? "Publish package" : "Publish service"}
+                disabled={!providerApproved}
+                title={
+                  !providerApproved
+                    ? "Available once your provider account is approved"
+                    : createsMediaPackages
+                      ? "Publish package"
+                      : "Publish service"
+                }
                 onClick={onPublish}
                 className={cn(cardActionPublishClass, "mr-auto")}
               >

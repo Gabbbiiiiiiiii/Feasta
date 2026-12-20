@@ -40,8 +40,11 @@ import {appCheckCallableOptions} from "../shared/function-options.js";
 import {enforceCallableRateLimit} from "../shared/rate-limit.js";
 import {serverTimestamp} from "../shared/timestamps.js";
 import {
+  normalizeMasterRecordLookupName,
   requireBoolean,
   requireObject,
+  requireSafeMasterRecordName,
+  requireSafeMasterRecordText,
   requireString,
 } from "../shared/validation.js";
 
@@ -107,13 +110,18 @@ function rejectDraftPublish(input: Record<string, unknown>): void {
 }
 
 function requireName(value: unknown, fieldName = "name"): string {
-  return requireString(value, fieldName, {minLength: 2, maxLength: 120}).trim();
+  return requireSafeMasterRecordName(
+    value,
+    fieldName === "name" ? "Document name" : fieldName,
+    {minLength: 2, maxLength: 120},
+  );
 }
 
 function requireDescription(value: unknown): string {
-  if (value === undefined || value === null) return "";
-  return requireString(value, "description", {minLength: 0, maxLength: 500})
-    .trim();
+  return requireSafeMasterRecordText(value, "Description", {
+    minLength: 0,
+    maxLength: 500,
+  });
 }
 
 async function requireActiveCategory(
@@ -154,7 +162,16 @@ function requireAgreementName(value: unknown): string {
   if (name.length < 2 || name.length > 120) {
     throw invalidAgreement("Enter an agreement name between 2 and 120 characters.");
   }
-  return name;
+  try {
+    return requireSafeMasterRecordName(name, "Agreement name", {
+      minLength: 2,
+      maxLength: 120,
+    });
+  } catch (error: unknown) {
+    throw invalidAgreement(
+      error instanceof Error ? error.message : "Enter a valid agreement name.",
+    );
+  }
 }
 
 function requireAgreementSummary(value: unknown): string {
@@ -162,11 +179,16 @@ function requireAgreementSummary(value: unknown): string {
   if (typeof value !== "string") {
     throw invalidAgreement("Summary must be 500 characters or fewer.");
   }
-  const summary = value.trim();
-  if (summary.length > 500) {
-    throw invalidAgreement("Summary must be 500 characters or fewer.");
+  try {
+    return requireSafeMasterRecordText(value, "Summary", {
+      minLength: 0,
+      maxLength: 500,
+    });
+  } catch (error: unknown) {
+    throw invalidAgreement(
+      error instanceof Error ? error.message : "Summary must be 500 characters or fewer.",
+    );
   }
-  return summary;
 }
 
 function requireVersion(value: unknown): string {
@@ -191,6 +213,7 @@ function requireRules(value: unknown): BusinessDocumentRule[] {
     );
   }
 
+  const seenSignatures = new Set<string>();
   return value.map((entry, index) => {
     const record = requireObject(entry, `rules.${index}`);
     if (record.effect !== "required" && record.effect !== "one_of") {
@@ -212,19 +235,46 @@ function requireRules(value: unknown): BusinessDocumentRule[] {
     const oneOfGroup = record.effect === "one_of" ?
       requireCode(record.oneOfGroup) :
       "";
+    const serviceTypes = requireServiceTypes(record.serviceTypes, index);
+    const serviceCategoryCodes = requireCodeList(
+      record.serviceCategoryCodes,
+      `rules.${index}.serviceCategoryCodes`,
+    );
+    const excludeServiceCategoryCodes = requireCodeList(
+      record.excludeServiceCategoryCodes,
+      `rules.${index}.excludeServiceCategoryCodes`,
+    );
+    const conflictingCategory = serviceCategoryCodes.find((categoryCode) =>
+      excludeServiceCategoryCodes.includes(categoryCode),
+    );
+    if (conflictingCategory) {
+      throw new HttpsError(
+        "invalid-argument",
+        `Rule ${index + 1} cannot both require and exclude the same service category (${conflictingCategory}).`,
+      );
+    }
+    const signature = JSON.stringify({
+      effect: record.effect,
+      oneOfGroup,
+      registrationScope: record.registrationScope,
+      serviceTypes: [...serviceTypes].sort(),
+      serviceCategoryCodes: [...serviceCategoryCodes].sort(),
+      excludeServiceCategoryCodes: [...excludeServiceCategoryCodes].sort(),
+    });
+    if (seenSignatures.has(signature)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Duplicate requirement rules are not allowed for the same business document.",
+      );
+    }
+    seenSignatures.add(signature);
     return {
       effect: record.effect,
       oneOfGroup,
       registrationScope: record.registrationScope,
-      serviceTypes: requireServiceTypes(record.serviceTypes, index),
-      serviceCategoryCodes: requireCodeList(
-        record.serviceCategoryCodes,
-        `rules.${index}.serviceCategoryCodes`,
-      ),
-      excludeServiceCategoryCodes: requireCodeList(
-        record.excludeServiceCategoryCodes,
-        `rules.${index}.excludeServiceCategoryCodes`,
-      ),
+      serviceTypes,
+      serviceCategoryCodes,
+      excludeServiceCategoryCodes,
     };
   });
 }
@@ -910,6 +960,34 @@ function requireSortOrder(value: unknown): number {
   return value;
 }
 
+async function requireReferencedServiceCategoriesExist(
+  transaction: FirebaseFirestore.Transaction,
+  rules: readonly BusinessDocumentRule[],
+): Promise<void> {
+  const referencedCodes = [
+    ...new Set(
+      rules.flatMap((rule) => [
+        ...rule.serviceCategoryCodes,
+        ...rule.excludeServiceCategoryCodes,
+      ]),
+    ),
+  ];
+  if (referencedCodes.length === 0) return;
+
+  const snapshots = await Promise.all(
+    referencedCodes.map((categoryCode) =>
+      transaction.get(db.collection("serviceCategories").doc(categoryCode)),
+    ),
+  );
+  const missingIndex = snapshots.findIndex((snap) => !snap.exists);
+  if (missingIndex >= 0) {
+    throw new HttpsError(
+      "invalid-argument",
+      `Service category "${referencedCodes[missingIndex]}" does not exist.`,
+    );
+  }
+}
+
 export const createBusinessDocumentType = onCall(
   appCheckCallableOptions,
   async (request) => {
@@ -921,14 +999,30 @@ export const createBusinessDocumentType = onCall(
     const reference = db.collection(BUSINESS_DOCUMENT_TYPES).doc(code);
 
     await db.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(reference);
+      const [snapshot, allDocuments] = await Promise.all([
+        transaction.get(reference),
+        transaction.get(db.collection(BUSINESS_DOCUMENT_TYPES)),
+      ]);
       if (snapshot.exists) {
         throw new HttpsError(
           "already-exists",
           "A business document with this code already exists.",
         );
       }
+      const duplicateName = allDocuments.docs.some((doc) => {
+        if (doc.id === code) return false;
+        const existingName = doc.data()?.name;
+        return typeof existingName === "string" &&
+          normalizeMasterRecordLookupName(existingName) === record.sortName;
+      });
+      if (duplicateName) {
+        throw new HttpsError(
+          "already-exists",
+          "A business document with this name already exists.",
+        );
+      }
       await requireActiveCategory(transaction, categoryCode);
+      await requireReferencedServiceCategoriesExist(transaction, record.rules);
       transaction.create(reference, {
         ...record,
         createdAt: serverTimestamp(),
@@ -962,7 +1056,10 @@ export const updateBusinessDocumentType = onCall(
     const reference = db.collection(BUSINESS_DOCUMENT_TYPES).doc(code);
 
     await db.runTransaction(async (transaction) => {
-      const snapshot = await transaction.get(reference);
+      const [snapshot, allDocuments] = await Promise.all([
+        transaction.get(reference),
+        transaction.get(db.collection(BUSINESS_DOCUMENT_TYPES)),
+      ]);
       if (!snapshot.exists) {
         throw new HttpsError(
           "not-found",
@@ -975,7 +1072,20 @@ export const updateBusinessDocumentType = onCall(
           "Reactivate the business document before editing it.",
         );
       }
+      const duplicateName = allDocuments.docs.some((doc) => {
+        if (doc.id === code) return false;
+        const existingName = doc.data()?.name;
+        return typeof existingName === "string" &&
+          normalizeMasterRecordLookupName(existingName) === record.sortName;
+      });
+      if (duplicateName) {
+        throw new HttpsError(
+          "already-exists",
+          "A business document with this name already exists.",
+        );
+      }
       await requireActiveCategory(transaction, categoryCode);
+      await requireReferencedServiceCategoriesExist(transaction, record.rules);
       transaction.update(reference, {
         ...record,
         status: "active",
@@ -1024,6 +1134,14 @@ async function lifecycleBusinessDocument(
       throw new HttpsError(
         "not-found",
         "The business document was not found.",
+      );
+    }
+    if (snapshot.data()?.status === status) {
+      throw new HttpsError(
+        "failed-precondition",
+        status === "active" ?
+          "This business document is already active." :
+          "This business document is already discontinued.",
       );
     }
     transaction.update(reference, {
@@ -1109,7 +1227,7 @@ function businessDocumentRecord(
     name,
     description: requireDescription(input.description),
     status: "active" as const,
-    sortName: name.toLowerCase(),
+    sortName: normalizeMasterRecordLookupName(name),
     rules: requireRules(input.rules),
   };
 }

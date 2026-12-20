@@ -39,6 +39,7 @@ export type PublicProvider = {
   favoriteCount?: number | null;
   /** Denormalized from trusted subscription entitlement projection. */
   isPremiumSubscriber?: boolean;
+  subscriptionBadgeLabel?: string | null;
   subscriptionDiscoveryBoost?: number;
 };
 

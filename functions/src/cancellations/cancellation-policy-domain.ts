@@ -118,12 +118,28 @@ function parseOptionalGuidance(
   if (typeof value !== "string") {
     throw new HttpsError(code, "Cancellation guidance note must be text.");
   }
+  if (
+    /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\uFFFD]/u.test(
+      value.replace(/\r\n|\n/gu, ""),
+    )
+  ) {
+    throw new HttpsError(
+      code,
+      "Cancellation guidance note contains invalid control or invisible characters.",
+    );
+  }
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
   if (trimmed.length > CANCELLATION_POLICY_GUIDANCE_MAX_LENGTH) {
     throw new HttpsError(
       code,
       `Cancellation guidance note must be at most ${CANCELLATION_POLICY_GUIDANCE_MAX_LENGTH} characters.`,
+    );
+  }
+  if (/(?:<\/?[a-zA-Z!/?][^>]*>|javascript\s*:)/iu.test(trimmed)) {
+    throw new HttpsError(
+      code,
+      "Cancellation guidance note cannot contain HTML tags or script content.",
     );
   }
   return trimmed;

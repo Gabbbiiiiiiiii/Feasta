@@ -1070,8 +1070,18 @@ export function AdminReportsWorkspaceClient({
               ) : null}
               {activeTab !== "archives" ? (
                 <>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="compact"
+                    disabled={isPending}
+                    onClick={() => fetchModule(currentRequestForTab(activeTab))}
+                  >
+                    <RotateCcw aria-hidden="true" className="size-4" />
+                    Refresh
+                  </Button>
                   <AdminReportExportMenu
-                    disabled={!printableSpec || isPending}
+                    disabled={!printableSpec || isPending || hasUnappliedFilterChanges}
                     exportingLabel={exportingLabel}
                     onExportExcel={() => {
                       void handleExportExcel();
@@ -1085,7 +1095,7 @@ export function AdminReportsWorkspaceClient({
                     type="button"
                     variant="secondary"
                     size="compact"
-                    disabled={!printableSpec || isPending}
+                    disabled={!printableSpec || isPending || hasUnappliedFilterChanges}
                     onClick={handlePrintValues}
                   >
                     <Printer aria-hidden="true" className="size-4" />
@@ -1096,7 +1106,7 @@ export function AdminReportsWorkspaceClient({
                       type="button"
                       variant="secondary"
                       size="compact"
-                      disabled={!canArchiveActiveTab || isPending}
+                      disabled={!canArchiveActiveTab || isPending || hasUnappliedFilterChanges}
                       onClick={() => {
                         setArchiveSubmitError(null);
                         setArchiveDialogOpen(true);
@@ -1110,6 +1120,15 @@ export function AdminReportsWorkspaceClient({
               ) : null}
             </div>
           </div>
+
+          {hasUnappliedFilterChanges && activeTab !== "archives" ? (
+            <p
+              role="status"
+              className="rounded-xl border border-warning/30 bg-warning-subtle/50 px-4 py-2.5 text-xs font-medium text-foreground"
+            >
+              Filter changes have not been applied yet. Click &ldquo;Apply filters&rdquo; to update the table before exporting or printing.
+            </p>
+          ) : null}
 
           {activeTab === "archives" ? (
             <>

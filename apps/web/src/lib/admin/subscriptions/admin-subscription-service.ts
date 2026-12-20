@@ -335,7 +335,9 @@ function buildSubscriberRow(input: {
   return {
     providerId: input.providerId,
     providerName,
-    ownerUid: readNonEmptyString(input.providerData.ownerUid),
+    ownerUid:
+      readNonEmptyString(input.providerData.ownerId) ??
+      readNonEmptyString(input.providerData.ownerUid),
     providerEmail:
       readNonEmptyString(input.providerData.businessEmail) ??
       readNonEmptyString(input.providerData.email),
@@ -1023,9 +1025,11 @@ export async function grantComplimentaryPremiumDays(
       },
     );
 
-    const ownerUid = readNonEmptyString(
-      (providerSnap.data() as Record<string, unknown> | undefined)?.ownerUid,
-    );
+    const providerDocData =
+      providerSnap.data() as Record<string, unknown> | undefined;
+    const ownerUid =
+      readNonEmptyString(providerDocData?.ownerId) ??
+      readNonEmptyString(providerDocData?.ownerUid);
     if (ownerUid) {
       transaction.create(
         adminDb.collection(FIRESTORE_COLLECTIONS.notifications).doc(),
@@ -1171,9 +1175,11 @@ export async function revokeProviderPremiumSubscription(
       },
     );
 
-    const ownerUid = readNonEmptyString(
-      (providerSnap.data() as Record<string, unknown> | undefined)?.ownerUid,
-    );
+    const providerDocData =
+      providerSnap.data() as Record<string, unknown> | undefined;
+    const ownerUid =
+      readNonEmptyString(providerDocData?.ownerId) ??
+      readNonEmptyString(providerDocData?.ownerUid);
     if (ownerUid) {
       transaction.create(
         adminDb.collection(FIRESTORE_COLLECTIONS.notifications).doc(),

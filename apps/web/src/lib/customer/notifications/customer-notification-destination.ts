@@ -37,7 +37,7 @@ export function resolveCustomerNotificationDestination(
   }
 
   if (type === "payment") {
-    return collection === "payments" && relatedId
+    return (collection === "payments" || collection === "providerrequests") && relatedId
       ? "/customer/payments"
       : null;
   }

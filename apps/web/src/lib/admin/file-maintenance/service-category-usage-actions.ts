@@ -16,17 +16,17 @@ export async function assertServiceCategoryUnused(code: string): Promise<void> {
     adminDb
       .collection("providers")
       .where("providerCategory", "==", code)
-      .limit(5)
+      .limit(50)
       .get(),
     adminDb
       .collection("addons")
       .where("category", "==", code)
-      .limit(5)
+      .limit(50)
       .get(),
     adminDb
       .collection("packages")
       .where("serviceCategoryCode", "==", code)
-      .limit(5)
+      .limit(50)
       .get(),
   ]);
 

@@ -1,9 +1,7 @@
 import {
-  PROVIDER_EVENT_TYPES,
   PROVIDER_OPERATING_DAYS,
   PROVIDER_SERVICE_TYPES,
   isServiceCategoryCode,
-  type ProviderEventType,
   type ProviderOperatingDay,
   type ServiceCategoryCode,
 } from "@feasta/shared-types";
@@ -71,10 +69,9 @@ export function normalizePublicProvider(
       : primaryCategory ? [primaryCategory] : [],
     location: [city, province].filter(Boolean).join(", ") || address,
     serviceAreas: safeTextList(provider.serviceAreas, 12, 100),
-    eventTypes: allowedList<ProviderEventType>(
+    eventTypes: canonicalEventTypeList(
       provider.eventTypesSupported,
-      PROVIDER_EVENT_TYPES,
-      12,
+      20,
     ),
     operatingDays: allowedList<ProviderOperatingDay>(
       provider.operatingDays,
@@ -89,6 +86,7 @@ export function normalizePublicProvider(
     approvalLabel: "Approved",
     favoriteCount: safeInteger(provider.favoriteCount, 0, Number.MAX_SAFE_INTEGER),
     isPremiumSubscriber: provider.isPremiumSubscriber === true,
+    subscriptionBadgeLabel: safeText(provider.subscriptionBadgeLabel, 40) || null,
     subscriptionDiscoveryBoost:
       safeInteger(provider.subscriptionDiscoveryBoost, 0, 10_000) ?? 0,
   };
@@ -211,6 +209,23 @@ function allowedValue<TValue extends string>(
       (allowed as readonly string[]).includes(value)
     ? value as TValue
     : null;
+}
+
+function canonicalEventTypeList(
+  value: unknown,
+  maximum: number,
+): readonly string[] {
+  if (!Array.isArray(value)) return [];
+  const values = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const candidate = item.trim();
+    if (/^[a-z][a-z0-9_]{1,63}$/u.test(candidate)) {
+      values.add(candidate);
+    }
+    if (values.size === maximum) break;
+  }
+  return [...values];
 }
 
 function allowedList<TValue extends string>(

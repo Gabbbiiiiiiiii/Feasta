@@ -87,6 +87,7 @@ export type BookingChangeRequestProjection = {
   mainEventId: string;
   providerId: string;
   customerId: string;
+  customerName?: string | null;
   status: BookingChangeRequestStatus;
   reason: string;
   changedFields: BookingChangeEditableField[];
@@ -94,6 +95,9 @@ export type BookingChangeRequestProjection = {
   requestedDetails: BookingChangeScheduleDetails;
   declineReason: string | null;
   providerNote: string | null;
+  reviewedBy?: string | null;
+  reviewedByName?: string | null;
+  updatedBookingStatus?: string | null;
   submittedAt: string | null;
   reviewedAt: string | null;
   withdrawnAt: string | null;

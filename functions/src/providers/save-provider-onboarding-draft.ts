@@ -143,10 +143,15 @@ export const saveProviderOnboardingDraft = onCall(
         );
       }
 
+      const eventTypesSupported = await validateSupportedEventTypes(
+        validated.eventTypesSupported,
+      );
+
       validated = {
         ...validated,
         providerCategory,
         serviceCategories,
+        eventTypesSupported,
       };
     }
 
@@ -1256,10 +1261,9 @@ function validateStep(
         providerServiceType,
         providerCategory,
         serviceCategories,
-        eventTypesSupported: requiredEnumList(
+        eventTypesSupported: requiredCanonicalOccasionIds(
           data.eventTypesSupported,
           "eventTypesSupported",
-          PROVIDER_EVENT_TYPES,
         ),
       };
     }
@@ -1661,6 +1665,65 @@ function providerMediaFields(
     coverImageUrl,
     coverPublicId,
   };
+}
+
+const CANONICAL_OCCASION_ID_PATTERN = /^[a-z][a-z0-9_]{1,63}$/u;
+
+function requiredCanonicalOccasionIds(
+  value: unknown,
+  field: string,
+): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 50) {
+    throw new HttpsError(
+      "invalid-argument",
+      `${field} must contain between 1 and 50 valid event types.`,
+    );
+  }
+  const normalized: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new HttpsError(
+        "invalid-argument",
+        `${field} contains an invalid event type.`,
+      );
+    }
+    const candidate = item.trim();
+    if (!CANONICAL_OCCASION_ID_PATTERN.test(candidate)) {
+      throw new HttpsError(
+        "invalid-argument",
+        `${field} contains an unsupported event type.`,
+      );
+    }
+    if (!normalized.includes(candidate)) {
+      normalized.push(candidate);
+    }
+  }
+  return normalized;
+}
+
+async function validateSupportedEventTypes(
+  value: unknown,
+): Promise<string[]> {
+  const normalized = requiredCanonicalOccasionIds(value, "eventTypesSupported");
+  const dynamicIds = normalized.filter(
+    (id) => !(PROVIDER_EVENT_TYPES as readonly string[]).includes(id),
+  );
+  if (dynamicIds.length > 0) {
+    const snapshots = await Promise.all(
+      dynamicIds.map((id) => db.collection("occasions").doc(id).get()),
+    );
+    const invalidIndex = snapshots.findIndex((snap) => {
+      const data = snap.data();
+      return !snap.exists || data?.active !== true || data?.moderationState !== "approved";
+    });
+    if (invalidIndex >= 0) {
+      throw new HttpsError(
+        "invalid-argument",
+        `Event type "${dynamicIds[invalidIndex]}" is unavailable or inactive.`,
+      );
+    }
+  }
+  return normalized;
 }
 
 function optionalCloudinaryUrl(

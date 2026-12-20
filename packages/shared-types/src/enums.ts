@@ -46,6 +46,18 @@ export const PROVIDER_VERIFICATION_TRANSITIONS = {
   readonly ProviderVerificationStatus[]
 >;
 
+export function isProviderVerificationTransitionAllowed(
+  from: ProviderVerificationStatus,
+  to: ProviderVerificationStatus,
+  action?: string,
+): boolean {
+  if (action === "restore") {
+    return from === "suspended" && to === "approved";
+  }
+  return (PROVIDER_VERIFICATION_TRANSITIONS[from] as readonly string[])
+    .includes(to);
+}
+
 export const VERIFICATION_DOCUMENT_STATUSES = [
   "pending",
   "verified",
