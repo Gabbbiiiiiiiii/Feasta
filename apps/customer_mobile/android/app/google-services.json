@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "668846874331-51isjeancs6d2is691ftooejv8id15p9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.feasta",
+            "certificate_hash": "0ea975b2c5f1884cdc7ba443033c2d44c72d6ce9"
+          }
+        },
+        {
           "client_id": "668846874331-dskd09qfjjp60pf35iv2dr6emt0v7250.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
