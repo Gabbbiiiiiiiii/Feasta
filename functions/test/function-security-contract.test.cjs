@@ -34,7 +34,8 @@ const policies = [
     "requireAuth(request)", "requireRole", "request.app", "enforceCallableRateLimit",
     "appCheckCallableOptions", "requireOccasionLifecycleAdmin", "db.runTransaction",
     "RELEASE_AUTHORIZATION_UNVERIFIED", "PUBLICATION_WITHDRAWAL_UNAVAILABLE"]],
-  ...["listAdminOccasions", "createAdminOccasion", "updateAdminOccasion", "previewAdminOccasionImpact"]
+  ...["listAdminOccasions", "createAdminOccasion", "updateAdminOccasion",
+    "deleteAdminOccasion", "previewAdminOccasionImpact"]
     .map((name) => [name, "admin/occasion-management.ts", ["requireAuth(request)", "requireRole",
       "enforceCallableRateLimit", "appCheckCallableOptions", "db.runTransaction", "await admin(tx, uid)"]]),
   ["listApprovedOccasions", "packages/list-approved-occasions-v2.ts", ["onCall",
@@ -674,6 +675,7 @@ test("all source exports remain in the reviewed inventory", () => {
   "listAdminOccasions",
   "createAdminOccasion",
   "updateAdminOccasion",
+  "deleteAdminOccasion",
   "previewAdminOccasionImpact",
   "listApprovedOccasions",
   "reconcileInitialPaymentExpiration",

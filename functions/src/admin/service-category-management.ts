@@ -33,6 +33,9 @@ import {
   serverTimestamp,
 } from "../shared/timestamps.js";
 import {
+  assertMasterRecordSpelling,
+  findConflictingMasterRecord,
+  formatMasterRecordConflictMessage,
   normalizeMasterRecordLookupName,
   requireObject,
   requireSafeMasterRecordName,
@@ -92,7 +95,9 @@ function requireCategoryName(
     "Service category name",
     {
       minLength: 2,
-      maxLength: 100,
+      maxLength: 60,
+      allowDigits: false,
+      skipUnusualDoubles: true,
     },
   );
 }
@@ -362,19 +367,28 @@ export const createServiceCategory = onCall(
           );
         }
 
-        const duplicateName = allCategories.docs.some((doc) => {
-          if (doc.id === code) return false;
-          const existingName = doc.data()?.name;
-          return typeof existingName === "string" &&
-            normalizeMasterRecordLookupName(existingName) === category.sortName;
-        });
+        const existingCategories = allCategories.docs.map((doc) => ({
+          code: doc.id,
+          name: typeof doc.data()?.name === "string" ? doc.data()?.name : "",
+          status:
+            typeof doc.data()?.status === "string"
+              ? doc.data()?.status
+              : undefined,
+        }));
+        const duplicateDoc = findConflictingMasterRecord(
+          name,
+          existingCategories,
+          code,
+        );
 
-        if (duplicateName) {
+        if (duplicateDoc) {
           throw new HttpsError(
             "already-exists",
-            "A service category with this name already exists.",
+            formatMasterRecordConflictMessage("service category", duplicateDoc),
           );
         }
+
+        assertMasterRecordSpelling(name, "Service category name");
 
         await requireMaintenanceOpen(transaction, db, "publication");
         recordMaintenanceAdmission(transaction, db);
@@ -453,19 +467,53 @@ export const updateServiceCategory = onCall(
 
         const normalizedSortName =
           normalizeMasterRecordLookupName(name);
+        const existingCategories = allCategories.docs.map((doc) => ({
+          code: doc.id,
+          name: typeof doc.data()?.name === "string" ? doc.data()?.name : "",
+          status:
+            typeof doc.data()?.status === "string"
+              ? doc.data()?.status
+              : undefined,
+        }));
+        const previousName =
+          typeof snapshot.data()?.name === "string"
+            ? snapshot.data()?.name
+            : "";
+        const isUnchangedName =
+          previousName.length > 0 &&
+          normalizeMasterRecordLookupName(previousName) === normalizedSortName;
 
-        const duplicateName = allCategories.docs.some((doc) => {
-          if (doc.id === code) return false;
-          const existingName = doc.data()?.name;
-          return typeof existingName === "string" &&
-            normalizeMasterRecordLookupName(existingName) === normalizedSortName;
-        });
-
-        if (duplicateName) {
-          throw new HttpsError(
-            "already-exists",
-            "A service category with this name already exists.",
+        if (!isUnchangedName) {
+          const duplicateDoc = findConflictingMasterRecord(
+            name,
+            existingCategories,
+            code,
           );
+          if (duplicateDoc) {
+            throw new HttpsError(
+              "already-exists",
+              formatMasterRecordConflictMessage(
+                "service category",
+                duplicateDoc,
+              ),
+            );
+          }
+          assertMasterRecordSpelling(name, "Service category name");
+        } else {
+          const exactDuplicate = existingCategories.find(
+            (item) =>
+              item.code !== code &&
+              normalizeMasterRecordLookupName(item.name) === normalizedSortName,
+          );
+          if (exactDuplicate) {
+            throw new HttpsError(
+              "already-exists",
+              formatMasterRecordConflictMessage(
+                "service category",
+                exactDuplicate,
+              ),
+            );
+          }
         }
 
         const before =

@@ -54,8 +54,12 @@ import {
   updateAdminBusinessDocumentType,
 } from "@/lib/admin/file-maintenance/admin-document-catalog-client";
 import {
+  findConflictingBusinessDocument,
+  formatBusinessDocumentConflictMessage,
   normalizeMasterRecordLookupName,
+  validateBusinessDocumentNameSpecificity,
   validateMasterRecordName,
+  validateMasterRecordSpelling,
   validateMasterRecordText,
 } from "@/lib/validation/master-record-validation";
 import type {
@@ -319,6 +323,16 @@ export function AgreementTemplateManagement({
       ignoringVersion: editableDraft?.version,
       lockLegalContent: Boolean(publishedVersion),
     });
+    if (!errors.name && !selectedType?.singleton) {
+      const strictNameError = validateMasterRecordName(name, "Agreement name", 2, 80, {
+        allowDigits: true,
+      });
+      if (strictNameError) errors.name = strictNameError;
+    }
+    if (!errors.summary && draft.summary.trim()) {
+      const strictSummaryError = validateMasterRecordText(draft.summary, "Summary", 500);
+      if (strictSummaryError) errors.summary = strictSummaryError;
+    }
     if (!publishedVersion && !errors.body && draft.body.trim()) {
       try {
         bodyToSections(draft.body);
@@ -665,7 +679,7 @@ export function AgreementTemplateManagement({
               value={draft.name}
               readOnly={Boolean(selectedType?.singleton)}
               onChange={(event) => setDraft({...draft, name: event.target.value})}
-              maxLength={120}
+              maxLength={80}
             />
           </FormField>
           <div className="grid gap-5 sm:grid-cols-2">
@@ -879,6 +893,10 @@ export function BusinessDocumentManagement({
   const [editing, setEditing] = useState<AdminBusinessDocumentType | null>(null);
   const [draft, setDraft] = useState(emptyBusinessDocument());
   const [formError, setFormError] = useState<string>();
+  const [fieldErrors, setFieldErrors] = useState<{
+    name?: string;
+    description?: string;
+  }>({});
   const [pendingRecord, setPendingRecord] = useState<AdminBusinessDocumentType | null>(null);
   const [pendingAction, setPendingAction] = useState<LifecycleAction | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -947,41 +965,89 @@ export function BusinessDocumentManagement({
       },
     ], [serviceCategories]);
 
-  const save = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const nameError = validateMasterRecordName(draft.name, "Document name", 2, 120);
-    if (nameError) {
-      setFormError(nameError);
-      return;
-    }
-    const descriptionError = validateMasterRecordText(draft.description, "Description", 500);
-    if (descriptionError) {
-      setFormError(descriptionError);
-      return;
-    }
-    const name = draft.name.trim().replace(/\s+/g, " ");
-    const normalizedLookup = normalizeMasterRecordLookupName(name);
-    if (
-      documents.some(
+  const validateDocumentName = (rawName: string): string | null => {
+    const nameError = validateMasterRecordName(rawName, "Document name", 2, 80, {
+      allowDigits: true,
+      skipUnusualDoubles: true,
+    });
+    if (nameError) return nameError;
+
+    const cleanName = rawName.normalize("NFKC").trim().replace(/\s+/gu, " ");
+    const normalizedLookup = normalizeMasterRecordLookupName(cleanName);
+    const isUnchangedEditName =
+      editing !== null &&
+      normalizeMasterRecordLookupName(editing.name) === normalizedLookup;
+
+    if (!isUnchangedEditName) {
+      const duplicateDoc = findConflictingBusinessDocument(
+        cleanName,
+        documents,
+        editing?.code,
+      );
+      if (duplicateDoc) {
+        return formatBusinessDocumentConflictMessage(duplicateDoc);
+      }
+
+      const spellingError = validateMasterRecordSpelling(
+        cleanName,
+        "Document name",
+      );
+      if (spellingError) return spellingError;
+
+      const specificityError = validateBusinessDocumentNameSpecificity(cleanName);
+      if (specificityError) return specificityError;
+    } else {
+      const exactDuplicate = documents.find(
         (doc) =>
           doc.code !== editing?.code &&
           normalizeMasterRecordLookupName(doc.name) === normalizedLookup,
-      )
-    ) {
-      setFormError("A business document with this name already exists.");
+      );
+      if (exactDuplicate) {
+        return formatBusinessDocumentConflictMessage(exactDuplicate);
+      }
+    }
+
+    if (!editing) {
+      const candidateCode = normalizeDocumentCode(cleanName);
+      if (candidateCode.length < 2) {
+        return "Enter a name with at least 2 letters or numbers to generate a valid document code.";
+      }
+      const codeConflict = documents.find((doc) => doc.code === candidateCode);
+      if (codeConflict) {
+        return formatBusinessDocumentConflictMessage(codeConflict);
+      }
+    }
+    return null;
+  };
+
+  const liveDocumentNameError =
+    editorOpen && draft.name.trim().length > 0
+      ? validateDocumentName(draft.name) ?? undefined
+      : undefined;
+
+  const liveDescriptionError =
+    editorOpen && draft.description.trim().length > 0
+      ? validateMasterRecordText(draft.description, "Description", 500) ?? undefined
+      : undefined;
+
+  const displayedNameError = liveDocumentNameError ?? fieldErrors.name;
+  const displayedDescriptionError =
+    liveDescriptionError ?? fieldErrors.description;
+
+  const save = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const nameError = validateDocumentName(draft.name);
+    const descriptionError = validateMasterRecordText(draft.description, "Description", 500);
+    if (nameError || descriptionError) {
+      setFieldErrors({
+        name: nameError ?? undefined,
+        description: descriptionError ?? undefined,
+      });
+      setFormError(undefined);
       return;
     }
-    if (!editing) {
-      const candidateCode = normalizeDocumentCode(name);
-      if (candidateCode.length < 2) {
-        setFormError("Enter a name with at least 2 letters or numbers to generate a valid document code.");
-        return;
-      }
-      if (documents.some((doc) => doc.code === candidateCode)) {
-        setFormError("A business document with this code already exists.");
-        return;
-      }
-    }
+    setFieldErrors({});
+    const name = draft.name.normalize("NFKC").trim().replace(/\s+/gu, " ");
     if (draft.rules.length > 12) {
       setFormError("You can add at most 12 requirement rules per business document.");
       return;
@@ -1063,7 +1129,7 @@ export function BusinessDocumentManagement({
         const next: AdminBusinessDocumentType = {
           ...input,
           status: "active",
-          sortName: normalizedLookup,
+          sortName: normalizeMasterRecordLookupName(name),
         };
         setDocuments((current) => [
           ...current.filter((documentType) => documentType.code !== next.code),
@@ -1086,6 +1152,7 @@ export function BusinessDocumentManagement({
       onCreate={() => {
         setEditing(null);
         setDraft(emptyBusinessDocument());
+        setFieldErrors({});
         setFormError(undefined);
         setEditorOpen(true);
       }}
@@ -1123,6 +1190,7 @@ export function BusinessDocumentManagement({
                   entry.excludeServiceCategoryCodes.join(", "),
               })),
             });
+            setFieldErrors({});
             setFormError(undefined);
             setEditorOpen(true);
           }}
@@ -1140,7 +1208,13 @@ export function BusinessDocumentManagement({
         if (!isPending) setEditorOpen(open);
       }}
       onSave={save}
-      formError={formError}
+      formError={
+        formError &&
+        formError !== displayedNameError &&
+        formError !== displayedDescriptionError
+          ? formError
+          : undefined
+      }
       isPending={isPending}
       confirm={pendingRecord && pendingAction ? {
         title: `${pendingAction[0].toUpperCase()}${pendingAction.slice(1)} ${pendingRecord.name}?`,
@@ -1160,11 +1234,40 @@ export function BusinessDocumentManagement({
         },
       } : null}
     >
-      <FormField label="Document name" required>
-        <Input value={draft.name} onChange={(event) => setDraft({...draft, name: event.target.value})} maxLength={120} />
+      <FormField
+        label="Document name"
+        required
+        description={`${draft.name.trim().length}/80 characters (4–80). Use a distinct document name; letters, numbers, and basic punctuation (&, -, /, ', (, ), ,, .) allowed.`}
+        error={displayedNameError}
+      >
+        <Input
+          value={draft.name}
+          onChange={(event) => {
+            setFormError(undefined);
+            setFieldErrors((current) =>
+              current.name ? {...current, name: undefined} : current,
+            );
+            setDraft({...draft, name: event.target.value});
+          }}
+          maxLength={80}
+        />
       </FormField>
-      <FormField label="Description">
-        <Textarea value={draft.description} onChange={(event) => setDraft({...draft, description: event.target.value})} maxLength={500} />
+      <FormField
+        label="Description"
+        description={`${draft.description.trim().length}/500 characters. Optional.`}
+        error={displayedDescriptionError}
+      >
+        <Textarea
+          value={draft.description}
+          onChange={(event) => {
+            setFormError(undefined);
+            setFieldErrors((current) =>
+              current.description ? {...current, description: undefined} : current,
+            );
+            setDraft({...draft, description: event.target.value});
+          }}
+          maxLength={500}
+        />
       </FormField>
       <div className="grid gap-4">
         {draft.rules.map((entry, index) => (
@@ -1200,12 +1303,13 @@ export function BusinessDocumentManagement({
                     "Applies only to individual accounts.",
                 },
               ]}
-              onValueChange={(value) =>
+              onValueChange={(value) => {
+                setFormError(undefined);
                 updateRule(setDraft, index, {
                   registrationScope:
                     value as AdminBusinessDocumentRule["registrationScope"],
-                })
-              }
+                });
+              }}
             />
             <div className="grid gap-2">
               <RadioGroup
@@ -1230,6 +1334,7 @@ export function BusinessDocumentManagement({
                   const targetMode =
                     value as RuleTargetMode;
 
+                  setFormError(undefined);
                   updateRule(setDraft, index, {
                     targetMode,
                     serviceTypes: [],
@@ -1293,6 +1398,7 @@ export function BusinessDocumentManagement({
                                         category.code,
                                     );
 
+                              setFormError(undefined);
                               updateRule(
                                 setDraft,
                                 index,
@@ -1317,10 +1423,13 @@ export function BusinessDocumentManagement({
               type="button"
               variant="secondary"
               size="compact"
-              onClick={() => setDraft((current) => ({
-                ...current,
-                rules: current.rules.filter((_, ruleIndex) => ruleIndex !== index),
-              }))}
+              onClick={() => {
+                setFormError(undefined);
+                setDraft((current) => ({
+                  ...current,
+                  rules: current.rules.filter((_, ruleIndex) => ruleIndex !== index),
+                }));
+              }}
             >
               Remove rule
             </Button>
@@ -1330,10 +1439,13 @@ export function BusinessDocumentManagement({
           type="button"
           variant="secondary"
           disabled={draft.rules.length >= 12}
-          onClick={() => setDraft((current) => ({
-            ...current,
-            rules: current.rules.length >= 12 ? current.rules : [...current.rules, emptyRule()],
-          }))}
+          onClick={() => {
+            setFormError(undefined);
+            setDraft((current) => ({
+              ...current,
+              rules: current.rules.length >= 12 ? current.rules : [...current.rules, emptyRule()],
+            }));
+          }}
         >
           Add requirement rule
         </Button>

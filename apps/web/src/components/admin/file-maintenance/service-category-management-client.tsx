@@ -54,8 +54,11 @@ import {
   type FileMaintenanceLifecycleAction,
 } from "@/components/admin/file-maintenance/file-maintenance-record-actions";
 import {
+  findConflictingMasterRecord,
+  formatMasterRecordConflictMessage,
   normalizeMasterRecordLookupName,
   validateMasterRecordName,
+  validateMasterRecordSpelling,
 } from "@/lib/validation/master-record-validation";
 
 type Props = {
@@ -224,59 +227,91 @@ function ServiceCategoryManagementClient({
     setEditorOpen(true);
   };
 
+  const validateCategoryName = (rawName: string): string | null => {
+    const nameError = validateMasterRecordName(
+      rawName,
+      "Service category name",
+      2,
+      60,
+      {allowDigits: false, skipUnusualDoubles: true},
+    );
+    if (nameError) return nameError;
+
+    const cleanName = rawName.normalize("NFKC").trim().replace(/\s+/gu, " ");
+    const normalizedLookup = normalizeMasterRecordLookupName(cleanName);
+    const isUnchangedEditName =
+      editing !== null &&
+      normalizeMasterRecordLookupName(editing.name) === normalizedLookup;
+
+    if (!isUnchangedEditName) {
+      const duplicateCategory = findConflictingMasterRecord(
+        cleanName,
+        categories,
+        editing?.code,
+      );
+      if (duplicateCategory) {
+        return formatMasterRecordConflictMessage(
+          "service category",
+          duplicateCategory,
+        );
+      }
+
+      const spellingError = validateMasterRecordSpelling(
+        cleanName,
+        "Service category name",
+      );
+      if (spellingError) return spellingError;
+    } else {
+      const exactDuplicate = categories.find(
+        (category) =>
+          category.code !== editing?.code &&
+          normalizeMasterRecordLookupName(category.name) === normalizedLookup,
+      );
+      if (exactDuplicate) {
+        return formatMasterRecordConflictMessage(
+          "service category",
+          exactDuplicate,
+        );
+      }
+    }
+
+    if (!editing) {
+      const candidateCode = normalizeServiceCategoryCode(cleanName);
+      if (candidateCode.length < 2) {
+        return "Enter a name with at least 2 letters to generate a valid category code.";
+      }
+      const codeConflict = categories.find(
+        (category) => category.code === candidateCode,
+      );
+      if (codeConflict) {
+        return formatMasterRecordConflictMessage(
+          "service category",
+          codeConflict,
+        );
+      }
+    }
+
+    return null;
+  };
+
+  const liveNameError =
+    editorOpen && draft.name.trim().length > 0
+      ? validateCategoryName(draft.name) ?? undefined
+      : undefined;
+
   const saveEditor = (
     event: FormEvent<HTMLFormElement>,
   ) => {
     event.preventDefault();
 
-    const nameError = validateMasterRecordName(
-      draft.name,
-      "Service category name",
-      2,
-      100,
-    );
-
-    if (nameError) {
-      setFormError(nameError);
+    const validationError = validateCategoryName(draft.name);
+    if (validationError) {
+      setFormError(validationError);
       return;
     }
 
     const name =
-      draft.name.trim().replace(/\s+/g, " ");
-    const normalizedLookup =
-      normalizeMasterRecordLookupName(name);
-
-    const hasDuplicateName = categories.some(
-      (category) =>
-        category.code !== editing?.code &&
-        normalizeMasterRecordLookupName(category.name) === normalizedLookup,
-    );
-
-    if (hasDuplicateName) {
-      setFormError(
-        "A service category with this name already exists.",
-      );
-      return;
-    }
-
-    if (!editing) {
-      const candidateCode =
-        normalizeServiceCategoryCode(name);
-
-      if (candidateCode.length < 2) {
-        setFormError(
-          "Enter a name with at least 2 letters or numbers to generate a valid category code.",
-        );
-        return;
-      }
-
-      if (categories.some((category) => category.code === candidateCode)) {
-        setFormError(
-          "A service category with this code already exists.",
-        );
-        return;
-      }
-    }
+      draft.name.normalize("NFKC").trim().replace(/\s+/gu, " ");
 
     setFormError(undefined);
 
@@ -630,17 +665,18 @@ function ServiceCategoryManagementClient({
             <FormField
               label="Category name"
               required
-              error={formError}
+              description={`${draft.name.trim().length}/60 characters. Letters only (no numbers); basic punctuation (&, -, /, ', (, ), ,) allowed.`}
+              error={formError ?? liveNameError}
               disabled={isPending}
-
             >
               <Input
                 value={draft.name}
-                maxLength={100}
+                maxLength={60}
                 autoFocus
                 onChange={(event) => {
                   const value = event.currentTarget.value;
 
+                  setFormError(undefined);
                   setDraft((current) => ({
                     ...current,
                     name: value,

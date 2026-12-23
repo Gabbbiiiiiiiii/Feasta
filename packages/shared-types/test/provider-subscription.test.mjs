@@ -617,29 +617,39 @@ test("validateSubscriptionPlanInput and validateSubscriptionBillingDefaults enfo
     /greater than ₱0/u,
   );
 
-  // Invalid HTML characters in plan name rejected
-  assert.match(
-    validateSubscriptionPlanInput(
-      {
-        planId: "bad_html",
-        name: "<script>Gold</script>",
-        tagline: "Top tier",
-        displayOrder: 2,
-        isFeatured: false,
-        priceInCentavos: 199_900,
-        introPriceInCentavos: null,
-        maxPublishedPackages: null,
-        maxPublishedAddonServices: null,
-        maxPackageGalleryImages: 30,
-        discoveryBoostWeight: 200,
-        analyticsLevel: "detailed",
-        showVerifiedBadge: true,
-      },
-      existing,
-      "create",
-    ) ?? "",
-    /angle brackets/u,
-  );
+  // Invalid HTML characters, symbol spam, numbers-only, gibberish, and singular/plural duplicates rejected
+  for (const [planId, badName, pattern] of [
+    ["bad_html", "<script>Gold</script>", /angle brackets/u],
+    ["bad_symbols", "dsadada!!!!!*****", /can only contain/u],
+    ["bad_digits", "1111111111111111", /recognizable words/u],
+    ["bad_repeats", "saddddddddddddddd", /three or more repeated letters/u],
+    ["bad_mash", "dsadada", /recognizable/u],
+    ["bad_plural", "Premiums", /already exists/u],
+  ]) {
+    assert.match(
+      validateSubscriptionPlanInput(
+        {
+          planId,
+          name: badName,
+          tagline: "Top tier",
+          displayOrder: 2,
+          isFeatured: false,
+          priceInCentavos: 199_900,
+          introPriceInCentavos: null,
+          maxPublishedPackages: null,
+          maxPublishedAddonServices: null,
+          maxPackageGalleryImages: 30,
+          discoveryBoostWeight: 200,
+          analyticsLevel: "detailed",
+          showVerifiedBadge: true,
+        },
+        existing,
+        "create",
+      ) ?? "",
+      pattern,
+      `Expected subscription plan name "${badName}" to fail validation`,
+    );
+  }
 
   assert.equal(
     validateSubscriptionBillingDefaults({billingPeriodDays: 30, gracePeriodDays: 7}),

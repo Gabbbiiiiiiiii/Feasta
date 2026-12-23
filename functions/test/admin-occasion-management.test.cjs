@@ -29,14 +29,16 @@ const db = {collection:p=>new Query(p), runTransaction:async fn=>{
     const docs=rows.slice(0,q.cap).map(([p,v])=>snapshot(p,v));
     return {docs, size:docs.length};
   },create:(r,v)=>{writing=true;staged.push(['create',r,v]);},
-  update:(r,v)=>{writing=true;staged.push(['update',r,v]);}};
+  update:(r,v)=>{writing=true;staged.push(['update',r,v]);},
+  delete:(r)=>{writing=true;staged.push(['delete',r,null]);}};
   const result=await fn(tx);
   if(failCommit) throw Error('injected atomic commit failure');
   const next=new Map(store);
   for(const [kind,r,v] of staged){
     if(kind==='create')assert.equal(next.has(r.path),false);
     else assert.equal(next.has(r.path),true);
-    next.set(r.path,kind==='update'?{...next.get(r.path),...v}:v);
+    if(kind==='delete') next.delete(r.path);
+    else next.set(r.path,kind==='update'?{...next.get(r.path),...v}:v);
   }
   store=next; writes+=staged.length; return result;
 }};
@@ -80,7 +82,7 @@ test('administrator lists active and inactive with explicit metadata projection'
   assert.equal(result.items[0].futureCompatibility,undefined);assert.equal(rateCalls,1);assert.equal(writes,0);
 });
 test('authentication, non-admin, disabled Auth and inactive profile are denied on every operation',async()=>{
-  for(const name of ['listAdminOccasions','createAdminOccasion','updateAdminOccasion','previewAdminOccasionImpact','addAdminOccasionApplicableServices']){
+  for(const name of ['listAdminOccasions','createAdminOccasion','updateAdminOccasion','deleteAdminOccasion','previewAdminOccasionImpact','addAdminOccasionApplicableServices']){
     await assert.rejects(call(name,{},null),{code:'unauthenticated'});
     role='provider';await assert.rejects(call(name),{code:'permission-denied'});
     role='admin';authDisabled=true;await assert.rejects(call(name),{code:'permission-denied'});authDisabled=false;
@@ -91,8 +93,8 @@ test('authentication, non-admin, disabled Auth and inactive profile are denied o
   }
   assert.equal(writes,0);
 });
-test('all five callables retain App Check and asia-southeast1 region',()=>{
-  for(const name of ['listAdminOccasions','createAdminOccasion','updateAdminOccasion','previewAdminOccasionImpact','addAdminOccasionApplicableServices']){
+test('all six callables retain App Check and asia-southeast1 region',()=>{
+  for(const name of ['listAdminOccasions','createAdminOccasion','updateAdminOccasion','deleteAdminOccasion','previewAdminOccasionImpact','addAdminOccasionApplicableServices']){
     assert.equal(api[name].testOptions.enforceAppCheck,true);assert.equal(api[name].testOptions.region,'asia-southeast1');
   }
 });
@@ -324,4 +326,74 @@ test('create, metadata edit and applicability add refresh published V2 package d
   assert.equal(added.catalogRevision,4);
   assert.equal(store.get('packages/pkg_all').occasionCatalogRevision,4);
   assert.deepEqual(store.get('packages/pkg_all').occasionMatchIds,['wedding','birthday']);
+});
+
+test('deleteAdminOccasion removes unused inactive occasion, releases reservations, advances catalog, audits, and supports idempotency',async()=>{
+  store.set('occasionNameReservations/res_gp',{occasionId:'garden_party',normalizedName:'garden party',revision:1});
+  store.set('occasionNameReservations/res_bd',{occasionId:'birthday',normalizedName:'birthday',revision:1});
+  const reqPayload={
+    occasionId:'garden_party',
+    expectedOccasionRevision:1,
+    expectedCatalogRevision:1,
+    reason:'Removing unused test event type',
+    idempotencyKey:'delete_inactive_001',
+  };
+  const result=await call('deleteAdminOccasion',reqPayload);
+  assert.equal(result.deleted,true);
+  assert.equal(result.occasionId,'garden_party');
+  assert.equal(result.catalogRevision,2);
+  assert.equal(store.has('occasions/garden_party'),false);
+  assert.equal(store.has('occasionNameReservations/res_gp'),false);
+  assert.equal(store.has('occasionNameReservations/res_bd'),true);
+  assert.equal(store.get('occasionCatalog/current').revision,2);
+  assert.equal([...store.keys()].filter(k=>k.startsWith('occasionMaintenanceAudits/')).length,1);
+  assert.equal([...store.keys()].filter(k=>k.startsWith('adminLogs/occasion_')).length,1);
+
+  // Idempotent replay succeeds without extra writes; conflicting payload fails
+  const beforeReplayWrites=writes;
+  assert.deepEqual(await call('deleteAdminOccasion',reqPayload),result);
+  assert.equal(writes,beforeReplayWrites);
+  await assert.rejects(
+    call('deleteAdminOccasion',{...reqPayload,reason:'Different deletion reason text'}),
+    reason('IDEMPOTENCY_CONFLICT'),
+  );
+});
+
+test('deleteAdminOccasion refuses active occasions, referenced occasions, invalid reasons, and stale revisions',async()=>{
+  const base={
+    occasionId:'birthday',
+    expectedOccasionRevision:1,
+    expectedCatalogRevision:1,
+    reason:'Attempting to delete active occasion',
+    idempotencyKey:'delete_active_001',
+  };
+  await assert.rejects(call('deleteAdminOccasion',base),reason('OCCASION_DELETE_REQUIRES_INACTIVE'));
+
+  // Gibberish reason rejected
+  await assert.rejects(
+    call('deleteAdminOccasion',{...base,occasionId:'garden_party',reason:'sdadaddddddddddddddddd'}),
+    reason('INVALID_REVIEW_REASON'),
+  );
+
+  // Referenced by booking / event / request / non-deleted package rejected
+  store.set('mainEvents/ev_1',{eventType:'garden_party'});
+  await assert.rejects(
+    call('deleteAdminOccasion',{...base,occasionId:'garden_party',idempotencyKey:'delete_in_use_0001'}),
+    reason('OCCASION_IN_USE'),
+  );
+  store.delete('mainEvents/ev_1');
+
+  store.set('packages/pkg_ref',{eventType:'garden_party',isDeleted:false});
+  await assert.rejects(
+    call('deleteAdminOccasion',{...base,occasionId:'garden_party',idempotencyKey:'delete_in_use_0002'}),
+    reason('OCCASION_IN_USE'),
+  );
+  store.delete('packages/pkg_ref');
+
+  // Stale catalog revision rejected
+  await assert.rejects(
+    call('deleteAdminOccasion',{...base,occasionId:'garden_party',expectedCatalogRevision:99,idempotencyKey:'delete_stale_0001'}),
+    reason('REVISION_CONFLICT'),
+  );
+  assert.equal(writes,0);
 });

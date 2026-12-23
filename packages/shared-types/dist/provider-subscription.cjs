@@ -785,10 +785,141 @@ function validateSubscriptionBillingDefaults(input) {
 const SUBSCRIPTION_UNSAFE_CONTROL_PATTERN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\uFFFD]/u;
 const SUBSCRIPTION_ANGLE_BRACKET_PATTERN = /[<>]/u;
 const SUBSCRIPTION_HTML_TAG_PATTERN = /(?:<\/?[a-zA-Z!/?][^>]*>|javascript\s*:)/iu;
-const SUBSCRIPTION_ALPHANUMERIC_PATTERN = /[\p{L}\p{N}]/u;
+const SUBSCRIPTION_NAME_ALLOWED_PATTERN = /^[\p{L}\p{N}\s&/\-',().]+$/u;
+const SUBSCRIPTION_CONSECUTIVE_PUNCT_PATTERN = /[&/\-',.]\s*[&/\-',.]/u;
+const SUBSCRIPTION_REPEATED_LETTER_PATTERN = /(\p{L})\1{2,}/iu;
+const SUBSCRIPTION_REPEATED_TEXT_LETTER_PATTERN = /(\p{L})\1{3,}/iu;
+const SUBSCRIPTION_REPEATED_SYLLABLE_PATTERN = /(\p{L}{2})\1{2,}/iu;
+const SUBSCRIPTION_REPEATED_DIGIT_PATTERN = /(\d)\1{3,}/u;
+const SUBSCRIPTION_REPEATED_SYMBOL_PATTERN = /[!@#$%^&*_+=?~|\\:;]{3,}/u;
+const SUBSCRIPTION_KEYBOARD_MASH_PATTERN = /(?:asdf|sdfg|dfgh|fghj|ghjk|hjkl|qwer|wert|erty|rtyu|tyui|yuio|uiop|zxcv|xcvb|cvbn|vbnm|fdsa|gfds|hgfd|jhgf|kjhg|lkjh|rewq|trew|ytre|uytr|iuyt|oiuy|poiu|vcxz|bvcx|nbvc|mnbv|qazw|wsxe|edcr|rfvt|dsad|sdad|adad)/iu;
+const SUBSCRIPTION_VOWEL_PATTERN = /[aeiouyáéíóúàèìòùâêîôûäëïöü]/iu;
+const SUBSCRIPTION_SIX_CONSONANTS_PATTERN = /[^aeiouyáéíóúàèìòùâêîôûäëïöü\d\s\W_]{6,}/iu;
 const MAX_SUBSCRIPTION_PRICE_IN_CENTAVOS = 1_000_000_000;
+const SUBSCRIPTION_INVARIANT_PLURALS = new Set([
+    "news",
+    "series",
+    "species",
+    "lens",
+    "jeans",
+]);
+function singularizeSubscriptionWord(word) {
+    if (word === "ids")
+        return "id";
+    if (word.length <= 3 || SUBSCRIPTION_INVARIANT_PLURALS.has(word))
+        return word;
+    if (word.length > 4 && word.endsWith("ies"))
+        return `${word.slice(0, -3)}y`;
+    if (word.length > 4 && /(?:sses|shes|ches|xes|zes)$/u.test(word)) {
+        return word.slice(0, -2);
+    }
+    if (word.endsWith("s") && !/(?:ss|us|is|ics)$/u.test(word)) {
+        return word.slice(0, -1);
+    }
+    return word;
+}
 function normalizeSubscriptionLookupName(value) {
-    return value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+    const normalized = value
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/gu, "")
+        .normalize("NFKC")
+        .toLowerCase()
+        .replace(/&/gu, " and ")
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        .trim();
+    if (!normalized)
+        return "";
+    return normalized.split(/\s+/u).map(singularizeSubscriptionWord).join(" ");
+}
+function validateStrictSubscriptionLabel(raw, label, minLength, maxLength) {
+    if (SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(raw)) {
+        return `${label} contains invalid control or invisible characters.`;
+    }
+    const value = raw.normalize("NFKC").trim().replace(/\s+/gu, " ");
+    if (value.length === 0) {
+        return `${label} is required.`;
+    }
+    if (SUBSCRIPTION_ANGLE_BRACKET_PATTERN.test(value)) {
+        return `${label} cannot contain angle brackets (< or >).`;
+    }
+    if (value.length < minLength || value.length > maxLength) {
+        return `${label} must be between ${minLength} and ${maxLength} characters.`;
+    }
+    const letters = (value.match(/\p{L}/gu) ?? []).length;
+    const digits = (value.match(/\p{N}/gu) ?? []).length;
+    if (letters < 2) {
+        return `${label} must include recognizable words (at least 2 letters), not numbers or symbols only.`;
+    }
+    if (!SUBSCRIPTION_NAME_ALLOWED_PATTERN.test(value)) {
+        return `${label} can only contain letters, numbers, spaces, and basic punctuation (&, -, /, ', (, ), ,, .).`;
+    }
+    if (!/^[\p{L}\p{N}]/u.test(value) || !/[\p{L}\p{N}).]$/u.test(value)) {
+        return `${label} must start with a letter or number and cannot end with stray punctuation.`;
+    }
+    if (SUBSCRIPTION_CONSECUTIVE_PUNCT_PATTERN.test(value)) {
+        return `${label} cannot contain repeated punctuation marks.`;
+    }
+    if (SUBSCRIPTION_REPEATED_DIGIT_PATTERN.test(value)) {
+        return `${label} cannot contain four or more identical digits in a row.`;
+    }
+    if (digits >= 6 && digits > letters) {
+        return `${label} contains too many numbers. Enter a clear, readable name.`;
+    }
+    if (SUBSCRIPTION_REPEATED_LETTER_PATTERN.test(value.replace(/\biii\b/giu, " "))) {
+        return `${label} cannot contain three or more repeated letters in a row.`;
+    }
+    if (SUBSCRIPTION_REPEATED_SYLLABLE_PATTERN.test(value) ||
+        SUBSCRIPTION_KEYBOARD_MASH_PATTERN.test(value)) {
+        return `Enter a clear, recognizable ${label.toLowerCase()}.`;
+    }
+    for (const token of value.split(/[\s&/\-',().]+/u).filter(Boolean)) {
+        if (token.length > 22) {
+            return `${label} contains an unusually long word without spaces.`;
+        }
+        if (/^\p{L}+$/u.test(token) &&
+            token.length >= 5 &&
+            (!SUBSCRIPTION_VOWEL_PATTERN.test(token) ||
+                SUBSCRIPTION_SIX_CONSONANTS_PATTERN.test(token))) {
+            return `${label} must use recognizable words without random letter sequences.`;
+        }
+    }
+    return null;
+}
+function validateStrictSubscriptionText(raw, label, minLength, maxLength, allowNewlines) {
+    const checked = allowNewlines ? raw.replace(/\r\n|\n/gu, "") : raw;
+    if (SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(checked)) {
+        return `${label} contains invalid control or invisible characters.`;
+    }
+    const value = raw.normalize("NFKC").trim().replace(allowNewlines ? /[ \t]+/gu : /\s+/gu, " ");
+    if (minLength > 0 && value.length < minLength) {
+        return `${label} must be between ${minLength} and ${maxLength} characters.`;
+    }
+    if (value.length > maxLength) {
+        return minLength > 0
+            ? `${label} must be between ${minLength} and ${maxLength} characters.`
+            : `${label} must be ${maxLength} characters or fewer.`;
+    }
+    if (SUBSCRIPTION_HTML_TAG_PATTERN.test(value) || (!allowNewlines && SUBSCRIPTION_ANGLE_BRACKET_PATTERN.test(value))) {
+        return allowNewlines
+            ? `${label} cannot contain HTML tags or script content.`
+            : `${label} cannot contain angle brackets (< or >).`;
+    }
+    if (value.length > 0) {
+        const letters = (value.match(/\p{L}/gu) ?? []).length;
+        if (letters < 2) {
+            return `${label} must contain readable words, not only numbers or symbols.`;
+        }
+        if (SUBSCRIPTION_REPEATED_SYMBOL_PATTERN.test(value)) {
+            return `${label} cannot contain repeated special symbols.`;
+        }
+        if (SUBSCRIPTION_REPEATED_TEXT_LETTER_PATTERN.test(value)) {
+            return `${label} cannot contain four or more repeated letters in a row.`;
+        }
+        if (SUBSCRIPTION_KEYBOARD_MASH_PATTERN.test(value)) {
+            return `Enter a clear, readable ${label.toLowerCase()}.`;
+        }
+    }
+    return null;
 }
 function validateSubscriptionPlanInput(input, existingPlans, mode) {
     const planId = typeof input.planId === "string" ? input.planId.trim() : "";
@@ -796,44 +927,18 @@ function validateSubscriptionPlanInput(input, existingPlans, mode) {
         return "Plan ID must be 2–40 lowercase letters, numbers, hyphens, or underscores.";
     }
     const rawName = typeof input.name === "string" ? input.name : "";
-    if (SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(rawName)) {
-        return "Plan name contains invalid control or invisible characters.";
-    }
-    const name = rawName.trim().replace(/\s+/gu, " ");
-    if (name.length < 2 || name.length > 40) {
-        return "Plan name must be between 2 and 40 characters.";
-    }
-    if (SUBSCRIPTION_ANGLE_BRACKET_PATTERN.test(name)) {
-        return "Plan name cannot contain angle brackets (< or >).";
-    }
-    if (!SUBSCRIPTION_ALPHANUMERIC_PATTERN.test(name)) {
-        return "Plan name must include at least one letter or number.";
-    }
+    const nameError = validateStrictSubscriptionLabel(rawName, "Plan name", 2, 40);
+    if (nameError)
+        return nameError;
+    const name = rawName.normalize("NFKC").trim().replace(/\s+/gu, " ");
     const rawTagline = typeof input.tagline === "string" ? input.tagline : "";
-    if (SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(rawTagline)) {
-        return "Plan tagline contains invalid control or invisible characters.";
-    }
-    const tagline = rawTagline.trim().replace(/\s+/gu, " ");
-    if (tagline.length < 2 || tagline.length > 80) {
-        return "Plan tagline must be between 2 and 80 characters.";
-    }
-    if (SUBSCRIPTION_ANGLE_BRACKET_PATTERN.test(tagline)) {
-        return "Plan tagline cannot contain angle brackets (< or >).";
-    }
-    if (!SUBSCRIPTION_ALPHANUMERIC_PATTERN.test(tagline)) {
-        return "Plan tagline must include at least one letter or number.";
-    }
+    const taglineError = validateStrictSubscriptionText(rawTagline, "Plan tagline", 2, 80, false);
+    if (taglineError)
+        return taglineError;
     const rawDescription = typeof input.description === "string" ? input.description : "";
-    if (SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(rawDescription.replace(/\r\n|\n/gu, ""))) {
-        return "Plan description contains invalid control or invisible characters.";
-    }
-    const description = rawDescription.trim();
-    if (description.length > 180) {
-        return "Plan description must be 180 characters or fewer.";
-    }
-    if (SUBSCRIPTION_HTML_TAG_PATTERN.test(description)) {
-        return "Plan description cannot contain HTML tags or script content.";
-    }
+    const descriptionError = validateStrictSubscriptionText(rawDescription, "Plan description", 0, 180, true);
+    if (descriptionError)
+        return descriptionError;
     const existingTarget = existingPlans.find((plan) => plan.planId === planId);
     if (mode === "create") {
         if (planId === exports.DEFAULT_BASIC_PLAN_ID) {
@@ -930,17 +1035,14 @@ function validateSubscriptionPlanInput(input, existingPlans, mode) {
         input.displayOrder > 999) {
         return "Display order must be a whole number between 0 and 999.";
     }
-    if (typeof input.badgeLabel === "string") {
-        if (SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(input.badgeLabel)) {
-            return "Badge label contains invalid control or invisible characters.";
-        }
-        const cleanBadge = input.badgeLabel.trim();
-        if (cleanBadge.length > 32) {
-            return "Badge label must be 32 characters or fewer.";
-        }
-        if (cleanBadge.length > 0 && SUBSCRIPTION_ANGLE_BRACKET_PATTERN.test(cleanBadge)) {
-            return "Badge label cannot contain angle brackets (< or >).";
-        }
+    if (typeof input.badgeLabel === "string" && input.badgeLabel.trim().length > 0) {
+        const badgeError = validateStrictSubscriptionLabel(input.badgeLabel, "Badge label", 2, 32);
+        if (badgeError)
+            return badgeError;
+    }
+    else if (typeof input.badgeLabel === "string" &&
+        SUBSCRIPTION_UNSAFE_CONTROL_PATTERN.test(input.badgeLabel)) {
+        return "Badge label contains invalid control or invisible characters.";
     }
     if (input.customHighlights !== undefined) {
         if (!Array.isArray(input.customHighlights)) {

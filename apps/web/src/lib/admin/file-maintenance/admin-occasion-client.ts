@@ -61,7 +61,10 @@ export function adminOccasionErrorMessage(error: unknown): string {
     PACKAGE_INVENTORY_REQUIRES_REVIEW: "Package inventory needs correction before changing occasion availability.",
     OCCASION_LIFECYCLE_CATEGORY_INACTIVE: "An applicable service category is inactive. Refresh and review the occasion.",
     OCCASION_LIFECYCLE_AUDIT_MISSING: "Lifecycle audit records require administrative reconciliation. No new change was applied.",
-
+    OCCASION_DELETE_REQUIRES_INACTIVE: "Deactivate this event type before deleting it.",
+    OCCASION_IN_USE: "This event type cannot be deleted because it is still referenced by existing bookings or packages.",
+    INVALID_REVIEW_REASON: "Enter a clear administrative reason between 10 and 500 characters.",
+    INVALID_NAME: "Enter a clear, recognizable event type name.",
   };
   if (reason && Object.hasOwn(messages, reason)) return messages[reason];
   if (code === "functions/not-found" || code === "functions/unavailable") return "The occasion service is currently unavailable. Retry shortly; if it continues, contact support.";
@@ -108,3 +111,10 @@ export type OccasionLifecycleResult = {operationId: string; occasionId: string;
 export const changeAdminOccasionState = (action: "activate" | "deactivate",
   input: OccasionLifecycleMutation) => call<OccasionLifecycleResult>(
   action === "activate" ? "activateAdminOccasion" : "deactivateAdminOccasion", input);
+export type OccasionDeleteMutation = {occasionId: string;
+  expectedOccasionRevision: number; expectedCatalogRevision: number;
+  idempotencyKey: string; reason: string};
+export type OccasionDeleteResult = {occasionId: string; deleted: true;
+  catalogRevision: number; operationId: string};
+export const deleteAdminOccasion = (input: OccasionDeleteMutation) =>
+  call<OccasionDeleteResult>("deleteAdminOccasion", input);

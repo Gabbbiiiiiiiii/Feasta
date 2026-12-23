@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import type {AdminOccasionCatalog} from "@/lib/admin/file-maintenance/admin-occasion-client";
 
-const api = vi.hoisted(() => ({listAdminOccasions: vi.fn(), saveAdminOccasion: vi.fn(), addAdminOccasionApplicableServices: vi.fn(),
+const api = vi.hoisted(() => ({listAdminOccasions: vi.fn(), saveAdminOccasion: vi.fn(), deleteAdminOccasion: vi.fn(), addAdminOccasionApplicableServices: vi.fn(),
   previewAdminOccasionImpact: vi.fn(), listOccasionSuggestions: vi.fn(), reviewOccasionSuggestion: vi.fn(),
   checkAdminOccasionActivationReadiness: vi.fn(), checkAdminOccasionDeactivationReadiness: vi.fn(),
   inspectAdminOccasionAtomicReadiness: vi.fn(), changeAdminOccasionState: vi.fn()}));
@@ -55,7 +55,9 @@ beforeEach(() => {
       new Error("Atomic readiness endpoint unavailable"),
       {code: "functions/not-found"},
     ));
-  api.saveAdminOccasion.mockResolvedValue({catalogRevision: 8, occasionRevision: 1}); api.addAdminOccasionApplicableServices.mockResolvedValue({occasionId: "birthday", occasionRevision: 3, catalogRevision: 8, added: ["photography"], removed: []});
+  api.saveAdminOccasion.mockResolvedValue({catalogRevision: 8, occasionRevision: 1});
+  api.deleteAdminOccasion.mockResolvedValue({occasionId: "birthday", deleted: true, catalogRevision: 8, operationId: "del_op_1"});
+  api.addAdminOccasionApplicableServices.mockResolvedValue({occasionId: "birthday", occasionRevision: 3, catalogRevision: 8, added: ["photography"], removed: []});
   api.listOccasionSuggestions.mockResolvedValue({items: [], nextCursor: null});
 });
 describe("Admin occasion maintenance", () => {
@@ -317,6 +319,23 @@ describe("Admin occasion maintenance", () => {
     expect(screen.getByLabelText("Catering Service")).not.toBeChecked();
   });
   it("blocks duplicate names and aliases, but resolves a distinct name's ID collision", async () => {
+    api.listAdminOccasions.mockResolvedValueOnce({
+      ...catalog,
+      items: [
+        ...catalog.items,
+        {
+          id: "garden_party",
+          label: "Outdoor Reception",
+          normalizedName: "outdoor reception",
+          aliases: [],
+          active: false,
+          moderationState: "approved",
+          applicableServiceCategoryCodes: ["catering_service"],
+          revision: 1,
+          sortOrder: 3,
+        },
+      ],
+    });
     mount(); await ready(); const dialog = await fillCreate();
     const name = within(dialog).getByLabelText("Event Type Name");
     for (const duplicate of [" Wedding ", "Birthday  PARTY"]) {
@@ -326,12 +345,12 @@ describe("Admin occasion maintenance", () => {
     fireEvent.submit(dialog.querySelector("form")!);
     expect(api.saveAdminOccasion).not.toHaveBeenCalled();
     expect(within(dialog).queryByLabelText("Canonical ID override")).not.toBeInTheDocument();
-    fireEvent.change(name, {target: {value: "Wedding!"}});
+    fireEvent.change(name, {target: {value: "Garden Party"}});
     await userEvent.click(screen.getByRole("button", {name: "Review Occasion"}));
-    expect(screen.queryByText(/wedding_2/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/garden_party_2/i)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", {name: "Save occasion"}));
     await waitFor(() => expect(api.saveAdminOccasion).toHaveBeenCalledWith(expect.objectContaining({
-      occasion: expect.objectContaining({id: "wedding_2", label: "Wedding!"}),
+      occasion: expect.objectContaining({id: "garden_party_2", label: "Garden Party"}),
     }), true));
   });
   it("requires an active service before review", async () => {
@@ -701,5 +720,98 @@ describe("Admin occasion maintenance", () => {
 
     expect(screen.queryByText("Loading occasions..."))
       .not.toBeInTheDocument();
+  });
+
+  it("shows live red validation on Reason for adding without duplicating the name error", async () => {
+    const user = userEvent.setup();
+    mount();
+    await ready();
+    await user.click(screen.getByRole("button", {name: "Add Occasion"}));
+    const dialog = screen.getByRole("dialog", {name: "Add Occasion"});
+
+    const nameField = within(dialog).getByLabelText("Event Type Name", {exact: true});
+    const reasonField = within(dialog).getByLabelText("Reason for adding");
+
+    fireEvent.change(nameField, {target: {value: "dsadasdasdasdad"}});
+    fireEvent.change(reasonField, {target: {value: "sdadadddddddddddddddddddddddddd"}});
+    await user.click(within(dialog).getByRole("button", {name: "Review Occasion"}));
+
+    const nameAlerts = within(dialog).getAllByText(/clear, recognizable event type name/i);
+    expect(nameAlerts).toHaveLength(1);
+    expect(nameAlerts[0]).toHaveClass("text-destructive");
+
+    const reasonAlert = within(dialog).getByText(/four or more repeated letters/i);
+    expect(reasonAlert).toBeVisible();
+    expect(reasonAlert).toHaveClass("text-destructive");
+    expect(reasonField).toHaveAttribute("aria-invalid", "true");
+    expect(api.saveAdminOccasion).not.toHaveBeenCalled();
+  });
+
+  it("supports Select all and Unselect all for active Applicable Services", async () => {
+    const user = userEvent.setup();
+    mount([
+      {code: "catering_service", name: "Catering Service", status: "active", serviceType: "catering", sortName: "catering service"},
+      {code: "photographer", name: "Photography", status: "active", serviceType: "addon", sortName: "photography"},
+      {code: "videographer", name: "Videography", status: "active", serviceType: "addon", sortName: "videography"},
+      {code: "old_service", name: "Legacy Service", status: "discontinued", serviceType: "addon", sortName: "legacy service"},
+    ]);
+    await ready();
+    await user.click(screen.getByRole("button", {name: "Add Occasion"}));
+    const dialog = screen.getByRole("dialog", {name: "Add Occasion"});
+
+    const selectAllButton = within(dialog).getByRole("button", {name: "Select all"});
+    await user.click(selectAllButton);
+
+    expect(within(dialog).getByLabelText("Catering Service")).toBeChecked();
+    expect(within(dialog).getByLabelText("Photography")).toBeChecked();
+    expect(within(dialog).getByLabelText("Videography")).toBeChecked();
+    expect(within(dialog).queryByLabelText(/Legacy Service/)).not.toBeInTheDocument();
+
+    const unselectAllButton = within(dialog).getByRole("button", {name: "Unselect all"});
+    await user.click(unselectAllButton);
+
+    expect(within(dialog).getByLabelText("Catering Service")).not.toBeChecked();
+    expect(within(dialog).getByLabelText("Photography")).not.toBeChecked();
+    expect(within(dialog).getByLabelText("Videography")).not.toBeChecked();
+  });
+
+  it("allows deleting an inactive occasion only, validates the deletion reason, and reloads catalog", async () => {
+    const user = userEvent.setup();
+    mount();
+    await ready();
+
+    // Active occasion menu must NOT show Delete
+    await user.click(screen.getByRole("button", {name: "More actions for Wedding"}));
+    expect(screen.queryByRole("button", {name: "Delete Wedding"})).not.toBeInTheDocument();
+
+    // Inactive occasion menu shows Delete
+    await user.click(screen.getByRole("button", {name: "More actions for Birthday"}));
+    await user.click(screen.getByRole("button", {name: "Delete Birthday"}));
+
+    const dialog = screen.getByRole("dialog", {name: "Delete Event Type: Birthday"});
+    const confirmBtn = within(dialog).getByRole("button", {name: "Delete occasion"});
+    expect(confirmBtn).toBeDisabled();
+
+    const reasonInput = within(dialog).getByLabelText("Reason for deletion");
+    fireEvent.change(reasonInput, {target: {value: "sdadadddddddddddddddd"}});
+    expect(within(dialog).getByText(/four or more repeated letters/i)).toHaveClass("text-destructive");
+    expect(confirmBtn).toBeDisabled();
+
+    fireEvent.change(reasonInput, {target: {value: "Unused duplicate occasion removed during cleanup"}});
+    expect(confirmBtn).toBeEnabled();
+    await user.click(confirmBtn);
+
+    await waitFor(() =>
+      expect(api.deleteAdminOccasion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          occasionId: "birthday",
+          expectedOccasionRevision: 2,
+          expectedCatalogRevision: 7,
+          reason: "Unused duplicate occasion removed during cleanup",
+          idempotencyKey: expect.any(String),
+        }),
+      ),
+    );
+    await waitFor(() => expect(api.listAdminOccasions).toHaveBeenCalledTimes(2));
   });
 });

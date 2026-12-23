@@ -24,6 +24,7 @@ import {
   updateAdminDefaultCancellationPolicy,
   type AdminDefaultCancellationPolicyPayload,
 } from "@/lib/admin/file-maintenance/admin-cancellation-policy-client";
+import {validateMasterRecordText} from "@/lib/validation/master-record-validation";
 import {cn} from "@/lib/utils";
 
 type DurationFields = {
@@ -149,8 +150,13 @@ export function CancellationPolicyManagementClient({
         "Suggested default cutoff must fall within the minimum and maximum allowed range.";
     }
 
-    if (guidanceNote.trim().length > CANCELLATION_POLICY_GUIDANCE_MAX_LENGTH) {
-      nextErrors.guidanceNote = `Guidance note must be at most ${CANCELLATION_POLICY_GUIDANCE_MAX_LENGTH} characters.`;
+    const guidanceError = validateMasterRecordText(
+      guidanceNote,
+      "Guidance note",
+      CANCELLATION_POLICY_GUIDANCE_MAX_LENGTH,
+    );
+    if (guidanceError) {
+      nextErrors.guidanceNote = guidanceError;
     }
 
     setErrors(nextErrors);

@@ -9,12 +9,21 @@ import {appCheckCallableOptions} from "../shared/function-options.js";
 import {enforceCallableRateLimit} from "../shared/rate-limit.js";
 import {correlationIdFromCallable} from "../shared/security-events.js";
 import {isServiceCategoryCode} from "../shared/service-category-code.js";
-import {planTransactionalV2DiscoveryRefresh} from "../packages/occasion-package-discovery-refresh.js";
+import {
+  planTransactionalV2DiscoveryRefresh,
+  readAllPackagesInTransaction,
+} from "../packages/occasion-package-discovery-refresh.js";
 import {parseOccasionReview} from "../packages/occasion-suggestion-v2-validation.js";
 import {occasionId} from "../packages/occasion-v2-validation.js";
 import {normalizeSuggestionName} from "../packages/provider-occasion-suggestion-v2-domain.js";
 import {digest, fail} from "../packages/occasion-suggestion-v2-core.js";
 import {exact, mutationKey, plainText, positiveRevision} from "../packages/v2-validation.js";
+import {
+  areMasterRecordNamesSimilar,
+  assertMasterRecordSpelling,
+  requireSafeMasterRecordName,
+  requireSafeMasterRecordText,
+} from "../shared/validation.js";
 
 type Tx = FirebaseFirestore.Transaction;
 type Data = FirebaseFirestore.DocumentData;
@@ -78,14 +87,31 @@ export function parseAdminOccasionMutation(value: unknown, create: boolean) {
     idempotencyKey: v.idempotencyKey, decision: "approve_new", newOccasion: v.occasion});
   if (parsed.decision !== "approve_new") fail("INVALID_REVIEW_TARGET", "invalid-argument");
   const label = parsed.newOccasion.label;
-  if (/[<>]/u.test(label) || !/[\p{L}\p{N}]/u.test(label)) {
-    fail("INVALID_NAME", "invalid-argument");
-  }
-  if (parsed.newOccasion.aliases.some((alias) => /[<>]/u.test(alias) || !/[\p{L}\p{N}]/u.test(alias))) {
+  try {
+    requireSafeMasterRecordName(label, "Event Type Name", {
+      minLength: 2,
+      maxLength: 60,
+      allowDigits: false,
+      skipUnusualDoubles: true,
+    });
+    for (const alias of parsed.newOccasion.aliases) {
+      requireSafeMasterRecordName(alias, "Alias", {
+        minLength: 2,
+        maxLength: 60,
+        allowDigits: false,
+        skipUnusualDoubles: true,
+      });
+    }
+  } catch {
     fail("INVALID_NAME", "invalid-argument");
   }
   const cleanReason = plainText(v.reason, 10, 500, "INVALID_REVIEW_REASON");
-  if (/(?:<\/?[a-zA-Z!/?][^>]*>|javascript\s*:)/iu.test(cleanReason)) {
+  try {
+    requireSafeMasterRecordText(cleanReason, "Reason", {
+      minLength: 10,
+      maxLength: 500,
+    });
+  } catch {
     fail("INVALID_REVIEW_REASON", "invalid-argument");
   }
   return {occasion: parsed.newOccasion,
@@ -134,10 +160,28 @@ async function mutate(request: CallableRequest, create: boolean) {
         fail("INVALID_SERVICE_CATEGORY", "invalid-argument");
       }
     }
-    const names = [n.label, ...n.aliases].map(normalizeSuggestionName);
-    if (all.some((o) => o.id !== n.id && [o.label, ...o.aliases]
-      .some((name) => names.includes(normalizeSuggestionName(name))))) {
+    const candidateLabels = [n.label, ...n.aliases];
+    const names = candidateLabels.map(normalizeSuggestionName);
+    if (
+      all.some((o) =>
+        o.id !== n.id &&
+        [o.label, ...o.aliases].some((existingName) =>
+          names.includes(normalizeSuggestionName(existingName)) ||
+          candidateLabels.some((candidate) =>
+            areMasterRecordNamesSimilar(candidate, existingName),
+          ),
+        ),
+      )
+    ) {
       fail("CATALOG_NAME_CONFLICT", "already-exists");
+    }
+    try {
+      assertMasterRecordSpelling(n.label, "Event Type Name");
+      for (const alias of n.aliases) {
+        assertMasterRecordSpelling(alias, "Alias");
+      }
+    } catch {
+      fail("INVALID_NAME", "invalid-argument");
     }
     const reservations = [];
     for (const name of names) {
@@ -406,3 +450,213 @@ export const previewAdminOccasionImpact = onCall(appCheckCallableOptions, async 
         "require an offline inventory. This preview cannot authorize a lifecycle change."};
   });
 });
+
+function packageDirectlyReferencesOccasion(
+  data: Record<string, unknown>,
+  id: string,
+): boolean {
+  if (data.isDeleted === true) return false;
+  if (data.eventType === id) return true;
+  if (Array.isArray(data.occasionIds) && data.occasionIds.includes(id)) {
+    return true;
+  }
+  if (
+    Array.isArray(data.occasionMatchIds) &&
+    data.occasionMatchIds.includes(id)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Permanently deletes an INACTIVE occasion that is not referenced by any
+ * bookings, requests, or non-deleted packages. Cleans up owned name
+ * reservations and refreshes published V2 package discovery pins atomically.
+ */
+export const deleteAdminOccasion = onCall(
+  appCheckCallableOptions,
+  async (request) => {
+    const uid = await actor(request, "adminOccasions.delete");
+    const v = exact(
+      request.data,
+      [
+        "occasionId",
+        "expectedOccasionRevision",
+        "expectedCatalogRevision",
+        "reason",
+        "idempotencyKey",
+      ],
+      [],
+      "INVALID_REVIEW_TARGET",
+    );
+    const id = occasionId(v.occasionId);
+    const expectedOccasionRevision = positiveRevision(
+      v.expectedOccasionRevision,
+      "INVALID_REVIEW_TARGET",
+    );
+    const expectedCatalogRevision = positiveRevision(
+      v.expectedCatalogRevision,
+      "INVALID_REVIEW_TARGET",
+    );
+    const reason = plainText(v.reason, 10, 500, "INVALID_REVIEW_REASON");
+    try {
+      requireSafeMasterRecordText(reason, "Reason", {
+        minLength: 10,
+        maxLength: 500,
+      });
+    } catch {
+      fail("INVALID_REVIEW_REASON", "invalid-argument");
+    }
+    const key = mutationKey(v.idempotencyKey, "INVALID_REVIEW_TARGET");
+    const input = {
+      id,
+      expectedOccasionRevision,
+      expectedCatalogRevision,
+      reason,
+      key,
+    };
+    const op = db
+      .collection("occasionMaintenanceOperations")
+      .doc(digest([uid, "delete_inactive", key]));
+    const hash = digest(input);
+
+    return db.runTransaction(async (tx) => {
+      await admin(tx, uid);
+      const saved = (await tx.get(op)).data();
+      if (saved) {
+        if (saved.hash !== hash) {
+          fail("IDEMPOTENCY_CONFLICT", "already-exists");
+        }
+        return saved.result;
+      }
+
+      const revision = generation((await tx.get(catalog)).data());
+      const raw = (await tx.get(occasions.doc(id))).data();
+      if (!raw) fail("OCCASION_NOT_FOUND", "not-found");
+      const before = project(id, raw);
+      if (
+        revision !== expectedCatalogRevision ||
+        before.revision !== expectedOccasionRevision
+      ) {
+        fail("REVISION_CONFLICT", "aborted");
+      }
+      if (revision >= Number.MAX_SAFE_INTEGER - 1) {
+        fail("CONFIG_UNAVAILABLE");
+      }
+      if (before.active) {
+        fail("OCCASION_DELETE_REQUIRES_INACTIVE", "failed-precondition");
+      }
+
+      const [
+        mainEventRefs,
+        requestRefs,
+        bookingRefs,
+        ownedReservations,
+        packageRows,
+      ] = await Promise.all([
+        tx.get(
+          db.collection("mainEvents").where("eventType", "==", id).limit(1),
+        ),
+        tx.get(
+          db
+            .collection("providerRequests")
+            .where("eventType", "==", id)
+            .limit(1),
+        ),
+        tx.get(
+          db.collection("bookings").where("eventType", "==", id).limit(1),
+        ),
+        tx.get(
+          db
+            .collection("occasionNameReservations")
+            .where("occasionId", "==", id)
+            .limit(limit),
+        ),
+        readAllPackagesInTransaction(tx, db),
+      ]);
+
+      if (
+        mainEventRefs.docs.length > 0 ||
+        requestRefs.docs.length > 0 ||
+        bookingRefs.docs.length > 0 ||
+        packageRows.some((row) =>
+          packageDirectlyReferencesOccasion(row.data, id),
+        )
+      ) {
+        fail("OCCASION_IN_USE", "failed-precondition");
+      }
+
+      const nextCatalogRevision = revision + 1;
+      let refreshPlan;
+      try {
+        refreshPlan = await planTransactionalV2DiscoveryRefresh(tx, db, {
+          nextCatalogRevision,
+          deactivateOccasionId: id,
+          preloadedPackages: packageRows,
+          skipUnavailablePackages: true,
+        });
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          (error.message === "PACKAGE_DISCOVERY_REFRESH_REQUIRED" ||
+            error.message === "PACKAGE_INVENTORY_TOO_LARGE")
+        ) {
+          fail(error.message);
+        }
+        throw error;
+      }
+
+      const now = Timestamp.now();
+      const result = {
+        occasionId: id,
+        deleted: true as const,
+        catalogRevision: nextCatalogRevision,
+        operationId: op.id,
+      };
+
+      tx.delete(occasions.doc(id));
+      for (const resDoc of ownedReservations.docs) {
+        tx.delete(db.collection("occasionNameReservations").doc(resDoc.id));
+      }
+      tx.update(catalog, {revision: nextCatalogRevision, updatedAt: now});
+      for (const item of refreshPlan) {
+        if (!item.changed) continue;
+        tx.update(db.collection("packages").doc(item.packageId), {
+          ...item.patch,
+          updatedAt: now,
+        });
+      }
+      tx.create(db.collection("occasionMaintenanceAudits").doc(op.id), {
+        actorUid: uid,
+        correlationId: correlationIdFromCallable(request),
+        reason,
+        action: "delete_inactive",
+        before,
+        after: null,
+        beforeCatalogRevision: revision,
+        afterCatalogRevision: nextCatalogRevision,
+        createdAt: now,
+      });
+      tx.create(db.collection("adminLogs").doc(`occasion_${op.id}`), {
+        actorId: uid,
+        actorRole: "admin",
+        action: "occasion_deleted",
+        targetCollection: "occasions",
+        targetId: id,
+        reason,
+        source: "cloud_function",
+        before,
+        after: null,
+        metadata: {
+          operationId: op.id,
+          beforeCatalogRevision: revision,
+          afterCatalogRevision: nextCatalogRevision,
+        },
+        createdAt: now,
+      });
+      tx.create(op, {hash, result, actorUid: uid, createdAt: now});
+      return result;
+    });
+  },
+);

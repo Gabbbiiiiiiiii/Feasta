@@ -6,6 +6,7 @@ import {
 } from "@feasta/shared-types";
 
 import type {AnnouncementDraftInput} from "./admin-announcement-types";
+import {validateMasterRecordText} from "@/lib/validation/master-record-validation";
 
 const TITLE_MIN_LENGTH = 5;
 const TITLE_MAX_LENGTH = 120;
@@ -51,15 +52,40 @@ export function validateAnnouncementDraftInput(
       `Title must be between ${TITLE_MIN_LENGTH} and ${TITLE_MAX_LENGTH} characters.`,
     );
   }
+  const titleError = validateMasterRecordText(title, "Title", TITLE_MAX_LENGTH, {
+    minLength: TITLE_MIN_LENGTH,
+    allowNewlines: false,
+  });
+  if (titleError) {
+    throw new Error(titleError);
+  }
   if (content.length < CONTENT_MIN_LENGTH || content.length > CONTENT_MAX_LENGTH) {
     throw new Error(
       `Content must be between ${CONTENT_MIN_LENGTH} and ${CONTENT_MAX_LENGTH} characters.`,
     );
   }
+  const contentError = validateMasterRecordText(content, "Content", CONTENT_MAX_LENGTH, {
+    minLength: CONTENT_MIN_LENGTH,
+    allowNewlines: true,
+  });
+  if (contentError) {
+    throw new Error(contentError);
+  }
   if (adminNotes.length > ADMIN_NOTES_MAX_LENGTH) {
     throw new Error(
       `Administrative notes cannot exceed ${ADMIN_NOTES_MAX_LENGTH} characters.`,
     );
+  }
+  if (adminNotes.length > 0) {
+    const notesError = validateMasterRecordText(
+      adminNotes,
+      "Administrative notes",
+      ADMIN_NOTES_MAX_LENGTH,
+      {allowNewlines: true},
+    );
+    if (notesError) {
+      throw new Error(notesError);
+    }
   }
   if (!isAnnouncementAudience(record.audience)) {
     throw new Error("Select a valid announcement audience.");
@@ -102,6 +128,15 @@ export function validateArchiveInput(input: unknown): {
     throw new Error(
       `Archive reason must be between ${ARCHIVE_REASON_MIN_LENGTH} and ${ARCHIVE_REASON_MAX_LENGTH} characters.`,
     );
+  }
+  const archiveReasonError = validateMasterRecordText(
+    reason,
+    "Archive reason",
+    ARCHIVE_REASON_MAX_LENGTH,
+    {minLength: ARCHIVE_REASON_MIN_LENGTH, allowNewlines: false},
+  );
+  if (archiveReasonError) {
+    throw new Error(archiveReasonError);
   }
   return {announcementId, reason};
 }

@@ -42,6 +42,7 @@ import {
 } from "./provider-package-individual-food";
 import {CatalogImageUploader, uploadCatalogImages} from "@/components/provider/catalog-image-uploader";
 import {packageImageDrafts} from "@/lib/provider/catalog-media";
+import {validateMasterRecordName} from "@/lib/validation/master-record-validation";
 
 import {providerContentCapabilities} from "@/lib/provider/provider-content-capabilities";
 import {DEFAULT_PROVIDER_PACKAGE_PAYMENT_POLICY_BOUNDS, depositRateBpsToPercentage, type ProviderPackagePaymentPolicyBounds} from "@/lib/provider/provider-package-payment-policy";
@@ -579,11 +580,16 @@ export function ProviderPackageForm({
     useMemo(() => {
       if (guestInputErrors.minimum) return {field: "minimumGuests", message: guestInputErrors.minimum};
       if (guestInputErrors.maximum) return {field: "maximumGuests", message: guestInputErrors.maximum};
-      if (
-        name.trim().length < 2 ||
-        name.trim().length > (usesV2 ? 80 : 120)
-      ) {
-        return {field: "name", message: `Package name must be between 2 and ${usesV2 ? 80 : 120} characters.`};
+      const maxPackageNameLen = usesV2 ? 80 : 120;
+      const strictNameError = validateMasterRecordName(
+        name,
+        "Package name",
+        2,
+        maxPackageNameLen,
+        {allowDigits: true},
+      );
+      if (strictNameError) {
+        return {field: "name", message: strictNameError};
       }
 
       if (descriptionError) {

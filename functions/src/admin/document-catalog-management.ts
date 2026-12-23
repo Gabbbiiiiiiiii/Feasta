@@ -40,6 +40,10 @@ import {appCheckCallableOptions} from "../shared/function-options.js";
 import {enforceCallableRateLimit} from "../shared/rate-limit.js";
 import {serverTimestamp} from "../shared/timestamps.js";
 import {
+  assertBusinessDocumentNameSpecificity,
+  assertMasterRecordSpelling,
+  findConflictingBusinessDocument,
+  formatBusinessDocumentConflictMessage,
   normalizeMasterRecordLookupName,
   requireBoolean,
   requireObject,
@@ -113,7 +117,20 @@ function requireName(value: unknown, fieldName = "name"): string {
   return requireSafeMasterRecordName(
     value,
     fieldName === "name" ? "Document name" : fieldName,
-    {minLength: 2, maxLength: 120},
+    {minLength: 2, maxLength: 80, allowDigits: true},
+  );
+}
+
+function requireBusinessDocumentBaseName(value: unknown): string {
+  return requireSafeMasterRecordName(
+    value,
+    "Document name",
+    {
+      minLength: 2,
+      maxLength: 80,
+      allowDigits: true,
+      skipUnusualDoubles: true,
+    },
   );
 }
 
@@ -159,13 +176,14 @@ function requireAgreementName(value: unknown): string {
   }
   const name = value.trim().replace(/\s+/gu, " ");
   if (!name) throw invalidAgreement("Agreement name is required.");
-  if (name.length < 2 || name.length > 120) {
-    throw invalidAgreement("Enter an agreement name between 2 and 120 characters.");
+  if (name.length < 2 || name.length > 80) {
+    throw invalidAgreement("Enter an agreement name between 2 and 80 characters.");
   }
   try {
     return requireSafeMasterRecordName(name, "Agreement name", {
       minLength: 2,
-      maxLength: 120,
+      maxLength: 80,
+      allowDigits: true,
     });
   } catch (error: unknown) {
     throw invalidAgreement(
@@ -1009,18 +1027,27 @@ export const createBusinessDocumentType = onCall(
           "A business document with this code already exists.",
         );
       }
-      const duplicateName = allDocuments.docs.some((doc) => {
-        if (doc.id === code) return false;
-        const existingName = doc.data()?.name;
-        return typeof existingName === "string" &&
-          normalizeMasterRecordLookupName(existingName) === record.sortName;
-      });
-      if (duplicateName) {
+      const existingDocs = allDocuments.docs.map((doc) => ({
+        code: doc.id,
+        name: typeof doc.data()?.name === "string" ? doc.data()?.name : "",
+        status:
+          typeof doc.data()?.status === "string"
+            ? doc.data()?.status
+            : undefined,
+      }));
+      const duplicateDoc = findConflictingBusinessDocument(
+        record.name,
+        existingDocs,
+        code,
+      );
+      if (duplicateDoc) {
         throw new HttpsError(
           "already-exists",
-          "A business document with this name already exists.",
+          formatBusinessDocumentConflictMessage(duplicateDoc),
         );
       }
+      assertMasterRecordSpelling(record.name, "Document name");
+      assertBusinessDocumentNameSpecificity(record.name);
       await requireActiveCategory(transaction, categoryCode);
       await requireReferencedServiceCategoriesExist(transaction, record.rules);
       transaction.create(reference, {
@@ -1072,17 +1099,45 @@ export const updateBusinessDocumentType = onCall(
           "Reactivate the business document before editing it.",
         );
       }
-      const duplicateName = allDocuments.docs.some((doc) => {
-        if (doc.id === code) return false;
-        const existingName = doc.data()?.name;
-        return typeof existingName === "string" &&
-          normalizeMasterRecordLookupName(existingName) === record.sortName;
-      });
-      if (duplicateName) {
-        throw new HttpsError(
-          "already-exists",
-          "A business document with this name already exists.",
+      const existingDocs = allDocuments.docs.map((doc) => ({
+        code: doc.id,
+        name: typeof doc.data()?.name === "string" ? doc.data()?.name : "",
+        status:
+          typeof doc.data()?.status === "string"
+            ? doc.data()?.status
+            : undefined,
+      }));
+      const previousName =
+        typeof snapshot.data()?.name === "string" ? snapshot.data()?.name : "";
+      const isUnchangedName =
+        previousName.length > 0 &&
+        normalizeMasterRecordLookupName(previousName) === record.sortName;
+      if (!isUnchangedName) {
+        const duplicateDoc = findConflictingBusinessDocument(
+          record.name,
+          existingDocs,
+          code,
         );
+        if (duplicateDoc) {
+          throw new HttpsError(
+            "already-exists",
+            formatBusinessDocumentConflictMessage(duplicateDoc),
+          );
+        }
+        assertMasterRecordSpelling(record.name, "Document name");
+        assertBusinessDocumentNameSpecificity(record.name);
+      } else {
+        const exactDuplicate = existingDocs.find(
+          (doc) =>
+            doc.code !== code &&
+            normalizeMasterRecordLookupName(doc.name) === record.sortName,
+        );
+        if (exactDuplicate) {
+          throw new HttpsError(
+            "already-exists",
+            formatBusinessDocumentConflictMessage(exactDuplicate),
+          );
+        }
       }
       await requireActiveCategory(transaction, categoryCode);
       await requireReferencedServiceCategoriesExist(transaction, record.rules);
@@ -1220,7 +1275,7 @@ function businessDocumentRecord(
   code: string,
   categoryCode: string,
 ) {
-  const name = requireName(input.name);
+  const name = requireBusinessDocumentBaseName(input.name);
   return {
     code,
     categoryCode,

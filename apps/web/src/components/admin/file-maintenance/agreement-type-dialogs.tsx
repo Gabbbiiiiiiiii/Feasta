@@ -22,6 +22,10 @@ import type {
 } from "@/lib/admin/file-maintenance/admin-document-catalog-types";
 import {updateAdminAgreementType} from "@/lib/admin/file-maintenance/admin-document-catalog-client";
 import {currentPublishedVersion} from "@/lib/documents/agreement-version-history";
+import {
+  validateMasterRecordName,
+  validateMasterRecordText,
+} from "@/lib/validation/master-record-validation";
 
 const PRODUCT_AGREEMENT_TYPE_CODES = new Set([
   "provider_agreement",
@@ -251,11 +255,19 @@ function AgreementTypeEditor({
       className="grid gap-4 rounded-lg border border-border p-4"
       onSubmit={(event) => {
         event.preventDefault();
-        const nextName = name.trim().replace(/\s+/g, " ");
-        if (nextName.length < 2 || nextName.length > 120) {
-          setLocalError("Enter a name between 2 and 120 characters.");
+        const nameError = validateMasterRecordName(name, "Agreement type name", 2, 80, {
+          allowDigits: true,
+        });
+        if (nameError) {
+          setLocalError(nameError);
           return;
         }
+        const descriptionError = validateMasterRecordText(description, "Description", 500);
+        if (descriptionError) {
+          setLocalError(descriptionError);
+          return;
+        }
+        const nextName = name.normalize("NFKC").trim().replace(/\s+/gu, " ");
         setLocalError(undefined);
         void onSave({
           code: type.code,
@@ -270,8 +282,8 @@ function AgreementTypeEditor({
         <h3 className="font-bold">{type.name}</h3>
         <p className="text-sm text-muted-foreground">{PURPOSE_NOTES[type.purpose]}</p>
       </div>
-      <FormField label="Name" required>
-        <Input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} />
+      <FormField label="Name" required description={`${name.trim().length}/80 characters.`}>
+        <Input value={name} maxLength={80} onChange={(event) => { setLocalError(undefined); setName(event.target.value); }} />
       </FormField>
       <FormField label="Description">
         <Textarea value={description} maxLength={500} onChange={(event) => setDescription(event.target.value)} />

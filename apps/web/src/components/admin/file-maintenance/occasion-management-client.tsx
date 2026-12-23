@@ -8,14 +8,17 @@ import {Select} from "@/components/ui/select";
 import {Badge} from "@/components/ui/badge";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
-import {listAdminOccasions, saveAdminOccasion, addAdminOccasionApplicableServices, previewAdminOccasionImpact,
+import {feastaToast} from "@/components/feedback/toast";
+import {listAdminOccasions, saveAdminOccasion, deleteAdminOccasion, addAdminOccasionApplicableServices, previewAdminOccasionImpact,
   inspectAdminOccasionAtomicReadiness, checkAdminOccasionActivationReadiness,
   changeAdminOccasionState,
   type AdminOccasion, type AdminOccasionCatalog, type OccasionImpact,
   type OccasionMutation, type OccasionReadiness} from "@/lib/admin/file-maintenance/admin-occasion-client";
 import type {AdminServiceCategory} from "@/lib/admin/file-maintenance/admin-service-category-types";
 import {
+  areMasterRecordNamesSimilar,
   validateMasterRecordName,
+  validateMasterRecordSpelling,
   validateMasterRecordText,
 } from "@/lib/validation/master-record-validation";
 
@@ -57,6 +60,7 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
   const nameInput = useRef<HTMLInputElement>(null);
   const baseline = useRef("");
   const [reason, setReason] = useState("");
+  const [reasonFieldError, setReasonFieldError] = useState("");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
@@ -72,6 +76,11 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [lifecycleError, setLifecycleError] = useState("");
   const lifecyclePending = useRef<{signature: string; key: string} | undefined>(undefined);
+  const [deleteItem, setDeleteItem] = useState<AdminOccasion>();
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const deletePending = useRef<{signature: string; key: string} | undefined>(undefined);
   const [previewItem, setPreviewItem] = useState<AdminOccasion>();
   const [previewOperation, setPreviewOperation] = useState<"activate" | "deactivate" | "applicability">("activate");
   const [proposedCategories, setProposedCategories] = useState<string[]>([]);
@@ -80,6 +89,7 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
   const load = useCallback(async () => {
     readinessRequest.current++; setReadinessItem(undefined); setReadiness(undefined);
     setLifecycleReason(""); setLifecycleError(""); lifecyclePending.current = undefined;
+    setDeleteItem(undefined); setDeleteReason(""); setDeleteError(""); deletePending.current = undefined;
     setCheckingReadiness(false);
     setLoading(true); setError(""); setCatalog(undefined);
     try {setCatalog(await listAdminOccasions());} catch (e) {setError(message(e));}
@@ -93,7 +103,8 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
     return () => {ignore = true;};
   }, []);
   useEffect(() => {
-    onDirtyChange(dirty || !!lifecycleReason);
+    const hasUnsaved = dirty || !!lifecycleReason || !!deleteReason;
+    onDirtyChange(hasUnsaved);
     const prevent = (event: BeforeUnloadEvent) => {event.preventDefault();};
     const guardLink = (event: MouseEvent) => {
       const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
@@ -101,13 +112,13 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
         event.preventDefault(); event.stopPropagation();
       }
     };
-    if (dirty || lifecycleReason) window.addEventListener("beforeunload", prevent);
-    if (dirty || lifecycleReason) document.addEventListener("click", guardLink, true);
+    if (hasUnsaved) window.addEventListener("beforeunload", prevent);
+    if (hasUnsaved) document.addEventListener("click", guardLink, true);
     return () => {
       window.removeEventListener("beforeunload", prevent);
       document.removeEventListener("click", guardLink, true); onDirtyChange(false);
     };
-  }, [dirty, lifecycleReason, onDirtyChange]);
+  }, [dirty, lifecycleReason, deleteReason, onDirtyChange]);
 
   useEffect(() => {
     if (!openMenuId) return;
@@ -141,14 +152,14 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
       aliases: [...item.aliases], sortOrder: item.sortOrder,
       applicableServiceCategoryCodes: [...item.applicableServiceCategoryCodes]};
     baseline.current = JSON.stringify(next); setEditor(item); setDraft(next);
-    setReason(""); setDirty(false); setFormError(""); pending.current = undefined;
+    setReason(""); setReasonFieldError(""); setDirty(false); setFormError(""); pending.current = undefined;
   }
   function close() {
     if (busy || confirm || discard) return;
     if (JSON.stringify(draft) !== baseline.current || reason) setDiscard(true); else resetEditor();
   }
   function resetEditor() {
-    setEditor(null); setDraft(empty()); setReason(""); setDirty(false); setDiscard(false);
+    setEditor(null); setDraft(empty()); setReason(""); setReasonFieldError(""); setDirty(false); setDiscard(false);
     setConfirm(false); pending.current = undefined;
   }
   function nameExists(name: string, excludeId?: string) {
@@ -156,12 +167,42 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
     if (!normalized) return false;
     return catalog?.items.some((item) =>
       item.id !== excludeId &&
-      [item.label, ...item.aliases].some((label) => normalizeOccasionName(label) === normalized),
+      [item.label, ...item.aliases].some((label) =>
+        normalizeOccasionName(label) === normalized ||
+        areMasterRecordNamesSimilar(name, label),
+      ),
     );
   }
-  const duplicateNameError = "This event type name already exists. Choose another name or use the existing event type.";
+  const duplicateNameError = "This event type name (or a very similar variant) already exists. Choose another name or use the existing event type.";
   const editingOccasionId = editor && editor !== "create" ? editor.id : undefined;
-  const createNameError = editor && nameExists(draft.label, editingOccasionId) ? duplicateNameError : "";
+  const createNameError = editor
+    ? (draft.label.trim().length > 0
+      ? (validateMasterRecordName(draft.label, "Event Type Name", 2, 60, {allowDigits: false, skipUnusualDoubles: true}) ??
+        (nameExists(draft.label, editingOccasionId) ? duplicateNameError : null) ??
+        validateMasterRecordSpelling(draft.label, "Event Type Name") ??
+        "")
+      : "")
+    : "";
+  const liveReasonError = editor && reason.trim().length > 0
+    ? (validateMasterRecordText(reason, "Reason", 500, {minLength: 10}) ?? "")
+    : "";
+  const displayedReasonError = liveReasonError || reasonFieldError;
+  const activeServiceCategoryCodes = categories
+    .filter((c) => c.status === "active")
+    .map((c) => c.code);
+  const allActiveServicesSelected =
+    activeServiceCategoryCodes.length > 0 &&
+    activeServiceCategoryCodes.every((code) =>
+      draft.applicableServiceCategoryCodes.includes(code),
+    );
+  const liveLifecycleReasonError =
+    readinessItem && lifecycleReason.trim().length > 0
+      ? (validateMasterRecordText(lifecycleReason, "Reason", 500, {minLength: 10}) ?? "")
+      : "";
+  const liveDeleteReasonError =
+    deleteItem && deleteReason.trim().length > 0
+      ? (validateMasterRecordText(deleteReason, "Reason", 500, {minLength: 10}) ?? "")
+      : "";
   const categoryName = (code: string) => categories.find((category) => category.code === code)?.name ?? "Unknown service category";
   const originalApplicableCodes =
     editor !== null && editor !== "create"
@@ -190,12 +231,17 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
     if (!Number.isSafeInteger(draft.sortOrder)) return "Sort order must be a safe integer.";
     if (!draft.applicableServiceCategoryCodes.length || draft.applicableServiceCategoryCodes.some((code) =>
       !categories.some((c) => c.code === code && c.status === "active"))) return "Choose at least one active service category.";
-    const labelError = validateMasterRecordName(draft.label, "Event Type Name", 2, 80);
+    const labelError = validateMasterRecordName(draft.label, "Event Type Name", 2, 60, {allowDigits: false, skipUnusualDoubles: true});
     if (labelError) return labelError;
+    if (nameExists(draft.label, editingOccasionId)) return duplicateNameError;
+    const labelSpellingError = validateMasterRecordSpelling(draft.label, "Event Type Name");
+    if (labelSpellingError) return labelSpellingError;
     for (const alias of draft.aliases) {
-      const aliasError = validateMasterRecordName(alias, "Alias", 2, 80);
+      const aliasError = validateMasterRecordName(alias, "Alias", 2, 60, {allowDigits: false, skipUnusualDoubles: true});
       if (aliasError) return aliasError;
       if (nameExists(alias, editingOccasionId)) return duplicateNameError;
+      const aliasSpellingError = validateMasterRecordSpelling(alias, "Alias");
+      if (aliasSpellingError) return aliasSpellingError;
     }
     const reasonError = validateMasterRecordText(reason, "Reason", 500, {minLength: 10});
     if (reasonError) return reasonError;
@@ -300,8 +346,9 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
     if (!catalog || !readinessItem || !readiness?.lifecycleAvailable ||
         readiness.status !== "ELIGIBLE_FOR_TRANSACTION" || lifecycleBusy) return;
     const text = lifecycleReason.trim();
-    if (text.length < 10 || text.length > 500) {
-      setLifecycleError("Provide a reason containing 10–500 characters.");
+    const textError = validateMasterRecordText(text, "Reason", 500, {minLength: 10});
+    if (textError) {
+      setLifecycleError(textError);
       return;
     }
     const action = readinessItem.active ? "deactivate" : "activate";
@@ -324,6 +371,57 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
     } catch (error) {
       setLifecycleError(message(error));
     } finally {setLifecycleBusy(false);}
+  }
+  function openDelete(item: AdminOccasion) {
+    if (item.active) return;
+    setDeleteItem(item);
+    setDeleteReason("");
+    setDeleteError("");
+    deletePending.current = undefined;
+  }
+  function closeDelete() {
+    if (deleteBusy) return;
+    setDeleteItem(undefined);
+    setDeleteReason("");
+    setDeleteError("");
+    deletePending.current = undefined;
+  }
+  async function executeDelete() {
+    if (!catalog || !deleteItem || deleteItem.active || deleteBusy) return;
+    const text = deleteReason.trim();
+    const textError = validateMasterRecordText(text, "Reason", 500, {minLength: 10});
+    if (textError) {
+      setDeleteError(textError);
+      return;
+    }
+    const input = {
+      occasionId: deleteItem.id,
+      expectedOccasionRevision: deleteItem.revision,
+      expectedCatalogRevision: catalog.revision,
+      reason: text,
+    };
+    const signature = JSON.stringify(input);
+    if (deletePending.current?.signature !== signature) {
+      deletePending.current = {signature, key: crypto.randomUUID()};
+    }
+    const deletedLabel = deleteItem.label;
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      await deleteAdminOccasion({
+        ...input,
+        idempotencyKey: deletePending.current.key,
+      });
+      setDeleteItem(undefined);
+      setDeleteReason("");
+      deletePending.current = undefined;
+      feastaToast.success(`Deleted "${deletedLabel}".`);
+      await load();
+    } catch (error) {
+      setDeleteError(message(error));
+    } finally {
+      setDeleteBusy(false);
+    }
   }
   const items = (catalog?.items ?? []).filter((o) =>
     `${o.id} ${o.label} ${o.aliases.join(" ")}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()) &&
@@ -445,7 +543,7 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
                 type="button"
                 variant="secondary"
                 className="h-10 min-h-10 gap-2 rounded-full px-4 text-sm"
-                disabled={busy || lifecycleBusy}
+                disabled={busy || lifecycleBusy || deleteBusy}
                 onClick={() => {
                   setOpenMenuId(null);
                   open(o);
@@ -491,7 +589,7 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
 
                     <Button
                       variant="secondary"
-                      disabled={busy || checkingReadiness || lifecycleBusy}
+                      disabled={busy || checkingReadiness || lifecycleBusy || deleteBusy}
                       onClick={() => {
                         setOpenMenuId(null);
                         void checkReadiness(o);
@@ -499,6 +597,18 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
                     >
                       {o.active ? "Deactivate" : "Activate"} {o.label}
                     </Button>
+                    {!o.active && (
+                      <Button
+                        variant="destructive"
+                        disabled={busy || checkingReadiness || lifecycleBusy || deleteBusy}
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          openDelete(o);
+                        }}
+                      >
+                        Delete {o.label}
+                      </Button>
+                    )}
 
 
                   </div>
@@ -522,6 +632,7 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
         checkingReadiness ||
         !!readinessError ||
         !lifecycleEligible ||
+        !!liveLifecycleReasonError ||
         lifecycleReason.trim().length < 10
       }
       loading={lifecycleBusy}
@@ -570,33 +681,155 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
         </div>
       ) : null}
       {lifecycleEligible ? (
-        <label className="grid gap-1 text-sm">
-          {readinessItem?.active ? "Reason for deactivation" : "Reason for activation"}
+        <div className="grid gap-1 text-sm">
+          <label className="grid gap-1">
+            <span>{readinessItem?.active ? "Reason for deactivation" : "Reason for activation"}</span>
+            <Input
+              aria-label="Lifecycle reason"
+              aria-invalid={Boolean(liveLifecycleReasonError) || undefined}
+              disabled={lifecycleBusy}
+              value={lifecycleReason}
+              minLength={10}
+              maxLength={500}
+              onChange={(e) => {
+                setLifecycleReason(e.target.value);
+                setLifecycleError("");
+              }}
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            {lifecycleReason.trim().length}/500 characters (minimum 10).
+          </p>
+          {liveLifecycleReasonError ? (
+            <p role="alert" className="text-sm font-medium text-destructive">
+              {liveLifecycleReasonError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </ConfirmationDialog>
+    <ConfirmationDialog
+      open={!!deleteItem}
+      stopEscapePropagation
+      destructive
+      onOpenChange={(open) => {if (!open) closeDelete();}}
+      title={`Delete Event Type: ${deleteItem?.label ?? ""}`}
+      description={`Permanently delete “${deleteItem?.label ?? ""}”? Only inactive event types that are not referenced by any bookings or packages can be deleted. This action cannot be undone.`}
+      confirmLabel="Delete occasion"
+      confirmDisabled={
+        deleteBusy ||
+        !!liveDeleteReasonError ||
+        deleteReason.trim().length < 10
+      }
+      loading={deleteBusy}
+      error={deleteError || null}
+      onConfirm={() => void executeDelete()}
+    >
+      <div className="grid gap-1 text-sm">
+        <label className="grid gap-1">
+          <span>Reason for deletion</span>
           <Input
-            aria-label="Lifecycle reason"
-            disabled={lifecycleBusy}
-            value={lifecycleReason}
+            aria-label="Reason for deletion"
+            aria-invalid={Boolean(liveDeleteReasonError) || undefined}
+            disabled={deleteBusy}
+            placeholder="Explain why this inactive occasion should be deleted."
+            value={deleteReason}
             minLength={10}
             maxLength={500}
             onChange={(e) => {
-              setLifecycleReason(e.target.value);
-              setLifecycleError("");
+              setDeleteReason(e.target.value);
+              setDeleteError("");
             }}
           />
         </label>
-      ) : null}
+        <p className="text-xs text-muted-foreground">
+          {deleteReason.trim().length}/500 characters (minimum 10).
+        </p>
+        {liveDeleteReasonError ? (
+          <p role="alert" className="text-sm font-medium text-destructive">
+            {liveDeleteReasonError}
+          </p>
+        ) : null}
+      </div>
     </ConfirmationDialog>
     <Dialog open={!!editor} onOpenChange={(open) => {if (!open) close();}}><DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 [&>button]:z-10"
       onEscapeKeyDown={(e) => {if (busy || confirm || discard) e.preventDefault();}}
       onInteractOutside={(e) => {if (busy || confirm || discard) e.preventDefault();}}>
       <DialogHeader className="shrink-0 border-b p-5 pr-16"><DialogTitle>{editor === "create" ? "Add Occasion" : "Edit Occasion"}</DialogTitle><DialogDescription>Permanent IDs cannot be changed. New occasions are approved and inactive.</DialogDescription></DialogHeader>
-      <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => {e.preventDefault(); const validation = validate(); setFormError(validation); if (!validation) setConfirm(true);}}>
+      <form
+        noValidate
+        className="flex min-h-0 flex-1 flex-col"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const currentReasonError =
+            validateMasterRecordText(reason, "Reason", 500, {minLength: 10}) ?? "";
+          setReasonFieldError(currentReasonError);
+          const validation = validate();
+          setFormError(validation);
+          if (!validation && !currentReasonError) setConfirm(true);
+        }}
+      >
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
         <fieldset disabled={busy} className="grid gap-4">
-          <label className="grid gap-1">Event Type Name<Input ref={nameInput} required minLength={2} maxLength={80} placeholder="e.g., Birthday, Wedding, Graduation" value={draft.label} onChange={(e) => {setDraft({...draft, label: e.target.value}); setDirty(true);}} /></label>
-          {createNameError && <p role="alert" className="text-sm text-destructive">{createNameError}</p>}
-          <fieldset disabled={busy} className="grid gap-2"><legend>Applicable Services</legend><p className="text-sm text-muted-foreground">Choose which services this event type applies to.</p>
-            {categories.filter((c) => c.status === "active" || (editor !== "create" && draft.applicableServiceCategoryCodes.includes(c.code))).map((c) => <label key={c.code} className="flex items-center gap-2"><input type="checkbox" checked={draft.applicableServiceCategoryCodes.includes(c.code)} disabled={c.status !== "active" || busy} onChange={(e) => {setDraft({...draft, applicableServiceCategoryCodes: e.target.checked ? [...draft.applicableServiceCategoryCodes, c.code] : draft.applicableServiceCategoryCodes.filter((v) => v !== c.code)}); setDirty(true);}} />{c.name}{c.status !== "active" ? " (inactive)" : ""}</label>)}
+          <div className="grid gap-1">
+            <label className="grid gap-1">
+              <span>Event Type Name</span>
+              <Input
+                ref={nameInput}
+                required
+                minLength={2}
+                maxLength={60}
+                aria-invalid={Boolean(createNameError) || undefined}
+                aria-describedby="occasion-name-description"
+                placeholder="e.g., Birthday, Wedding, Graduation"
+                value={draft.label}
+                onChange={(e) => {setDraft({...draft, label: e.target.value}); setFormError(""); setDirty(true);}}
+              />
+            </label>
+            <p id="occasion-name-description" className="text-xs text-muted-foreground">
+              {draft.label.trim().length}/60 characters. Letters only (no numbers); basic punctuation (&amp;, -, /, &apos;, (, ), ,) allowed.
+            </p>
+            {createNameError && (
+              <p role="alert" className="text-sm font-medium text-destructive">
+                {createNameError}
+              </p>
+            )}
+          </div>
+          <fieldset disabled={busy} className="grid gap-2">
+            <legend>Applicable Services</legend>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-muted-foreground">
+                Choose which services this event type applies to.
+              </p>
+              {activeServiceCategoryCodes.length > 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="compact"
+                  disabled={busy}
+                  onClick={() => {
+                    setFormError("");
+                    setDraft((current) => ({
+                      ...current,
+                      applicableServiceCategoryCodes: allActiveServicesSelected
+                        ? current.applicableServiceCategoryCodes.filter(
+                            (code) => !activeServiceCategoryCodes.includes(code),
+                          )
+                        : [
+                            ...new Set([
+                              ...current.applicableServiceCategoryCodes,
+                              ...activeServiceCategoryCodes,
+                            ]),
+                          ],
+                    }));
+                    setDirty(true);
+                  }}
+                >
+                  {allActiveServicesSelected ? "Unselect all" : "Select all"}
+                </Button>
+              )}
+            </div>
+            {categories.filter((c) => c.status === "active" || (editor !== "create" && draft.applicableServiceCategoryCodes.includes(c.code))).map((c) => <label key={c.code} className="flex items-center gap-2"><input type="checkbox" checked={draft.applicableServiceCategoryCodes.includes(c.code)} disabled={c.status !== "active" || busy} onChange={(e) => {setFormError(""); setDraft({...draft, applicableServiceCategoryCodes: e.target.checked ? [...draft.applicableServiceCategoryCodes, c.code] : draft.applicableServiceCategoryCodes.filter((v) => v !== c.code)}); setDirty(true);}} />{c.name}{c.status !== "active" ? " (inactive)" : ""}</label>)}
           </fieldset>
           {editor !== "create" && <div className="grid gap-1 text-sm" aria-live="polite">
   <p className="text-muted-foreground">
@@ -616,9 +849,40 @@ export function OccasionManagementClient({categories, onDirtyChange}: {
       .join(", ") || "None"}
   </p>
 </div>}
-          <label className="grid gap-1">{editor === "create" ? "Reason for adding" : "Reason for change"}<Input placeholder={editor === "create" ? "Explain why this occasion should be added to FEASTA." : "Explain the change."} required minLength={10} maxLength={500} value={reason} onChange={(e) => {setReason(e.target.value); setDirty(true);}} /></label>
+          <div className="grid gap-1">
+            <label className="grid gap-1">
+              <span>{editor === "create" ? "Reason for adding" : "Reason for change"}</span>
+              <Input
+                placeholder={editor === "create" ? "Explain why this occasion should be added to FEASTA." : "Explain the change."}
+                required
+                minLength={10}
+                maxLength={500}
+                aria-invalid={Boolean(displayedReasonError) || undefined}
+                aria-describedby="occasion-reason-description"
+                value={reason}
+                onChange={(e) => {
+                  setReason(e.target.value);
+                  setReasonFieldError("");
+                  setFormError("");
+                  setDirty(true);
+                }}
+              />
+            </label>
+            <p id="occasion-reason-description" className="text-xs text-muted-foreground">
+              {reason.trim().length}/500 characters (minimum 10). Provide a clear administrative reason.
+            </p>
+            {displayedReasonError && (
+              <p role="alert" className="text-sm font-medium text-destructive">
+                {displayedReasonError}
+              </p>
+            )}
+          </div>
         </fieldset>
-        {formError && <p role="alert">{formError}</p>}
+        {formError && formError !== createNameError && formError !== displayedReasonError && (
+          <p role="alert" className="mt-3 text-sm font-medium text-destructive">
+            {formError}
+          </p>
+        )}
         </div><div className="flex shrink-0 justify-end gap-2 border-t bg-card p-4"><Button type="button" variant="secondary" disabled={busy} onClick={close}>Cancel</Button><Button type="submit" disabled={busy}>{editor === "create" ? "Review Occasion" : "Review changes"}</Button></div>
       </form>
     <ConfirmationDialog open={confirm} stopEscapePropagation onCloseAutoFocus={(e) => {e.preventDefault(); nameInput.current?.focus();}} onOpenChange={setConfirm} title={applicabilityChanged ? "Add applicable services?" : "Save occasion metadata?"} description={applicabilityChanged ?

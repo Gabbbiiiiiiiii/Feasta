@@ -10,7 +10,12 @@ import {
   type ProviderSubscriptionAnalyticsLevel,
   type ProviderSubscriptionPlan,
 } from "@feasta/shared-types";
-import {validateMasterRecordText} from "@/lib/validation/master-record-validation";
+import {
+  areMasterRecordNamesSimilar,
+  validateMasterRecordName,
+  validateMasterRecordSpelling,
+  validateMasterRecordText,
+} from "@/lib/validation/master-record-validation";
 import {
   Archive,
   ArrowUpRight,
@@ -418,6 +423,39 @@ export function ProviderSubscriptionManagementClient({
     );
     if (planValidationError) {
       setEditorError(planValidationError);
+      return;
+    }
+
+    const planNameSyntaxError = validateMasterRecordName(
+      payload.name,
+      "Plan name",
+      2,
+      40,
+      {allowDigits: true, skipUnusualDoubles: true},
+    );
+    if (planNameSyntaxError) {
+      setEditorError(planNameSyntaxError);
+      return;
+    }
+
+    const similarPlan = plans.find(
+      (plan) =>
+        plan.planId !== (editorMode === "edit" ? editingPlan?.planId : undefined) &&
+        areMasterRecordNamesSimilar(payload.name, plan.name),
+    );
+    if (similarPlan) {
+      setEditorError(
+        `A subscription plan with this or a very similar name ("${similarPlan.name}") already exists.`,
+      );
+      return;
+    }
+
+    const planSpellingError = validateMasterRecordSpelling(
+      payload.name,
+      "Plan name",
+    );
+    if (planSpellingError) {
+      setEditorError(planSpellingError);
       return;
     }
 
@@ -1042,6 +1080,32 @@ export function ProviderSubscriptionManagementClient({
                     disabled={isPlanPending}
                     required
                   />
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {draft.name.trim().length}/40 characters. Letters, numbers, and basic punctuation (&amp;, -, /, &apos;, (, ), ,, .) allowed.
+                  </span>
+                  {draft.name.trim().length > 0 ? (() => {
+                    const liveErr =
+                      validateMasterRecordName(draft.name, "Plan name", 2, 40, {
+                        allowDigits: true,
+                        skipUnusualDoubles: true,
+                      }) ??
+                      (() => {
+                        const match = plans.find(
+                          (plan) =>
+                            plan.planId !== (editorMode === "edit" ? editingPlan?.planId : undefined) &&
+                            areMasterRecordNamesSimilar(draft.name, plan.name),
+                        );
+                        return match
+                          ? `A subscription plan with this or a very similar name ("${match.name}") already exists.`
+                          : null;
+                      })() ??
+                      validateMasterRecordSpelling(draft.name, "Plan name");
+                    return liveErr ? (
+                      <span role="alert" className="text-xs font-medium text-destructive">
+                        {liveErr}
+                      </span>
+                    ) : null;
+                  })() : null}
                 </label>
 
                 <label className="grid gap-1.5 text-sm font-semibold sm:col-span-2">

@@ -142,6 +142,40 @@ function parseOptionalGuidance(
       "Cancellation guidance note cannot contain HTML tags or script content.",
     );
   }
+  if ((trimmed.match(/\p{L}/gu) ?? []).length < 2) {
+    throw new HttpsError(
+      code,
+      "Cancellation guidance note must contain readable words, not only numbers or symbols.",
+    );
+  }
+  if (/[!@#$%^&*_+=?~|\\:;]{3,}/u.test(trimmed)) {
+    throw new HttpsError(
+      code,
+      "Cancellation guidance note cannot contain repeated special symbols.",
+    );
+  }
+  if (/(\p{L})\1{3,}/iu.test(trimmed)) {
+    throw new HttpsError(
+      code,
+      "Cancellation guidance note cannot contain four or more repeated letters in a row.",
+    );
+  }
+  if (/(\d)\1{4,}/u.test(trimmed)) {
+    throw new HttpsError(
+      code,
+      "Cancellation guidance note cannot contain five or more identical digits in a row.",
+    );
+  }
+  if (
+    /(?:asdf|sdfg|dfgh|fghj|ghjk|hjkl|qwer|wert|erty|rtyu|tyui|yuio|uiop|zxcv|xcvb|cvbn|vbnm|fdsa|gfds|hgfd|jhgf|kjhg|lkjh|rewq|trew|ytre|uytr|iuyt|oiuy|poiu|vcxz|bvcx|nbvc|mnbv|qazw|wsxe|edcr|rfvt|dsad|sdad|adad)/iu.test(
+      trimmed,
+    )
+  ) {
+    throw new HttpsError(
+      code,
+      "Enter a clear, readable cancellation guidance note.",
+    );
+  }
   return trimmed;
 }
 

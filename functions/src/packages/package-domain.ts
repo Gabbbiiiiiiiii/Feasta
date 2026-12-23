@@ -17,6 +17,7 @@ import {
   isApprovedProviderForOperations,
   PROVIDER_EVENT_TYPES,
 } from "../shared/constants.js";
+import {requireSafeMasterRecordName} from "../shared/validation.js";
 
 import type {
   PackagePaymentPolicyBounds,
@@ -381,11 +382,14 @@ export function parsePackageInput(
     throw new HttpsError("invalid-argument", "Package pricing model is invalid.");
   }
 
-  const name = requiredString(
+  const name = requireSafeMasterRecordName(
     data.name,
     "Package name",
-    2,
-    MAX_PACKAGE_NAME_LENGTH,
+    {
+      minLength: 2,
+      maxLength: MAX_PACKAGE_NAME_LENGTH,
+      allowDigits: true,
+    },
   );
 
   const allowEmptyDescription =
