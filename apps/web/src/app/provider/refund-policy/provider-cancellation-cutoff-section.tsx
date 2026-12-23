@@ -27,16 +27,20 @@ import {
   type ProviderCancellationPolicyVersionDto,
 } from "@feasta/shared-types";
 
+import {CursorPagination} from "@/components/data";
 import {FormField} from "@/components/forms/form-field";
 import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {StatusBadge} from "@/components/shared/status-badge";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
+import {formatPageLabel} from "@/lib/pagination";
 import {
   saveProviderCancellationPolicy,
   type ProviderCancellationPolicyPayload,
 } from "@/lib/provider/refund-policy/provider-refund-policy-client";
 import {validateMasterRecordText} from "@/lib/validation/master-record-validation";
+
+const VERSION_HISTORY_PAGE_SIZE = 5;
 
 const FALLBACK_ADMIN_DEFAULT: AdminDefaultCancellationPolicyDto = {
   policyVersion: 1,
@@ -93,6 +97,7 @@ export function ProviderCancellationCutoffSection({
   );
   const [editing, setEditing] = useState(providerPolicy === null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
   const [days, setDays] = useState(String(initialParts.days));
   const [hours, setHours] = useState(String(initialParts.hours));
   const [customChangeNote, setCustomChangeNote] = useState("");
@@ -205,6 +210,16 @@ export function ProviderCancellationCutoffSection({
     return rows;
   }, [adminDefault, adminDefaultDuration, history, providerPolicy]);
 
+  const totalHistoryPages = Math.max(
+    1,
+    Math.ceil(historyRows.length / VERSION_HISTORY_PAGE_SIZE),
+  );
+  const safeHistoryPage = Math.min(historyPage, totalHistoryPages);
+  const visibleHistoryRows = useMemo(() => {
+    const start = (safeHistoryPage - 1) * VERSION_HISTORY_PAGE_SIZE;
+    return historyRows.slice(start, start + VERSION_HISTORY_PAGE_SIZE);
+  }, [historyRows, safeHistoryPage]);
+
   function handleApplyAdminDefaultClick() {
     setSaveError(null);
     setValidationError(null);
@@ -289,6 +304,7 @@ export function ProviderCancellationCutoffSection({
       setPendingPayload(null);
       setCustomChangeNote("");
       setAdminDefaultChangeNote("");
+      setHistoryPage(1);
       setEditing(false);
       onSaved(message);
     } catch (caught) {
@@ -606,7 +622,7 @@ export function ProviderCancellationCutoffSection({
       )}
 
       {historyRows.length > 0 ? (
-        <div className="rounded-xl border border-border bg-card">
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
           <button
             type="button"
             aria-expanded={historyOpen}
@@ -628,49 +644,62 @@ export function ProviderCancellationCutoffSection({
           {historyOpen ? (
             <div
               id="provider-cancellation-version-history"
-              className="overflow-x-auto border-t border-border"
+              className="border-t border-border"
             >
-              <table className="w-full border-collapse text-left text-sm">
-                <thead className="border-b border-border bg-muted/35 text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                  <tr>
-                    <th scope="col" className="px-4 py-2.5">Policy Version</th>
-                    <th scope="col" className="px-4 py-2.5">Cutoff</th>
-                    <th scope="col" className="px-4 py-2.5">Summary &amp; Note</th>
-                    <th scope="col" className="px-4 py-2.5">Effective Date</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {historyRows.map((row) => (
-                    <tr key={row.key} className="align-top">
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-foreground">{row.versionLabel}</span>
-                          <StatusBadge
-                            status={row.status === "current" ? "published" : "archived"}
-                            label={row.statusLabel}
-                          />
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 font-semibold text-foreground">
-                        {row.cutoffDuration}
-                      </td>
-                      <td className="min-w-[14rem] px-4 py-3">
-                        <p className="text-foreground">{row.changeSummary}</p>
-                        {row.changeNote ? (
-                          <p className="mt-1 text-xs text-primary-strong">
-                            <span className="font-semibold">Note:</span> {row.changeNote}
-                          </p>
-                        ) : null}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
-                        {row.effectiveAt
-                          ? formatManilaDateTime(new Date(row.effectiveAt))
-                          : "Date unavailable"}
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead className="border-b border-border bg-muted/35 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                    <tr>
+                      <th scope="col" className="px-4 py-2.5">Policy Version</th>
+                      <th scope="col" className="px-4 py-2.5">Cutoff</th>
+                      <th scope="col" className="px-4 py-2.5">Summary &amp; Note</th>
+                      <th scope="col" className="px-4 py-2.5">Effective Date</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {visibleHistoryRows.map((row) => (
+                      <tr key={row.key} className="align-top">
+                        <td className="whitespace-nowrap px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-foreground">{row.versionLabel}</span>
+                            <StatusBadge
+                              status={row.status === "current" ? "published" : "archived"}
+                              label={row.statusLabel}
+                            />
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 font-semibold text-foreground">
+                          {row.cutoffDuration}
+                        </td>
+                        <td className="min-w-[14rem] px-4 py-3">
+                          <p className="text-foreground">{row.changeSummary}</p>
+                          {row.changeNote ? (
+                            <p className="mt-1 text-xs text-primary-strong">
+                              <span className="font-semibold">Note:</span> {row.changeNote}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
+                          {row.effectiveAt
+                            ? formatManilaDateTime(new Date(row.effectiveAt))
+                            : "Date unavailable"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="border-t border-border bg-muted/15 px-4 py-3">
+                <CursorPagination
+                  previousCursor={safeHistoryPage > 1 ? safeHistoryPage - 1 : null}
+                  nextCursor={
+                    safeHistoryPage < totalHistoryPages ? safeHistoryPage + 1 : null
+                  }
+                  onPrevious={(previousPage) => setHistoryPage(previousPage)}
+                  onNext={(nextPage) => setHistoryPage(nextPage)}
+                  pageLabel={formatPageLabel(safeHistoryPage, totalHistoryPages)}
+                />
+              </div>
             </div>
           ) : null}
         </div>

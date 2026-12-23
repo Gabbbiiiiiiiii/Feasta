@@ -3,18 +3,47 @@ import {resolveCustomerNotificationDestination} from "@/lib/customer/notificatio
 
 const SAFE_RELATED_ID = /^[A-Za-z0-9_-]{1,160}$/u;
 
+function isProviderBookingRequestNotification(
+  type: string,
+  title: string,
+): boolean {
+  if (
+    type.includes("booking_request") ||
+    type.includes("new_booking_request") ||
+    (
+      type.includes("request") &&
+      !type.includes("cancellation") &&
+      !type.includes("refund") &&
+      !type.includes("booking_change")
+    )
+  ) {
+    return true;
+  }
+
+  if (type === "booking" && title) {
+    return (
+      title.includes("new booking request") ||
+      title.includes("new add-on request") ||
+      title.includes("arranged payment declined")
+    );
+  }
+
+  return false;
+}
+
 export function resolveNotificationDestination(
   role: "customer" | "provider" | "admin",
   notification: Pick<
     FeastaNotification,
     "type" | "relatedCollection" | "relatedId"
-  >,
+  > & {title?: string | null},
 ): string | null {
   if (role === "customer") {
     return resolveCustomerNotificationDestination(notification);
   }
 
   const type = notification.type.toLowerCase();
+  const title = notification.title?.trim().toLowerCase() ?? "";
   const collection =
     notification.relatedCollection?.toLowerCase() ?? "";
   const relatedId =
@@ -177,6 +206,22 @@ export function resolveNotificationDestination(
       : "/provider/reviews";
   }
 
+  /*
+   * Pending booking request notifications (including legacy `type: "booking"`
+   * payloads titled "New Booking Request" / "New Add-on Request" /
+   * "Arranged payment declined") belong in Booking Requests so the Provider
+   * opens Request details directly to accept, decline, or arrange payment.
+   */
+  if (
+    role === "provider" &&
+    (collection === "providerrequests" || collection === "bookingproviderrequests") &&
+    isProviderBookingRequestNotification(type, title)
+  ) {
+    return relatedId
+      ? `/provider/requests?request=${encodeURIComponent(relatedId)}`
+      : "/provider/requests";
+  }
+
   if (
     role === "provider" &&
     collection === "providerrequests" &&
@@ -203,8 +248,9 @@ export function resolveNotificationDestination(
       !type.includes("refund")
     )
   ) {
-    return role === "admin"
-      ? "/admin/bookings"
+    if (role === "admin") return "/admin/bookings";
+    return relatedId
+      ? `/provider/requests?request=${encodeURIComponent(relatedId)}`
       : "/provider/requests";
   }
 

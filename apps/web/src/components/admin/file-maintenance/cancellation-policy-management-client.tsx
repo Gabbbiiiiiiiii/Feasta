@@ -1,6 +1,14 @@
 "use client";
 
-import {AlertTriangle, CalendarClock, CheckCircle2, History, Info} from "lucide-react";
+import {
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  History,
+  Info,
+} from "lucide-react";
 import {useRouter} from "next/navigation";
 import {useMemo, useState, type FormEvent} from "react";
 
@@ -17,6 +25,7 @@ import {
   type AdminDefaultCancellationPolicyDto,
 } from "@feasta/shared-types";
 
+import {CursorPagination} from "@/components/data";
 import {FormField} from "@/components/forms/form-field";
 import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {StatusBadge} from "@/components/shared/status-badge";
@@ -27,8 +36,11 @@ import {
   updateAdminDefaultCancellationPolicy,
   type AdminDefaultCancellationPolicyPayload,
 } from "@/lib/admin/file-maintenance/admin-cancellation-policy-client";
+import {formatPageLabel} from "@/lib/pagination";
 import {validateMasterRecordText} from "@/lib/validation/master-record-validation";
 import {cn} from "@/lib/utils";
+
+const VERSION_HISTORY_PAGE_SIZE = 5;
 
 type DurationFields = {
   days: string;
@@ -116,6 +128,8 @@ export function CancellationPolicyManagementClient({
   const [pendingPayload, setPendingPayload] =
     useState<AdminDefaultCancellationPolicyPayload | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{
     tone: "success" | "error";
@@ -126,6 +140,16 @@ export function CancellationPolicyManagementClient({
     const parsed = parseDurationFields(defaultFields, "Suggested default cutoff");
     return parsed.totalHours;
   }, [defaultFields]);
+
+  const totalHistoryPages = Math.max(
+    1,
+    Math.ceil(history.length / VERSION_HISTORY_PAGE_SIZE),
+  );
+  const safeHistoryPage = Math.min(historyPage, totalHistoryPages);
+  const visibleHistory = useMemo(() => {
+    const start = (safeHistoryPage - 1) * VERSION_HISTORY_PAGE_SIZE;
+    return history.slice(start, start + VERSION_HISTORY_PAGE_SIZE);
+  }, [history, safeHistoryPage]);
 
   const hasPolicyChanges = useMemo(() => {
     if (policy.isSeededFallback) return true;
@@ -271,6 +295,7 @@ export function CancellationPolicyManagementClient({
       });
 
       setChangeNote("");
+      setHistoryPage(1);
       setConfirmOpen(false);
       setPendingPayload(null);
       setFeedback({
@@ -468,84 +493,114 @@ export function CancellationPolicyManagementClient({
         </div>
       </form>
 
-      <div className="grid gap-3 border-t border-border pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <History aria-hidden="true" className="size-4 text-primary" />
-            <h3 className="text-base font-bold text-foreground">Version History</h3>
-          </div>
-          <span className="text-xs text-muted-foreground">
-            {history.length === 1 ? "1 recorded version" : `${history.length} recorded versions`}
-          </span>
-        </div>
+      <div className="border-t border-border pt-6">
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <button
+            type="button"
+            aria-expanded={historyOpen}
+            aria-controls="admin-cancellation-version-history"
+            onClick={() => setHistoryOpen((current) => !current)}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left text-sm font-bold text-foreground hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <span className="inline-flex items-center gap-2">
+              <History aria-hidden="true" className="size-4 text-primary" />
+              Cancellation Policy Version History ({history.length})
+            </span>
+            {historyOpen ? (
+              <ChevronUp aria-hidden="true" className="size-4 text-muted-foreground" />
+            ) : (
+              <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
+            )}
+          </button>
 
-        {history.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-            No custom platform default versions have been published yet. Save the policy above to
-            record Version 1.
-          </p>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead className="border-b border-border bg-muted/35 text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th scope="col" className="px-4 py-3">Version</th>
-                  <th scope="col" className="px-4 py-3">Default Cutoff</th>
-                  <th scope="col" className="px-4 py-3">Allowed Range</th>
-                  <th scope="col" className="px-4 py-3">Changes &amp; Note</th>
-                  <th scope="col" className="px-4 py-3">Effective Date</th>
-                  <th scope="col" className="px-4 py-3">Updated By</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border bg-card">
-                {history.map((entry) => (
-                  <tr key={entry.policyVersion} className="align-top">
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-foreground">
-                          v{entry.policyVersion}
-                        </span>
-                        <StatusBadge
-                          status={entry.status === "current" ? "published" : "archived"}
-                          label={entry.status === "current" ? "Current" : "Archived"}
-                        />
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-semibold text-foreground">
-                      {formatCancellationCutoffDuration(entry.defaultCutoffHoursBeforeEvent)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
-                      {formatCancellationCutoffDuration(entry.minCutoffHoursBeforeEvent)} –{" "}
-                      {formatCancellationCutoffDuration(entry.maxCutoffHoursBeforeEvent)}
-                    </td>
-                    <td className="min-w-[16rem] px-4 py-3">
-                      <p className="text-foreground">{entry.changeSummary}</p>
-                      {entry.changeNote ? (
-                        <p className="mt-1 text-xs text-primary-strong">
-                          <span className="font-semibold">Note:</span> {entry.changeNote}
-                        </p>
-                      ) : null}
-                      {entry.guidanceNote ? (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          <span className="font-semibold text-foreground">Guidance:</span>{" "}
-                          {entry.guidanceNote}
-                        </p>
-                      ) : null}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
-                      {entry.effectiveAt
-                        ? formatManilaDateTime(new Date(entry.effectiveAt))
-                        : "Date unavailable"}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
-                      {entry.updatedByLabel ?? "Administrator"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+          {historyOpen ? (
+            <div
+              id="admin-cancellation-version-history"
+              className="border-t border-border"
+            >
+              {history.length === 0 ? (
+                <p className="p-4 text-sm text-muted-foreground">
+                  No custom platform default versions have been published yet. Save the policy
+                  above to record Version 1.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-sm">
+                    <thead className="border-b border-border bg-muted/35 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                      <tr>
+                        <th scope="col" className="px-4 py-2.5">Version</th>
+                        <th scope="col" className="px-4 py-2.5">Default Cutoff</th>
+                        <th scope="col" className="px-4 py-2.5">Allowed Range</th>
+                        <th scope="col" className="px-4 py-2.5">Changes &amp; Note</th>
+                        <th scope="col" className="px-4 py-2.5">Effective Date</th>
+                        <th scope="col" className="px-4 py-2.5">Updated By</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border bg-card">
+                      {visibleHistory.map((entry) => (
+                        <tr key={entry.policyVersion} className="align-top">
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-foreground">
+                                v{entry.policyVersion}
+                              </span>
+                              <StatusBadge
+                                status={entry.status === "current" ? "published" : "archived"}
+                                label={entry.status === "current" ? "Current" : "Archived"}
+                              />
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 font-semibold text-foreground">
+                            {formatCancellationCutoffDuration(entry.defaultCutoffHoursBeforeEvent)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                            {formatCancellationCutoffDuration(entry.minCutoffHoursBeforeEvent)} –{" "}
+                            {formatCancellationCutoffDuration(entry.maxCutoffHoursBeforeEvent)}
+                          </td>
+                          <td className="min-w-[16rem] px-4 py-3">
+                            <p className="text-foreground">{entry.changeSummary}</p>
+                            {entry.changeNote ? (
+                              <p className="mt-1 text-xs text-primary-strong">
+                                <span className="font-semibold">Note:</span> {entry.changeNote}
+                              </p>
+                            ) : null}
+                            {entry.guidanceNote ? (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                <span className="font-semibold text-foreground">Guidance:</span>{" "}
+                                {entry.guidanceNote}
+                              </p>
+                            ) : null}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
+                            {entry.effectiveAt
+                              ? formatManilaDateTime(new Date(entry.effectiveAt))
+                              : "Date unavailable"}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
+                            {entry.updatedByLabel ?? "Administrator"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {history.length > 0 ? (
+                <div className="border-t border-border bg-muted/15 px-4 py-3">
+                  <CursorPagination
+                    previousCursor={safeHistoryPage > 1 ? safeHistoryPage - 1 : null}
+                    nextCursor={
+                      safeHistoryPage < totalHistoryPages ? safeHistoryPage + 1 : null
+                    }
+                    onPrevious={(previousPage) => setHistoryPage(previousPage)}
+                    onNext={(nextPage) => setHistoryPage(nextPage)}
+                    pageLabel={formatPageLabel(safeHistoryPage, totalHistoryPages)}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <ConfirmationDialog

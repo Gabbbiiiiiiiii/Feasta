@@ -28,7 +28,10 @@ const docMocks = vi.hoisted(() => ({
 vi.mock("@/lib/admin/file-maintenance/admin-service-category-client", () => categoryMocks);
 vi.mock("@/lib/admin/file-maintenance/admin-document-catalog-client", () => docMocks);
 vi.mock("@/lib/admin/file-maintenance/service-category-usage-actions", () => ({
-  assertServiceCategoryUnused: vi.fn(),
+  checkServiceCategoryUsage: vi.fn().mockResolvedValue({
+    ok: true,
+    usage: {primaryProviders: 0, services: 0, packages: 0},
+  }),
 }));
 vi.mock("@/components/feedback/toast", () => ({
   feastaToast: {success: vi.fn(), error: vi.fn()},

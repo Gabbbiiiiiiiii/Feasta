@@ -9,6 +9,7 @@ import type {
   AdminServiceCategoryCapacityCapabilities,
   AdminServiceCategoryServiceType,
   AdminServiceCategoryStatus,
+  AdminServiceCategoryUsage,
 } from "@/lib/admin/file-maintenance/admin-service-category-types";
 import {requireAdmin} from "@/lib/auth/session";
 import {adminDb} from "@/lib/firebase/admin";
@@ -55,17 +56,91 @@ function parseCapacityCapabilities(
   };
 }
 
+function ensureUsageEntry(
+  map: Map<string, AdminServiceCategoryUsage>,
+  code: string,
+): AdminServiceCategoryUsage {
+  let entry = map.get(code);
+  if (!entry) {
+    entry = {
+      primaryProviders: 0,
+      services: 0,
+      packages: 0,
+    };
+    map.set(code, entry);
+  }
+  return entry;
+}
+
 export async function getAdminServiceCategories(): Promise<
   AdminServiceCategory[]
 > {
   await requireAdmin();
 
-  const snapshot = await adminDb
-    .collection(FIRESTORE_COLLECTIONS.serviceCategories)
-    .get();
+  const [
+    snapshot,
+    providersSnapshot,
+    servicesSnapshot,
+    packagesSnapshot,
+  ] = await Promise.all([
+    adminDb
+      .collection(FIRESTORE_COLLECTIONS.serviceCategories)
+      .get(),
+    adminDb
+      .collection(FIRESTORE_COLLECTIONS.providers)
+      .select("providerCategory", "isDeleted")
+      .get(),
+    adminDb
+      .collection(FIRESTORE_COLLECTIONS.addons)
+      .select("category", "isDeleted")
+      .get(),
+    adminDb
+      .collection(FIRESTORE_COLLECTIONS.packages)
+      .select("serviceCategoryCode", "status", "isDeleted")
+      .get(),
+  ]);
+
+  const usageByCode = new Map<string, AdminServiceCategoryUsage>();
+
+  for (const document of providersSnapshot.docs) {
+    const data = document.data();
+    if (data.isDeleted === true || typeof data.providerCategory !== "string") {
+      continue;
+    }
+    const code = data.providerCategory.trim();
+    if (code) {
+      ensureUsageEntry(usageByCode, code).primaryProviders += 1;
+    }
+  }
+
+  for (const document of servicesSnapshot.docs) {
+    const data = document.data();
+    if (data.isDeleted === true || typeof data.category !== "string") {
+      continue;
+    }
+    const code = data.category.trim();
+    if (code) {
+      ensureUsageEntry(usageByCode, code).services += 1;
+    }
+  }
+
+  for (const document of packagesSnapshot.docs) {
+    const data = document.data();
+    if (
+      data.isDeleted === true ||
+      (data.status !== "draft" && data.status !== "published") ||
+      typeof data.serviceCategoryCode !== "string"
+    ) {
+      continue;
+    }
+    const code = data.serviceCategoryCode.trim();
+    if (code) {
+      ensureUsageEntry(usageByCode, code).packages += 1;
+    }
+  }
 
   return snapshot.docs
-    .map((document) => {
+    .map((document): AdminServiceCategory | null => {
       const data = document.data();
 
       if (
@@ -81,6 +156,12 @@ export async function getAdminServiceCategories(): Promise<
       if (!name) {
         return null;
       }
+
+      const usage = usageByCode.get(document.id) ?? {
+        primaryProviders: 0,
+        services: 0,
+        packages: 0,
+      };
 
       return {
         code: document.id,
@@ -102,6 +183,7 @@ export async function getAdminServiceCategories(): Promise<
           data.sortName.trim()
             ? data.sortName.trim()
             : name.toLowerCase(),
+        usage,
       } satisfies AdminServiceCategory;
     })
     .filter(

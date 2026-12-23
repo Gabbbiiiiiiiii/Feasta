@@ -203,6 +203,15 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
       }),
     );
     expect(screen.getByRole("status")).toHaveTextContent("Version 2");
+
+    // Version history starts collapsed and reveals both v2 and v1 when expanded
+    const historyToggle = screen.getByRole("button", {
+      name: /Cancellation Policy Version History \(2\)/u,
+    });
+    expect(historyToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Peak season adjustment")).toBeNull();
+    await user.click(historyToggle);
+    expect(historyToggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("v2")).toBeVisible();
     expect(screen.getByText("Peak season adjustment")).toBeVisible();
     expect(screen.getByText("v1")).toBeVisible();
@@ -400,5 +409,118 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
     expect(screen.getByText(/Admin Default v4/u)).toBeVisible();
     expect(screen.getByText(/Report an Issue remains available/u)).toBeVisible();
     expect(screen.getByRole("button", {name: "Submit cancellation request"})).toBeDisabled();
+  });
+
+  it("paginates Admin and Provider version history tables 5 rows per page", async () => {
+    const user = userEvent.setup();
+    const adminHistory = Array.from({length: 6}, (_, index) => {
+      const version = 6 - index;
+      return {
+        policyVersion: version,
+        defaultCutoffHoursBeforeEvent: 24 * version,
+        minCutoffHoursBeforeEvent: 24,
+        maxCutoffHoursBeforeEvent: 720,
+        guidanceNote: null,
+        changeNote: null,
+        changeSummary: `Admin version ${version} update.`,
+        status: version === 6 ? ("current" as const) : ("superseded" as const),
+        effectiveAt: `2026-12-0${version}T04:00:00.000Z`,
+        supersededAt: null,
+        updatedBy: "admin_1",
+        updatedByLabel: "Admin User",
+      };
+    });
+
+    const {unmount} = render(
+      <FileMaintenanceClient
+        initialCategories={[]}
+        initialAgreements={[]}
+        initialBusinessDocuments={[]}
+        initialTab="cancellation-policy"
+        initialCancellationPolicy={{
+          policyVersion: 6,
+          defaultCutoffHoursBeforeEvent: 144,
+          minCutoffHoursBeforeEvent: 24,
+          maxCutoffHoursBeforeEvent: 720,
+          guidanceNote: null,
+          updatedAt: "2026-12-06T04:00:00.000Z",
+          isSeededFallback: false,
+        }}
+        initialCancellationPolicyHistory={adminHistory}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", {name: /Cancellation Policy Version History \(6\)/u}),
+    );
+    expect(screen.getByText("Page 1 of 2")).toBeVisible();
+    expect(screen.getByText("Admin version 6 update.")).toBeVisible();
+    expect(screen.queryByText("Admin version 1 update.")).toBeNull();
+
+    await user.click(screen.getByRole("button", {name: "Next"}));
+    expect(screen.getByText("Page 2 of 2")).toBeVisible();
+    expect(screen.getByText("Admin version 1 update.")).toBeVisible();
+    expect(screen.queryByText("Admin version 6 update.")).toBeNull();
+
+    await user.click(screen.getByRole("button", {name: "Previous"}));
+    expect(screen.getByText("Page 1 of 2")).toBeVisible();
+
+    unmount();
+
+    const providerHistory = Array.from({length: 6}, (_, index) => {
+      const version = 6 - index;
+      return {
+        policyVersion: version,
+        mode: "provider_custom" as const,
+        cutoffHoursBeforeEvent: 24 * version,
+        effectiveCutoffHoursBeforeEvent: 24 * version,
+        linkedAdminPolicyVersion: 4,
+        changeNote: null,
+        changeSummary: `Provider revision ${version} update.`,
+        status: version === 6 ? ("current" as const) : ("superseded" as const),
+        effectiveAt: `2026-12-0${version}T04:00:00.000Z`,
+        supersededAt: null,
+        updatedBy: "prov_owner",
+        updatedByLabel: "Provider Owner",
+      };
+    });
+
+    render(
+      <ProviderRefundPolicyClient
+        data={{
+          providerPolicy: null,
+          packages: [],
+          adminDefaultCancellationPolicy: {
+            policyVersion: 4,
+            defaultCutoffHoursBeforeEvent: 120,
+            minCutoffHoursBeforeEvent: 24,
+            maxCutoffHoursBeforeEvent: 720,
+            guidanceNote: null,
+            updatedAt: "2026-12-04T04:00:00.000Z",
+            isSeededFallback: false,
+          },
+          providerCancellationPolicy: {
+            mode: "provider_custom",
+            cutoffHoursBeforeEvent: 144,
+            policyVersion: 6,
+            linkedAdminPolicyVersion: 4,
+            effectiveAt: "2026-12-06T04:00:00.000Z",
+          },
+          cancellationPolicyHistory: providerHistory,
+        }}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", {name: /Cancellation Policy Version History \(6\)/u}),
+    );
+    expect(screen.getByText("Page 1 of 2")).toBeVisible();
+    expect(screen.getByText("Provider revision 6 update.")).toBeVisible();
+    expect(screen.queryByText("Provider revision 1 update.")).toBeNull();
+
+    await user.click(screen.getByRole("button", {name: "Next"}));
+    expect(screen.getByText("Page 2 of 2")).toBeVisible();
+    expect(screen.getByText("Provider revision 1 update.")).toBeVisible();
+    expect(screen.queryByText("Provider revision 6 update.")).toBeNull();
   });
 });

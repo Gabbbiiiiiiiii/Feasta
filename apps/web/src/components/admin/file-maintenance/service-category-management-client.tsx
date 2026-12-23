@@ -1,6 +1,6 @@
 "use client";
 
-import {assertServiceCategoryUnused} from "@/lib/admin/file-maintenance/service-category-usage-actions";
+import {checkServiceCategoryUsage} from "@/lib/admin/file-maintenance/service-category-usage-actions";
 import {
   Pencil,
   Plus,
@@ -48,6 +48,7 @@ import type {
   AdminServiceCategory,
   AdminServiceCategoryServiceType,
   AdminServiceCategoryStatus,
+  AdminServiceCategoryUsage,
 } from "@/lib/admin/file-maintenance/admin-service-category-types";
 import {
   FileMaintenanceRecordActions,
@@ -113,6 +114,8 @@ function ServiceCategoryManagementClient({
     useState<AdminServiceCategory | null>(null);
   const [confirmAction, setConfirmAction] =
     useState<CategoryAction | null>(null);
+  const [confirmError, setConfirmError] =
+    useState<string | null>(null);
 
   const [isPending, startTransition] =
     useTransition();
@@ -173,6 +176,15 @@ function ServiceCategoryManagementClient({
                 {category.name}
               </p>
             </div>
+          ),
+        },
+        {
+          id: "usage",
+          header: "Assignments",
+          cell: (category) => (
+            <span className="text-sm text-muted-foreground">
+              {formatUsageSummary(category.usage)}
+            </span>
           ),
         },
         {
@@ -400,8 +412,8 @@ function ServiceCategoryManagementClient({
               },
             });
 
-          const created =
-            result.category ?? {
+          const created = {
+            ...(result.category ?? {
               code,
               name,
               serviceType:
@@ -417,7 +429,13 @@ function ServiceCategoryManagementClient({
               status: "active" as const,
               sortName:
                 name.toLowerCase(),
-            };
+            }),
+            usage: {
+              primaryProviders: 0,
+              services: 0,
+              packages: 0,
+            },
+          };
 
           setCategories((current) => [
             ...current,
@@ -444,10 +462,36 @@ function ServiceCategoryManagementClient({
     }
 
     const category = confirmCategory;
+    setConfirmError(null);
 
     try {
-      if (confirmAction === "discontinue" || confirmAction === "delete") {
-        await assertServiceCategoryUnused(category.code);
+      if (confirmAction === "delete") {
+        const usageCheck = await checkServiceCategoryUsage(
+          category.code,
+          "delete",
+        );
+
+        if (usageCheck.usage) {
+          const nextUsage = usageCheck.usage;
+          setCategories((current) =>
+            current.map((item) =>
+              item.code === category.code
+                ? {...item, usage: nextUsage}
+                : item,
+            ),
+          );
+          setConfirmCategory((current) =>
+            current && current.code === category.code
+              ? {...current, usage: nextUsage}
+              : current,
+          );
+        }
+
+        if (!usageCheck.ok) {
+          setConfirmError(usageCheck.error);
+          feastaToast.error(usageCheck.error);
+          return;
+        }
       }
       if (confirmAction === "discontinue") {
         await discontinueAdminServiceCategory(
@@ -509,8 +553,11 @@ function ServiceCategoryManagementClient({
 
       setConfirmCategory(null);
       setConfirmAction(null);
+      setConfirmError(null);
     } catch (error: unknown) {
-      feastaToast.error(errorMessage(error));
+      const message = errorMessage(error);
+      setConfirmError(message);
+      feastaToast.error(message);
     }
   };
 
@@ -523,7 +570,7 @@ function ServiceCategoryManagementClient({
               Service categories
             </h2>
             <p className="mt-1.5 max-w-3xl text-sm text-muted-foreground">
-              Manage the service categories providers can select across FEASTA. Inactive categories cannot be newly selected, while historical transactions remain preserved. Categories assigned to active providers or live services must be reassigned before deactivating.
+              Manage the service categories providers can select across FEASTA. Inactive categories cannot be selected for new provider registrations or new listings, while existing records and historical transactions remain preserved. Only unused inactive categories can be permanently deleted.
             </p>
           </div>
           <Button onClick={openCreate}>
@@ -538,7 +585,7 @@ function ServiceCategoryManagementClient({
         <PageHeading
           eyebrow="File Maintenance"
           title="Service Categories"
-          description="Manage the service categories providers can select across FEASTA. Inactive categories cannot be newly selected, while historical transactions remain preserved. Categories assigned to active providers or live services must be reassigned before deactivating."
+          description="Manage the service categories providers can select across FEASTA. Inactive categories cannot be selected for new provider registrations or new listings, while existing records and historical transactions remain preserved. Only unused inactive categories can be permanently deleted."
           actions={
             <Button onClick={openCreate}>
               <Plus
@@ -613,6 +660,7 @@ function ServiceCategoryManagementClient({
             disabled={isPending}
             onEdit={() => openEdit(category)}
             onAction={(action) => {
+              setConfirmError(null);
               setConfirmCategory(category);
               setConfirmAction(action);
             }}
@@ -626,6 +674,7 @@ function ServiceCategoryManagementClient({
               openEdit(category)
             }
             onAction={(action) => {
+              setConfirmError(null);
               setConfirmCategory(category);
               setConfirmAction(action);
             }}
@@ -808,6 +857,7 @@ function ServiceCategoryManagementClient({
           if (!open) {
             setConfirmCategory(null);
             setConfirmAction(null);
+            setConfirmError(null);
           }
         }}
         title={confirmationTitle(
@@ -824,8 +874,34 @@ function ServiceCategoryManagementClient({
           confirmAction === "discontinue" ||
           confirmAction === "delete"
         }
+        error={confirmError}
         onConfirm={runConfirmedAction}
-      />
+      >
+        {confirmAction === "discontinue" &&
+        hasActiveAssignments(confirmCategory?.usage) &&
+        !confirmError ? (
+          <div className="rounded-xl border border-border bg-secondary/40 p-3 text-sm text-foreground">
+            <p className="font-semibold">
+              Currently referenced by {formatUsageSummary(confirmCategory?.usage).toLowerCase()}
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              Deactivating stops new provider registrations and new listings under this category while preserving existing records and historical transactions.
+            </p>
+          </div>
+        ) : null}
+        {confirmAction === "delete" &&
+        hasActiveAssignments(confirmCategory?.usage) &&
+        !confirmError ? (
+          <div className="rounded-xl border border-warning/30 bg-warning-subtle p-3 text-sm text-foreground">
+            <p className="font-semibold">
+              Currently assigned to {formatUsageSummary(confirmCategory?.usage).toLowerCase()}
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              Permanent deletion is only allowed when no providers, services, or draft or published packages are assigned to this category.
+            </p>
+          </div>
+        ) : null}
+      </ConfirmationDialog>
     </div>
   );
 }
@@ -857,6 +933,11 @@ function CategoryMobileCard({
           <h2 className="break-words font-bold">
             {category.name}
           </h2>
+          {category.usage ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {formatUsageSummary(category.usage)}
+            </p>
+          ) : null}
         </div>
 
         <Badge
@@ -999,17 +1080,84 @@ function confirmationDescription(
 
   switch (action) {
     case "discontinue":
-      return `${category.name} will no longer be available for new provider selections or category changes while historical transactions remain preserved. Deactivation is allowed only when no active provider, live service, or live package is assigned to this category.`;
+      return `${category.name} will be marked inactive and hidden from new provider registrations and new listings. Existing records and historical transactions referencing this category will remain preserved, and you can activate it again anytime.`;
 
     case "reactivate":
       return `${category.name} will become available for new provider selections again.`;
 
     case "delete":
-      return `${category.name} will be permanently deleted. Deletion is allowed only when the category is inactive and no current providers or services use it.`;
+      return `${category.name} will be permanently deleted. Deletion is allowed only when the category is inactive and no providers, services, or draft or published packages are assigned to it.`;
 
     default:
       return "Confirm this service category change.";
   }
+}
+
+function hasActiveAssignments(
+  usage?: AdminServiceCategoryUsage,
+): boolean {
+  if (!usage) {
+    return false;
+  }
+
+  return (
+    usage.primaryProviders > 0 ||
+    usage.services > 0 ||
+    usage.packages > 0
+  );
+}
+
+function formatUsageCount(
+  count: number,
+  singular: string,
+  plural: string,
+  hasMore?: boolean,
+): string {
+  const value = hasMore ? `${count}+` : String(count);
+  return `${value} ${count === 1 && !hasMore ? singular : plural}`;
+}
+
+function formatUsageSummary(
+  usage?: AdminServiceCategoryUsage,
+): string {
+  if (!usage) {
+    return "Not checked";
+  }
+
+  const parts: string[] = [];
+
+  if (usage.primaryProviders > 0) {
+    parts.push(
+      formatUsageCount(
+        usage.primaryProviders,
+        "provider",
+        "providers",
+        usage.hasMoreProviders,
+      ),
+    );
+  }
+  if (usage.services > 0) {
+    parts.push(
+      formatUsageCount(
+        usage.services,
+        "service",
+        "services",
+        usage.hasMoreServices,
+      ),
+    );
+  }
+  if (usage.packages > 0) {
+    parts.push(
+      formatUsageCount(
+        usage.packages,
+        "package",
+        "packages",
+        usage.hasMorePackages,
+      ),
+    );
+  }
+
+  return parts.length > 0 ? parts.join(", ") : "Unused";
 }
 
 function errorMessage(
@@ -1019,6 +1167,10 @@ function errorMessage(
     error instanceof Error &&
     error.message.trim()
   ) {
+    if (/server components render/i.test(error.message)) {
+      return "Could not verify or update this service category right now. Please try again.";
+    }
+
     return error.message;
   }
 

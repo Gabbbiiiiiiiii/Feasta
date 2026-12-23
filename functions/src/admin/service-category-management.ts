@@ -641,16 +641,6 @@ async function changeCategoryStatus(
         );
       }
 
-      if (nextStatus === "discontinued") {
-        const usage = await categoryUsageCounts(transaction, code);
-        if (categoryHasHardUsage(usage)) {
-          throw new HttpsError(
-            "failed-precondition",
-            "This service category is assigned to a provider or service and cannot be deactivated.",
-          );
-        }
-      }
-
       if (nextStatus === "active") await requireMaintenanceOpen(transaction, db, "publication");
       const after: CategoryData = {
         ...before,

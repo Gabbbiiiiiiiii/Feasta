@@ -488,7 +488,7 @@ test("unused discontinued category can be deleted", async () => {
 });
 
 
-// STEP 50B-10 DEACTIVATION TESTS
+// SOFT DEACTIVATION & STRICT DELETE TESTS
 for (const scenario of [
   {
     name: "primary provider assignment",
@@ -514,7 +514,7 @@ for (const scenario of [
     }},
   },
 ]) {
-  test(`category deactivation rejects ${scenario.name}`, async () => {
+  test(`category deactivation allows soft-deactivation with ${scenario.name}`, async () => {
     const {category, state} = fixture({
       "serviceCategories/unused": {
         code: "unused",
@@ -525,12 +525,32 @@ for (const scenario of [
       ...scenario.usage,
     });
 
-    await assert.rejects(
-      category.discontinueServiceCategory(request({code: "unused"})),
-      /assigned to a provider or service/i,
+    const result = await category.discontinueServiceCategory(
+      request({code: "unused"}),
     );
 
-    assert.equal(state.docs.get("serviceCategories/unused").status, "active");
+    assert.deepEqual(result, {success: true});
+    assert.equal(state.docs.get("serviceCategories/unused").status, "discontinued");
+    assert.equal(state.commits.filter(([kind]) => kind === "update").length, 1);
+  });
+
+  test(`category delete rejects ${scenario.name}`, async () => {
+    const {category, state} = fixture({
+      "serviceCategories/unused": {
+        code: "unused",
+        name: "Unused",
+        serviceType: "addon",
+        status: "discontinued",
+      },
+      ...scenario.usage,
+    });
+
+    await assert.rejects(
+      category.deleteServiceCategory(request({code: "unused"})),
+      /currently in use and cannot be deleted/i,
+    );
+
+    assert.equal(state.docs.has("serviceCategories/unused"), true);
     assert.equal(state.commits.length, 0);
   });
 }
@@ -586,35 +606,6 @@ test("category delete ignores deleted providers, deleted services, and archived 
 
   await category.deleteServiceCategory(request({code: "unused"}));
   assert.equal(state.docs.has("serviceCategories/unused"), false);
-});
-
-test("concurrent provider assignment blocks category deactivation on retry", async () => {
-  const {category, state} = fixture({
-    "serviceCategories/unused": {
-      code: "unused",
-      name: "Unused",
-      serviceType: "addon",
-      status: "active",
-    },
-  });
-
-  state.beforeCommit = (attempt) => {
-    if (attempt === 0) {
-      state.docs.set("providers/concurrent", {
-        providerCategory: "unused",
-        serviceCategories: ["unused"],
-      });
-    }
-  };
-
-  await assert.rejects(
-    category.discontinueServiceCategory(request({code: "unused"})),
-    /cannot be deactivated/i,
-  );
-
-  assert.equal(state.attempts, 2);
-  assert.equal(state.commits.length, 0);
-  assert.equal(state.docs.get("serviceCategories/unused").status, "active");
 });
 
 test("unauthenticated, non-admin and blocked admin cannot deactivate", async () => {

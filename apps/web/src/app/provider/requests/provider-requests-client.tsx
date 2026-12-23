@@ -378,6 +378,17 @@ export function ProviderRequestsClient({initialPage, initialFilters, initialDeta
             setActionError(null);
             setPayoutSetupRequired(false);
             setRejectionReason("");
+            if (typeof window !== "undefined") {
+              const params = new URLSearchParams(window.location.search);
+              if (params.has("request")) {
+                params.delete("request");
+                const nextQuery = params.toString();
+                router.replace(
+                  nextQuery ? `/provider/requests?${nextQuery}` : "/provider/requests",
+                  {scroll: false},
+                );
+              }
+            }
           }
         }}
       />

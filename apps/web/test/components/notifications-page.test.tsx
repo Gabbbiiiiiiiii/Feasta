@@ -525,7 +525,47 @@ describe("notification destination resolver", () => {
       relatedCollection: "providerRequests",
       relatedId: "request_123",
     },
-    "/provider/requests",
+    "/provider/requests?request=request_123",
+  ],
+  [
+    "new booking request (booking type with title)",
+    {
+      title: "New Booking Request",
+      type: "booking",
+      relatedCollection: "providerRequests",
+      relatedId: "request_new_123",
+    },
+    "/provider/requests?request=request_new_123",
+  ],
+  [
+    "new add-on request (booking type with title)",
+    {
+      title: "New Add-on Request",
+      type: "booking",
+      relatedCollection: "providerRequests",
+      relatedId: "request_addon_123",
+    },
+    "/provider/requests?request=request_addon_123",
+  ],
+  [
+    "arranged payment declined (still pending request)",
+    {
+      title: "Arranged payment declined",
+      type: "booking",
+      relatedCollection: "providerRequests",
+      relatedId: "request_arranged_123",
+    },
+    "/provider/requests?request=request_arranged_123",
+  ],
+  [
+    "cancellation request submitted on confirmed booking",
+    {
+      title: "Cancellation Request Submitted",
+      type: "booking",
+      relatedCollection: "providerRequests",
+      relatedId: "request_cancel_123",
+    },
+    "/provider/bookings?request=request_cancel_123",
   ],
   [
     "provider request",
@@ -534,7 +574,7 @@ describe("notification destination resolver", () => {
       relatedCollection: "bookingProviderRequests",
       relatedId: "request_456",
     },
-    "/provider/requests",
+    "/provider/requests?request=request_456",
   ],
   [
     "booking",

@@ -10,6 +10,15 @@ export type AdminServiceCategoryCapacityCapabilities = {
   usesEquipmentCapacity: boolean;
 };
 
+export type AdminServiceCategoryUsage = {
+  primaryProviders: number;
+  services: number;
+  packages: number;
+  hasMoreProviders?: boolean;
+  hasMoreServices?: boolean;
+  hasMorePackages?: boolean;
+};
+
 export type AdminServiceCategory = {
   code: string;
   name: string;
@@ -17,6 +26,7 @@ export type AdminServiceCategory = {
   capacityCapabilities?: AdminServiceCategoryCapacityCapabilities;
   status: AdminServiceCategoryStatus;
   sortName: string;
+  usage?: AdminServiceCategoryUsage;
 };
 
 export type CreateAdminServiceCategoryInput = {
