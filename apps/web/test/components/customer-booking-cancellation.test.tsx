@@ -373,6 +373,63 @@ describe("Customer Provider-service cancellation", () => {
       .not.toBeInTheDocument();
   });
 
+  it("uses clear no-payment messaging for unpaid cancellations and already-cancelled services", async () => {
+    mocks.loadOptions.mockResolvedValueOnce(policyBackedOptions({
+      providerRequestStatus: "waiting_for_down_payment",
+      refundPreview: {
+        calculationStatus: "nothing_refundable",
+        frozenStage: "preparation_not_started",
+        refundAmountInCentavos: 0,
+        paidAmountInCentavos: 0,
+        nonRefundableAmountInCentavos: 0,
+        currency: "PHP",
+      },
+    }));
+    mocks.submit.mockResolvedValueOnce({
+      providerRequestId: PROVIDER_REQUEST_ID,
+      status: "cancelled_no_refund",
+      policyEvidenceStatus: "policy_backed",
+      manualReviewRequired: false,
+      created: true,
+    });
+
+    const {unmount} = renderDialog();
+    fireEvent.change(await screen.findByRole("textbox", {name: /Cancellation reason/iu}), {
+      target: {value: "Decided to change our event plan."},
+    });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", {name: "Submit cancellation request"}));
+
+    const confirmDialog = await screen.findByRole("dialog", {
+      name: "Confirm cancellation request?",
+    });
+    expect(
+      within(confirmDialog).getByText(
+        /Confirming will cancel this service with no refund due/u,
+      ),
+    ).toBeVisible();
+
+    fireEvent.click(within(confirmDialog).getByRole("button", {name: "Confirm and submit"}));
+    expect(await screen.findByText("Provider service cancelled")).toBeVisible();
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Provider service cancelled.");
+    unmount();
+
+    mocks.loadOptions.mockResolvedValueOnce({
+      providerRequestId: PROVIDER_REQUEST_ID,
+      providerRequestStatus: "cancelled",
+      cancellationAllowed: false,
+      reasonCode: "PROVIDER_REQUEST_STATUS_INELIGIBLE",
+      activeCancellation: null,
+      policy: null,
+      refundPreview: null,
+    });
+    renderDialog();
+    expect(await screen.findByText("Service already cancelled")).toBeVisible();
+    expect(
+      screen.getByText(/This Provider service has already been cancelled/u),
+    ).toBeVisible();
+  });
+
   it.each([
     ["awaiting_payment_resolution", "Waiting for payment resolution"],
     ["under_review", "Under review"],

@@ -345,6 +345,7 @@ function CustomerBookingCancellationDialog({
             {!options.cancellationAllowed ? (
               <UnavailablePanel
                 reasonCode={options.reasonCode}
+                providerRequestStatus={options.providerRequestStatus}
                 cancellationCutoffAt={options.cancellationCutoffAt}
               />
             ) : null}
@@ -443,7 +444,8 @@ function CustomerBookingCancellationDialog({
             {normalizedReason}
           </p>
         </div>
-        {options?.refundPreview ? (
+        {options?.refundPreview &&
+        options.refundPreview.paidAmountInCentavos !== 0 ? (
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
               Estimated refund
@@ -456,7 +458,9 @@ function CustomerBookingCancellationDialog({
         <p className="text-xs leading-5 text-muted-foreground">
           {options?.reasonCode === "LEGACY_MANUAL_REVIEW"
             ? "FEASTA must review this request before determining any refund. Other Provider services in this event will not be cancelled."
-            : "Submitting does not guarantee or complete a refund. Other Provider services in this event will not be cancelled."}
+            : options?.refundPreview?.paidAmountInCentavos === 0
+              ? "No settled payment is recorded for this service. Confirming will cancel this service with no refund due. Other Provider services in this event will not be cancelled."
+              : "Submitting does not guarantee or complete a refund. FEASTA will review your request under the recorded policy. Other Provider services in this event will not be cancelled."}
         </p>
       </div>
     </ConfirmationDialog>
@@ -653,9 +657,11 @@ function NoticePanel({title, description}: {title: string; description: string})
 
 function UnavailablePanel({
   reasonCode,
+  providerRequestStatus,
   cancellationCutoffAt,
 }: {
   reasonCode: CustomerCancellationOptions["reasonCode"];
+  providerRequestStatus?: CustomerCancellationOptions["providerRequestStatus"];
   cancellationCutoffAt?: string | null;
 }) {
   const cutoffFormatted = cancellationCutoffAt
@@ -665,11 +671,16 @@ function UnavailablePanel({
         timeZone: "Asia/Manila",
       }).format(new Date(cancellationCutoffAt))
     : null;
+  const alreadyCancelled =
+    reasonCode === "PROVIDER_REQUEST_STATUS_INELIGIBLE" &&
+    providerRequestStatus === "cancelled";
   const title = reasonCode === "CANCELLATION_CUTOFF_PASSED"
     ? "Cancellation closed \u2014 cutoff passed"
     : reasonCode === "EVENT_ENDED"
       ? "Cancellation closed \u2014 event ended"
-      : "Cancellation unavailable";
+      : alreadyCancelled
+        ? "Service already cancelled"
+        : "Cancellation unavailable";
   const description = reasonCode === "CANCELLATION_CUTOFF_PASSED"
     ? `${cutoffFormatted ? `The cancellation cutoff (${cutoffFormatted}) has passed. ` : "The cancellation cutoff date has passed. "}New cancellation requests are no longer accepted. Report an Issue remains available if you need help.`
     : reasonCode === "EVENT_ENDED"
@@ -682,7 +693,9 @@ function UnavailablePanel({
       ? "Another cancellation request cannot be submitted while the current request is active."
       : reasonCode === "PAYMENT_REFUND_INELIGIBLE"
         ? "A refund is already recorded or being processed for this service. Another cancellation request cannot be submitted."
-        : "The trusted cancellation check says this service can no longer be cancelled under its current lifecycle.";
+        : alreadyCancelled
+          ? "This Provider service has already been cancelled. No further cancellation request is needed."
+          : "The trusted cancellation check says this service can no longer be cancelled under its current lifecycle.";
 
   return (
     <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-4" role="status">
@@ -743,7 +756,16 @@ function SubmissionStatusPanel({
   const status = cancellationStatusPresentation(result.status);
   const heading = !result.created
     ? "Cancellation request already recorded"
-    : status.title;
+    : result.status === "cancelled_no_refund"
+      ? "Provider service cancelled"
+      : status.title;
+
+  const body =
+    !result.created
+      ? `This cancellation request for ${providerName}'s ${serviceName.toLowerCase()} was already recorded. ${status.description} This affects only the selected Provider service.`
+      : result.status === "cancelled_no_refund"
+        ? `${providerName}'s ${serviceName.toLowerCase()} has been cancelled. No refund is due under the workflow. This affects only the selected Provider service.`
+        : `Your cancellation request for ${providerName}'s ${serviceName.toLowerCase()} has been recorded. ${status.description} This affects only the selected Provider service.`;
 
   return (
     <div className="flex items-start gap-3 rounded-xl border border-success/20 bg-success-subtle p-4" role="status" aria-live="polite">
@@ -751,7 +773,7 @@ function SubmissionStatusPanel({
       <div>
         <p className="font-bold text-success">{heading}</p>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          Your cancellation request for {providerName}&apos;s {serviceName.toLowerCase()} has been recorded. {status.description} This affects only the selected Provider service.
+          {body}
         </p>
         {result.manualReviewRequired ? (
           <p className="mt-2 text-sm font-semibold">Manual review is required before any refund decision.</p>

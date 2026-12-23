@@ -223,6 +223,10 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
     final reason = _reason.text.trim();
     final preview = _options?['refundPreview'];
     final reasonCode = _options?['reasonCode'] as String?;
+    final isUnpaid =
+        preview is Map<String, dynamic> &&
+        preview['paidAmountInCentavos'] is int &&
+        (preview['paidAmountInCentavos'] as int) == 0;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -244,7 +248,7 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
                 'Reason: $reason',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              if (preview is Map<String, dynamic>) ...[
+              if (preview is Map<String, dynamic> && !isUnpaid) ...[
                 const SizedBox(height: 8),
                 Text(
                   'Estimated refundable amount: '
@@ -257,7 +261,12 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
                 reasonCode == 'LEGACY_MANUAL_REVIEW'
                     ? 'FEASTA must review this request before determining any refund. '
                           'Other services in your event will not be cancelled.'
+                    : isUnpaid
+                    ? 'No settled payment is recorded for this service. '
+                          'Confirming will cancel this service with no refund due. '
+                          'Other services in your event will not be cancelled.'
                     : 'Submitting does not guarantee or complete a refund. '
+                          'FEASTA will review your request under the recorded policy. '
                           'Other services in your event will not be cancelled.',
                 style: Theme.of(dialogContext).textTheme.bodySmall,
               ),
@@ -553,35 +562,297 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
                 ? 'Eligible window: Before cancellation cutoff'
                 : 'Recorded stage: ${_label(preview['frozenStage'] as String)}',
           ),
-          Text(
-            'Estimated refundable amount: '
-            '${_money(preview['refundAmountInCentavos'])}',
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const Text(
-            'This is an informational estimate, not a completed '
-            'or guaranteed refund.',
-          ),
+          if (preview['paidAmountInCentavos'] is int &&
+              preview['nonRefundableAmountInCentavos'] is int) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Total originally paid: '
+              '${_money(preview['paidAmountInCentavos'])}',
+            ),
+            Text(
+              'Estimated refundable amount: '
+              '${_money(preview['refundAmountInCentavos'])}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            Text(
+              'Non-refundable amount: '
+              '${_money(preview['nonRefundableAmountInCentavos'])}',
+            ),
+            const SizedBox(height: 4),
+            Text(
+              (preview['paidAmountInCentavos'] as int) == 0
+                  ? 'No settled payment is recorded for this service. '
+                        'Cancelling will cancel this service with no refund due.'
+                  : (preview['refundAmountInCentavos'] as int? ?? 0) == 0
+                  ? 'You may request cancellation of this service, but no '
+                        'additional refund is currently available under the agreed policy.'
+                  : (preview['nonRefundableAmountInCentavos'] as int) == 0
+                  ? 'Your cancellation is eligible for a full refund, subject to review.'
+                  : 'Your cancellation is eligible for a partial refund, subject to review.',
+            ),
+          ] else ...[
+            Text(
+              'Estimated refundable amount: '
+              '${_money(preview['refundAmountInCentavos'])}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const Text(
+              'This is an informational estimate, not a completed '
+              'or guaranteed refund.',
+            ),
+          ],
         ],
       ],
     );
   }
 
+  (String title, String description) _cancellationStatusCopy(String status) {
+    switch (status) {
+      case 'submitted':
+        return (
+          'Cancellation request submitted',
+          'FEASTA recorded the request and will process it using the applicable workflow.',
+        );
+      case 'awaiting_payment_resolution':
+        return (
+          'Waiting for payment resolution',
+          'FEASTA must resolve the current payment state before the cancellation can continue.',
+        );
+      case 'under_review':
+        return (
+          'Cancellation: Under Review',
+          'FEASTA is reviewing this cancellation request before any refund decision is made.',
+        );
+      case 'approved':
+        return (
+          'Cancellation approved',
+          'The cancellation was approved. Refund progress is shown below when applicable.',
+        );
+      case 'rejected':
+        return (
+          'Cancellation request rejected',
+          'FEASTA reviewed this cancellation request and did not approve it.',
+        );
+      case 'refund_processing':
+        return (
+          'Refund processing',
+          'An approved refund is being processed. Completion is not yet confirmed.',
+        );
+      case 'refund_failed':
+        return (
+          'Refund needs attention',
+          'Refund processing did not complete and FEASTA is handling the next safe step.',
+        );
+      case 'refund_completed':
+        return (
+          'Refund completed',
+          'The trusted refund record confirms completion.',
+        );
+      case 'cancelled_no_refund':
+        return (
+          'Service cancelled without refund',
+          'This provider service was cancelled and no refund is due under the workflow.',
+        );
+      default:
+        return (
+          'Cancellation: ${_label(status)}',
+          'FEASTA recorded this cancellation status.',
+        );
+    }
+  }
+
+  (String title, String description) _refundStatusCopy(
+    String cancellationStatus,
+    Map<String, dynamic> refund,
+  ) {
+    final status = refund['status'] as String? ?? 'none';
+    switch (status) {
+      case 'none':
+        return cancellationStatus == 'cancelled_no_refund'
+            ? (
+                'No refund due',
+                'No payment was settled or no refund is due for this cancellation.',
+              )
+            : (
+                'No refund progress yet',
+                'No refund completion has been recorded yet.',
+              );
+      case 'manual_review':
+        return (
+          'Refund: Manual Review',
+          'No refund amount is promised while FEASTA reviews the request.',
+        );
+      case 'approved':
+        return (
+          'Refund approved',
+          'Approved amount: ${_money(refund['amountInCentavos'])}. '
+              'Completion has not yet been confirmed.',
+        );
+      case 'processing':
+        return (
+          'Refund processing',
+          'Amount in progress: ${_money(refund['amountInCentavos'])}. '
+              'Completion is not yet confirmed.',
+        );
+      case 'failed_retry_pending':
+        return (
+          'Refund retry pending',
+          'Amount: ${_money(refund['amountInCentavos'])}. '
+              'FEASTA is handling the safe retry workflow.',
+        );
+      case 'failed_reconciliation_required':
+        return (
+          'FEASTA support required',
+          'Amount: ${_money(refund['amountInCentavos'])}. '
+              'Refund processing requires FEASTA support.',
+        );
+      case 'partial_completed':
+        return (
+          'Partial refund completed',
+          'Completed refund: ${_money(refund['completedAmountInCentavos'])}.',
+        );
+      case 'full_completed':
+        return (
+          'Full refund completed',
+          'Completed refund: ${_money(refund['completedAmountInCentavos'])}.',
+        );
+      default:
+        return (
+          'Refund: ${_label(status)}',
+          'Refund status recorded by FEASTA.',
+        );
+    }
+  }
+
+  (String title, String description) _submissionBannerCopy(
+    Map<String, dynamic> result,
+  ) {
+    final status = result['status'] as String? ?? 'submitted';
+    if (result['created'] == false) {
+      return (
+        'Cancellation request already recorded',
+        'This cancellation request for ${widget.providerName}\'s '
+            '${widget.serviceName} was already recorded.',
+      );
+    }
+    switch (status) {
+      case 'cancelled_no_refund':
+        return (
+          'Provider service cancelled',
+          '${widget.providerName}\'s ${widget.serviceName} has been cancelled. '
+              'No refund is due under the workflow. Other services in your event are not affected.',
+        );
+      case 'awaiting_payment_resolution':
+        return (
+          'Cancellation request recorded',
+          'Your cancellation request for ${widget.providerName}\'s '
+              '${widget.serviceName} has been recorded. FEASTA must resolve '
+              'the current payment state before the cancellation can continue. '
+              'Submission does not guarantee or complete a refund.',
+        );
+      case 'under_review':
+        return (
+          'Cancellation request recorded',
+          'Your cancellation request for ${widget.providerName}\'s '
+              '${widget.serviceName} has been submitted for FEASTA review. '
+              'Manual review is required before any refund decision.',
+        );
+      default:
+        return (
+          'Cancellation request recorded',
+          'Your cancellation request for ${widget.providerName}\'s '
+              '${widget.serviceName} has been submitted. FEASTA will process '
+              'your request under the recorded policy. Submission does not '
+              'guarantee or complete a refund.',
+        );
+    }
+  }
+
+  (String title, String description) _unavailableCopy(
+    String reasonCode,
+    String? providerRequestStatus,
+  ) {
+    switch (reasonCode) {
+      case 'CANCELLATION_CUTOFF_PASSED':
+        return (
+          'Cancellation closed — cutoff passed',
+          'The cancellation cutoff date has passed. New cancellation requests '
+              'are no longer accepted. Report an Issue remains available if you need help.',
+        );
+      case 'EVENT_ENDED':
+        return (
+          'Cancellation closed — event ended',
+          'New cancellation requests are no longer accepted. Existing requests '
+              'continue through their normal review and refund workflow. '
+              'Report an Issue and booking history remain available.',
+        );
+      case 'SCHEDULE_RECONCILIATION_REQUIRED':
+        return (
+          'New cancellation unavailable',
+          'The event schedule needs review before a new cancellation request '
+              'can be accepted. Report an Issue remains available.',
+        );
+      case 'ROLLOUT_DISABLED':
+        return (
+          'New cancellation unavailable',
+          'Customer cancellation requests are currently disabled by FEASTA. '
+              'Contact FEASTA support to request cancellation of this service.',
+        );
+      case 'ACTIVE_CANCELLATION_EXISTS':
+        return (
+          'New cancellation unavailable',
+          'Another cancellation request cannot be submitted while the current request is active.',
+        );
+      case 'PAYMENT_REFUND_INELIGIBLE':
+        return (
+          'New cancellation unavailable',
+          'A refund is already recorded or being processed for this service. '
+              'Another cancellation request cannot be submitted.',
+        );
+      case 'PROVIDER_REQUEST_STATUS_INELIGIBLE':
+        if (providerRequestStatus == 'cancelled') {
+          return (
+            'Service already cancelled',
+            'This provider service has already been cancelled. '
+                'No further cancellation request is needed.',
+          );
+        }
+        return (
+          'New cancellation unavailable',
+          'This service can no longer be cancelled under its current status. '
+              'Existing cancellation and refund requests continue through their normal workflow.',
+        );
+      default:
+        return (
+          'New cancellation unavailable',
+          'This service cannot be cancelled right now. '
+              'Existing cancellation and refund requests continue through their normal workflow.',
+        );
+    }
+  }
+
   Widget _cancellationProgress(Map<String, dynamic> cancellation) {
+    final cancellationStatus = cancellation['status'] as String;
     final refund = cancellation['refund'] as Map<String, dynamic>;
+    final (statusTitle, statusDesc) = _cancellationStatusCopy(
+      cancellationStatus,
+    );
+    final (refundTitle, refundDesc) = _refundStatusCopy(
+      cancellationStatus,
+      refund,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _panel(
-          'Cancellation: ${_label(cancellation['status'] as String)}',
-          'Decision: ${_label(cancellation['decisionStatus'] as String)}',
+          statusTitle,
+          statusDesc,
           icon: Icons.assignment_turned_in_outlined,
         ),
         _panel(
-          'Refund: ${_label(refund['status'] as String)}',
-          'Recorded amount: ${_money(refund['amountInCentavos'])}\n'
-              'Completed amount: ${_money(refund['completedAmountInCentavos'])}',
+          refundTitle,
+          refundDesc,
           icon: Icons.receipt_long_outlined,
         ),
       ],
@@ -599,37 +870,51 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
     }
 
     if (options == null) {
-      return _panel(
-        'Cancellation information unavailable',
-        'The service could not be verified.',
-        icon: Icons.error_outline,
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _panel(
+            'Cancellation information unavailable',
+            'The service could not be verified.',
+            icon: Icons.error_outline,
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: _submitting ? null : _load,
+              child: const Text('Try again'),
+            ),
+          ),
+        ],
       );
     }
 
     final reasonCode = options['reasonCode'] as String;
+    final providerRequestStatus = options['providerRequestStatus'] as String?;
     final allowed = options['cancellationAllowed'] == true;
     final active = options['activeCancellation'];
     final policy = options['policy'];
     final statusCancellation = _status?['cancellation'];
+    final submittedBanner = _submitted != null
+        ? _submissionBannerCopy(_submitted!)
+        : null;
+    final unavailableCopy = !allowed
+        ? _unavailableCopy(reasonCode, providerRequestStatus)
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (options['providerRequestStatus'] is String)
+        if (providerRequestStatus != null)
           Text(
             'Service status: '
-            '${_label(options['providerRequestStatus'] as String)}',
+            '${_label(providerRequestStatus)}',
           ),
-        if (_submitted != null)
+        if (submittedBanner != null)
           _panel(
-            _submitted!['created'] == false
-                ? 'Cancellation request already recorded'
-                : 'Cancellation request recorded',
-            'Your cancellation request for ${widget.providerName}\'s '
-                '${widget.serviceName} has been submitted. '
-                'Current status: '
-                '${_label(_submitted!['status'] as String)}. '
-                'Submission does not guarantee or complete a refund.',
+            submittedBanner.$1,
+            submittedBanner.$2,
             icon: Icons.check_circle_outline,
             backgroundColor: Colors.green.shade50,
             accentColor: Colors.green.shade800,
@@ -642,15 +927,15 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
           _panel(
             'Eligibility must be refreshed',
             'The previous cancellation eligibility has expired. '
-                'Refresh to retrieve the current server decision.',
+                'Reopen this dialog to retrieve the current server decision.',
             icon: Icons.refresh_outlined,
           ),
         if (_submissionUncertain && _submitted == null)
           _panel(
             'Submission status needs verification',
             'Your previous cancellation request may have been '
-                'recorded. Refresh its status before taking further '
-                'action. A new submission is disabled in this dialog.',
+                'recorded. Reopen this dialog to check its latest status '
+                'before taking further action. A new submission is disabled.',
             icon: Icons.warning_amber_outlined,
           ),
         if (policy is Map<String, dynamic>) ...[
@@ -668,18 +953,10 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
             'Payment resolution required',
             'FEASTA must first verify the recorded payment state.',
           ),
-        if (!allowed)
+        if (!allowed && unavailableCopy != null)
           _panel(
-            reasonCode == 'CANCELLATION_CUTOFF_PASSED'
-                ? 'Cancellation closed — cutoff passed'
-                : reasonCode == 'EVENT_ENDED'
-                ? 'Cancellation closed — event ended'
-                : 'New cancellation unavailable',
-            reasonCode == 'CANCELLATION_CUTOFF_PASSED'
-                ? 'The cancellation cutoff date has passed. New cancellation requests are no longer accepted. Report an Issue remains available.'
-                : 'Current reason: ${_label(reasonCode)}. '
-                      'Existing cancellation and refund requests may '
-                      'still continue through review.',
+            unavailableCopy.$1,
+            unavailableCopy.$2,
           ),
         if (allowed &&
             active == null &&
@@ -761,6 +1038,7 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
                 const Divider(),
                 Flexible(
                   child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(top: 6),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -777,23 +1055,8 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
                 ),
                 const SizedBox(height: 12),
                 if (_submitting) const LinearProgressIndicator(),
-                Row(
-                  children: [
-                    TextButton(
-                      onPressed: _submitting
-                          ? null
-                          : () => Navigator.of(context).pop(),
-                      child: const Text('Close'),
-                    ),
-                    const Spacer(),
-                    TextButton(
-                      onPressed: _submitting ? null : _load,
-                      child: const Text('Refresh'),
-                    ),
-                  ],
-                ),
                 if (_options?['cancellationAllowed'] == true &&
-                    _submitted == null)
+                    _submitted == null) ...[
                   FilledButton(
                     onPressed: _canSubmit ? _confirmAndSubmit : null,
                     child: Text(
@@ -802,6 +1065,22 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
                           : 'Submit cancellation request',
                     ),
                   ),
+                  const SizedBox(height: 4),
+                ],
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _submitting
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    child: Text(
+                      _submitted != null ||
+                              _options?['cancellationAllowed'] != true
+                          ? 'Close'
+                          : 'Keep service',
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

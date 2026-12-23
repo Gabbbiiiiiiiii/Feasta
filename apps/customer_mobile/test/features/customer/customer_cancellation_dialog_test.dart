@@ -131,8 +131,105 @@ void main() {
     );
 
     expect(find.text('New cancellation unavailable'), findsOneWidget);
+    expect(find.text('Refresh'), findsNothing);
     expect(find.byType(TextField), findsNothing);
     expect(find.byType(FilledButton), findsNothing);
+  });
+
+  testWidgets('unpaid cancellation shows clear no-refund messaging without raw codes or Refresh button', (
+    tester,
+  ) async {
+    final store = FakeAttemptStore();
+
+    await openDialog(
+      tester,
+      store: store,
+      loadOptions: (_) async => {
+        ...options(
+          policy: policy(),
+          preview: {
+            'frozenStage': 'preparation_not_started',
+            'paidAmountInCentavos': 0,
+            'refundAmountInCentavos': 0,
+            'nonRefundableAmountInCentavos': 0,
+          },
+        ),
+        'providerRequestStatus': 'waiting_for_down_payment',
+      },
+      loadStatus: (_) async => status(),
+      key: () => 'customer-cancellation:unpaid-1234567890',
+      submit:
+          ({
+            required providerRequestId,
+            required reason,
+            required idempotencyKey,
+            required acknowledged,
+          }) async => {
+            'providerRequestId': providerRequestId,
+            'status': 'cancelled_no_refund',
+            'created': true,
+            'policyEvidenceStatus': 'policy_backed',
+            'manualReviewRequired': false,
+          },
+    );
+
+    expect(find.text('Refresh'), findsNothing);
+    expect(find.text('Keep service'), findsOneWidget);
+    expect(
+      find.textContaining('No settled payment is recorded for this service'),
+      findsOneWidget,
+    );
+
+    await enterReasonAndAcknowledge(tester);
+    await tester.tap(find.text('Submit cancellation request'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('Confirming will cancel this service with no refund due'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Confirm and submit'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Provider service cancelled'), findsOneWidget);
+    expect(find.text('Provider service cancelled.'), findsOneWidget);
+    expect(find.textContaining('Cancelled No Refund'), findsNothing);
+    expect(find.textContaining('Completed amount: Unavailable'), findsNothing);
+  });
+
+  testWidgets('already-cancelled service shows plain language instead of raw reason codes', (
+    tester,
+  ) async {
+    await openDialog(
+      tester,
+      store: FakeAttemptStore(),
+      loadOptions: (_) async => {
+        ...options(
+          allowed: false,
+          reasonCode: 'PROVIDER_REQUEST_STATUS_INELIGIBLE',
+          policy: policy(),
+        ),
+        'providerRequestStatus': 'cancelled',
+      },
+      loadStatus: (_) async => status({
+        'status': 'cancelled_no_refund',
+        'decisionStatus': 'approved',
+        'refund': {
+          'status': 'none',
+          'amountInCentavos': 0,
+          'completedAmountInCentavos': null,
+          'currency': 'PHP',
+        },
+      }),
+    );
+
+    expect(find.text('Service already cancelled'), findsOneWidget);
+    expect(find.text('Service cancelled without refund'), findsOneWidget);
+    expect(find.text('No refund due'), findsOneWidget);
+    expect(find.textContaining('PROVIDER REQUEST STATUS INELIGIBLE'), findsNothing);
+    expect(find.textContaining('Completed amount: Unavailable'), findsNothing);
+    expect(find.text('Refresh'), findsNothing);
   });
 
   testWidgets('active cancellation displays status without another form', (
