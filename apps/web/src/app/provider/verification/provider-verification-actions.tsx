@@ -9,6 +9,7 @@ import {useEffect, useRef, useState} from "react";
 import {useRouter} from "next/navigation";
 
 import {AuthStatus} from "@/components/auth/auth-status";
+import {feastaToast} from "@/components/feedback/toast";
 import {Button} from "@/components/ui/button";
 import {ConfirmationDialog} from "@/components/shared/confirmation-dialog";
 import {StatusBadge} from "@/components/shared/status-badge";
@@ -365,41 +366,62 @@ export function ProviderVerificationActions({
           />
         )}
 
-        {reviewMode ? (
-          <Button
-            type="button"
-            loading={action === "submit"}
-            loadingLabel="Submitting"
-            disabled={
-              !canSubmit ||
-              action !== null ||
-              hasActiveUploads
-            }
-            onClick={() =>
-              void submit()
-            }
-            className="w-full sm:w-auto"
-          >
-            Submit for admin review
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            disabled={
-              !canSubmit ||
-              action !== null ||
-              hasActiveUploads
-            }
-            onClick={() =>
-              router.replace(
-                "/provider/verification?stage=review",
-              )
-            }
-            className="w-full sm:w-auto"
-          >
-            Review application
-          </Button>
-        )}
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
+          {editable ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={action !== null || hasActiveUploads}
+              onClick={() => {
+                setError(null);
+                setMessage(
+                  "Saved as draft. You can safely leave and resume uploading documents or submit anytime.",
+                );
+                feastaToast.success("Application saved as draft.");
+                router.push("/provider/status");
+              }}
+              className="w-full sm:w-auto"
+            >
+              Save as draft
+            </Button>
+          ) : null}
+
+          {reviewMode ? (
+            <Button
+              type="button"
+              loading={action === "submit"}
+              loadingLabel="Submitting"
+              disabled={
+                !canSubmit ||
+                action !== null ||
+                hasActiveUploads
+              }
+              onClick={() =>
+                void submit()
+              }
+              className="w-full sm:w-auto"
+            >
+              Submit for admin review
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              disabled={
+                !canSubmit ||
+                action !== null ||
+                hasActiveUploads
+              }
+              onClick={() =>
+                router.replace(
+                  "/provider/verification?stage=review",
+                )
+              }
+              className="w-full sm:w-auto"
+            >
+              Review application
+            </Button>
+          )}
+        </div>
       </div>
     </section>
   );

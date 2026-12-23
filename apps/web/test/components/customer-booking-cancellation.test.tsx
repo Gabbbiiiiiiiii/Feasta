@@ -143,7 +143,37 @@ describe("Customer Provider-service cancellation", () => {
     expect(confirm).toBeEnabled();
 
     fireEvent.click(confirm);
+    const confirmDialog = await screen.findByRole("dialog", {
+      name: "Confirm cancellation request?",
+    });
+    expect(
+      within(confirmDialog).getByText(
+        /Are you sure you want to submit a cancellation request/u,
+      ),
+    ).toBeVisible();
+    expect(
+      within(confirmDialog).getByText("The event plan changed unexpectedly."),
+    ).toBeVisible();
+    expect(mocks.submit).not.toHaveBeenCalled();
+
+    // Clicking "Go back" keeps the form values intact without submitting.
+    fireEvent.click(within(confirmDialog).getByRole("button", {name: "Go back"}));
+    expect(
+      screen.queryByRole("dialog", {name: "Confirm cancellation request?"}),
+    ).not.toBeInTheDocument();
+    expect(reason).toHaveValue("The event plan changed unexpectedly.");
+    expect(mocks.submit).not.toHaveBeenCalled();
+
+    // Confirming submits once even on duplicate clicks.
     fireEvent.click(confirm);
+    const confirmDialogAgain = await screen.findByRole("dialog", {
+      name: "Confirm cancellation request?",
+    });
+    const confirmSubmit = within(confirmDialogAgain).getByRole("button", {
+      name: "Confirm and submit",
+    });
+    fireEvent.click(confirmSubmit);
+    fireEvent.click(confirmSubmit);
     await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1));
     expect(mocks.createKey).toHaveBeenCalledTimes(1);
     expect(mocks.submit).toHaveBeenCalledWith({
@@ -172,6 +202,11 @@ describe("Customer Provider-service cancellation", () => {
     });
     expect((await screen.findAllByText("Cancellation request submitted")).length)
       .toBeGreaterThan(0);
+    expect(
+      screen.getByText(
+        /Your cancellation request for Maria's Catering's catering has been recorded/u,
+      ),
+    ).toBeVisible();
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Cancellation request submitted.");
     expect(confirm).toBeDisabled();
   });
@@ -206,9 +241,11 @@ describe("Customer Provider-service cancellation", () => {
     });
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", {name: "Submit cancellation request"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Confirm and submit"}));
     expect(await screen.findByRole("alert")).toHaveTextContent("Payment must be reconciled.");
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", {name: "Submit cancellation request"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Confirm and submit"}));
     await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(2));
     expect(mocks.createKey).toHaveBeenCalledTimes(1);
     expect(mocks.submit.mock.calls[0][0]).toEqual(mocks.submit.mock.calls[1][0]);
@@ -274,6 +311,7 @@ describe("Customer Provider-service cancellation", () => {
     });
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", {name: "Submit cancellation request"}));
+    fireEvent.click(await screen.findByRole("button", {name: "Confirm and submit"}));
     expect(await screen.findByText("Under review")).toBeVisible();
     expect(screen.getByText(/Manual review is required before any refund decision/u))
       .toBeVisible();
@@ -354,6 +392,7 @@ describe("Customer Provider-service cancellation", () => {
       });
       fireEvent.click(screen.getByRole("checkbox"));
       fireEvent.click(screen.getByRole("button", {name: "Submit cancellation request"}));
+      fireEvent.click(await screen.findByRole("button", {name: "Confirm and submit"}));
 
       expect(await screen.findByText(label)).toBeVisible();
       expect(screen.getByText(/This affects only the selected Provider service/u)).toBeVisible();

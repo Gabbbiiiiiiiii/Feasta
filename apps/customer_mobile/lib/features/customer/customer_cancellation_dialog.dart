@@ -217,6 +217,91 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
       _validationError == null &&
       _acknowledged;
 
+  Future<void> _confirmAndSubmit() async {
+    if (!_canSubmit) return;
+
+    final reason = _reason.text.trim();
+    final preview = _options?['refundPreview'];
+    final reasonCode = _options?['reasonCode'] as String?;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirm cancellation request?'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Are you sure you want to submit a cancellation request for '
+                '${widget.providerName}\'s ${widget.serviceName}? '
+                'Once submitted, this request cannot be undone.',
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Reason: $reason',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              if (preview is Map<String, dynamic>) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Estimated refundable amount: '
+                  '${_money(preview['refundAmountInCentavos'])}',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Text(
+                reasonCode == 'LEGACY_MANUAL_REVIEW'
+                    ? 'FEASTA must review this request before determining any refund. '
+                          'Other services in your event will not be cancelled.'
+                    : 'Submitting does not guarantee or complete a refund. '
+                          'Other services in your event will not be cancelled.',
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Go back'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Confirm and submit'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted || !_canSubmit) return;
+
+    await _submit();
+  }
+
+  String _submissionConfirmationMessage(Map<String, dynamic> result) {
+    if (result['created'] == false) {
+      return 'This cancellation request was already recorded.';
+    }
+    switch (result['status']) {
+      case 'cancelled_no_refund':
+        return 'Provider service cancelled.';
+      case 'awaiting_payment_resolution':
+        return 'Cancellation request recorded. Waiting for payment resolution.';
+      case 'under_review':
+        return 'Cancellation request submitted for FEASTA review.';
+      default:
+        return 'Cancellation request submitted.';
+    }
+  }
+
   Future<void> _submit() async {
     if (!_canSubmit) return;
 
@@ -293,6 +378,13 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
         _options = latest;
       });
 
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(_submissionConfirmationMessage(result)),
+        ),
+      );
+
       try {
         final status = await _getStatus(widget.providerRequestId);
         if (mounted) setState(() => _status = status);
@@ -328,14 +420,21 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
     return 'PHP ${(centavos / 100).toStringAsFixed(2)}';
   }
 
-  Widget _panel(String title, String description, {IconData? icon}) {
+  Widget _panel(
+    String title,
+    String description, {
+    IconData? icon,
+    Color? backgroundColor,
+    Color? accentColor,
+  }) {
     return Card(
+      color: backgroundColor,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon ?? Icons.info_outline, size: 20),
+            Icon(icon ?? Icons.info_outline, size: 20, color: accentColor),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -343,7 +442,10 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: accentColor,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(description),
@@ -518,6 +620,20 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
             'Service status: '
             '${_label(options['providerRequestStatus'] as String)}',
           ),
+        if (_submitted != null)
+          _panel(
+            _submitted!['created'] == false
+                ? 'Cancellation request already recorded'
+                : 'Cancellation request recorded',
+            'Your cancellation request for ${widget.providerName}\'s '
+                '${widget.serviceName} has been submitted. '
+                'Current status: '
+                '${_label(_submitted!['status'] as String)}. '
+                'Submission does not guarantee or complete a refund.',
+            icon: Icons.check_circle_outline,
+            backgroundColor: Colors.green.shade50,
+            accentColor: Colors.green.shade800,
+          ),
         if (active is Map<String, dynamic>)
           _cancellationProgress(active)
         else if (statusCancellation is Map<String, dynamic>)
@@ -536,14 +652,6 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
                 'recorded. Refresh its status before taking further '
                 'action. A new submission is disabled in this dialog.',
             icon: Icons.warning_amber_outlined,
-          ),
-        if (_submitted != null)
-          _panel(
-            'Cancellation request recorded',
-            'Current status: '
-                '${_label(_submitted!['status'] as String)}. '
-                'Submission does not guarantee or complete a refund.',
-            icon: Icons.check_circle_outline,
           ),
         if (policy is Map<String, dynamic>) ...[
           const SizedBox(height: 12),
@@ -687,7 +795,7 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
                 if (_options?['cancellationAllowed'] == true &&
                     _submitted == null)
                   FilledButton(
-                    onPressed: _canSubmit ? _submit : null,
+                    onPressed: _canSubmit ? _confirmAndSubmit : null,
                     child: Text(
                       _submitting
                           ? 'Submitting...'

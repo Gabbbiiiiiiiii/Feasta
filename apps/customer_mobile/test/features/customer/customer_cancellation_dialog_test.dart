@@ -215,6 +215,25 @@ void main() {
     await tester.tap(find.text('Submit cancellation request'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Confirm cancellation request?'), findsOneWidget);
+    expect(
+      find.textContaining('Are you sure you want to submit a cancellation request'),
+      findsOneWidget,
+    );
+    expect(calls, 0);
+
+    // Tapping "Go back" closes the confirmation prompt without submitting.
+    await tester.tap(find.text('Go back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Confirm cancellation request?'), findsNothing);
+    expect(calls, 0);
+
+    // Tapping "Submit cancellation request" then "Confirm and submit" submits.
+    await tester.tap(find.text('Submit cancellation request'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm and submit'));
+    await tester.pumpAndSettle();
+
     expect(calls, 1);
     expect(store.saves, 1);
     expect(savedBeforeSubmission, isTrue);
@@ -222,6 +241,13 @@ void main() {
     expect(receivedKey, 'customer-cancellation:1234567890abcdef');
     expect(receivedReason, 'Our event schedule has changed.');
     expect(find.text('Cancellation request recorded'), findsOneWidget);
+    expect(
+      find.textContaining(
+        "Your cancellation request for Example Provider's Photography has been submitted.",
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Cancellation request submitted.'), findsOneWidget);
   });
 
   testWidgets('uncertain submission stays blocked after reopening', (
@@ -250,6 +276,8 @@ void main() {
 
     await enterReasonAndAcknowledge(tester);
     await tester.tap(find.text('Submit cancellation request'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm and submit'));
     await tester.pumpAndSettle();
 
     expect(calls, 1);

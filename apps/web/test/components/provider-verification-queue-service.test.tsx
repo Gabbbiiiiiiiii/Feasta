@@ -5,6 +5,8 @@ import type { ProviderVerificationQueueFilters } from "@/lib/admin/provider-veri
 const state = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   providers: [] as Record<string, unknown>[],
+  onboardingDrafts: [] as Record<string, unknown>[],
+  users: [] as Record<string, unknown>[],
 }));
 vi.mock("@/lib/auth/session", () => ({ requireAdmin: vi.fn() }));
 vi.mock("@/lib/firebase/admin", () => {
@@ -48,7 +50,17 @@ vi.mock("@/lib/firebase/admin", () => {
     endBefore(...values: unknown[]) { this.before = values; return this; }
     limit(size: number) { this.size = size; return this; }
     limitToLast(size: number) { this.size = size; this.last = true; return this; }
-    doc(id: string) { return { id }; }
+    doc(id: string) {
+      return {
+        id,
+        get: async () => {
+          const match = this.rows.find((row) => row.id === id);
+          return match
+            ? { id, exists: true, data: () => match }
+            : { id, exists: false, data: () => undefined };
+        },
+      };
+    }
     count() {
       const total = this.rows.length;
       return {
@@ -78,13 +90,22 @@ vi.mock("@/lib/firebase/admin", () => {
         ? state.rows
         : name === "providers"
           ? state.providers
-          : [],
+          : name === "providerOnboardingDrafts"
+            ? state.onboardingDrafts
+            : name === "users"
+              ? state.users
+              : [],
     )),
     getAll: async (...references: { id: string }[]) => references.map(({ id }) => {
       const provider = state.providers.find((item) => item.id === id);
-      return provider
-        ? { id, exists: true, data: () => provider }
-        : { id, exists: false, data: () => undefined };
+      if (provider) {
+        return { id, exists: true, data: () => provider };
+      }
+      const user = state.users.find((item) => item.id === id);
+      if (user) {
+        return { id, exists: true, data: () => user };
+      }
+      return { id, exists: false, data: () => undefined };
     }),
   } };
 });
@@ -92,6 +113,7 @@ vi.mock("@/lib/firebase/admin", () => {
 import {
   getProviderVerificationQueue,
   getProviderVerificationQueueSummary,
+  getProviderVerificationReview,
 } from "@/lib/admin/provider-verification/provider-verification-service";
 import { requireAdmin } from "@/lib/auth/session";
 import { adminDb } from "@/lib/firebase/admin";
@@ -124,6 +146,8 @@ beforeEach(() => {
   vi.mocked(adminDb.collection).mockClear();
   state.rows = statuses.map(application);
   state.providers = statuses.map((_, index) => providerRecord(index));
+  state.onboardingDrafts = [];
+  state.users = [];
 });
 
 describe("provider verification status queries", () => {
@@ -185,5 +209,64 @@ describe("provider verification status queries", () => {
     vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("Forbidden"));
     await expect(getProviderVerificationQueue(filters)).rejects.toThrow("Forbidden");
     expect(adminDb.collection).not.toHaveBeenCalled();
+  });
+
+  it("includes pre-registration onboarding drafts in the queue, summary, and read-only review", async () => {
+    state.rows = [application("submitted", 1)];
+    state.providers = [providerRecord(1)];
+    state.onboardingDrafts = [
+      {
+        id: "owner-draft-1",
+        ownerId: "owner-draft-1",
+        ownerFirstName: "Elena",
+        ownerLastName: "Cruz",
+        businessName: "Elena Events Draft",
+        businessEmail: "elena@feasta.test",
+        serviceCategories: ["photographer"],
+        providerCategory: "photographer",
+        completedSteps: [1],
+        currentStep: 2,
+        updatedAt: Timestamp.fromDate(new Date("2026-10-01T12:00:00Z")),
+      },
+    ];
+    state.users = [
+      {
+        id: "owner-draft-1",
+        firstName: "Elena",
+        lastName: "Cruz",
+        email: "elena@feasta.test",
+      },
+    ];
+
+    const summary = await getProviderVerificationQueueSummary();
+    expect(summary.draft).toBe(1);
+    expect(summary.availableStatuses).toContain("draft");
+
+    const draftOnly = await getProviderVerificationQueue({
+      ...filters,
+      status: "draft",
+    });
+    expect(draftOnly.items).toHaveLength(1);
+    expect(draftOnly.items[0]).toMatchObject({
+      id: "onboarding_draft_owner-draft-1",
+      businessName: "Elena Events Draft",
+      ownerName: "Elena Cruz",
+      status: "draft",
+      submittedAt: "Not submitted",
+      draftOrigin: "onboarding",
+      draftProgressLabel: "Onboarding step 2 of 8",
+    });
+
+    const detail = await getProviderVerificationReview(
+      "onboarding_draft_owner-draft-1",
+    );
+    expect(detail).toMatchObject({
+      id: "onboarding_draft_owner-draft-1",
+      status: "draft",
+      draftOrigin: "onboarding",
+      submittedAt: "Not submitted",
+      business: expect.objectContaining({name: "Elena Events Draft"}),
+      owner: expect.objectContaining({name: "Elena Cruz"}),
+    });
   });
 });

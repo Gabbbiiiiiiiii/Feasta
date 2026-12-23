@@ -73,6 +73,8 @@ export type ProviderVerificationQueueItem = {
     | "rejected";
   submittedAt: string;
   status: Exclude<VerificationQueueStatus, "all">;
+  draftOrigin?: "onboarding" | "verification";
+  draftProgressLabel?: string;
 };
 
 export type ProviderVerificationQueuePage = {
@@ -86,6 +88,7 @@ export type ProviderVerificationQueuePage = {
 };
 
 export type ProviderVerificationQueueSummary = {
+  draft?: number;
   submitted: number;
   underReview: number;
   approvedToday: number;
@@ -209,6 +212,8 @@ export type ProviderVerificationReviewDetail = {
     ProviderTaxProfileReviewDetail | null;
 
   status: ProviderVerificationStatus;
+  draftOrigin?: "onboarding" | "verification";
+  draftProgressLabel?: string;
   submittedAt: string;
   reviewedAt: string;
   reviewedBy: string | null;

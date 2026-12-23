@@ -45,10 +45,120 @@ import {resolveVerificationDocumentPolicy} from "@feasta/shared-types/documents"
 
 const applicationLimit = 50;
 export const verificationQueuePageSize = 20;
+const ONBOARDING_DRAFT_ID_PREFIX = "onboarding_draft_";
+const ONBOARDING_DRAFT_SCAN_LIMIT = 100;
 const queueStatuses = verificationQueueStatuses.filter(
   (status): status is Exclude<ProviderVerificationQueueFilters["status"], "all"> =>
     status !== "all",
 );
+
+function onboardingDraftStepLabel(data: DocumentData): string {
+  const rawStep = typeof data.currentStep === "number" &&
+    Number.isInteger(data.currentStep)
+    ? Math.min(Math.max(data.currentStep, 1), 6)
+    : Array.isArray(data.completedSteps)
+      ? Math.min(data.completedSteps.length + 1, 6)
+      : 1;
+  return `Onboarding step ${rawStep} of 8`;
+}
+
+async function loadOnboardingDraftQueueItems(
+  filters: ProviderVerificationQueueFilters,
+): Promise<Array<{item: ProviderVerificationQueueItem; sortMillis: number}>> {
+  if (filters.status !== "all" && filters.status !== "draft") {
+    return [];
+  }
+
+  const snapshot = await adminDb
+    .collection("providerOnboardingDrafts")
+    .limit(ONBOARDING_DRAFT_SCAN_LIMIT)
+    .get();
+
+  if (snapshot.docs.length === 0) {
+    return [];
+  }
+
+  const ownerSnapshots = await adminDb.getAll(
+    ...snapshot.docs.map((document) =>
+      adminDb.collection("users").doc(document.id),
+    ),
+  );
+  const ownersById = new Map(
+    ownerSnapshots.map((owner) => [owner.id, documentData(owner)]),
+  );
+
+  const searchQuery = filters.search.trim().toLowerCase();
+  const entries: Array<{item: ProviderVerificationQueueItem; sortMillis: number}> = [];
+
+  for (const document of snapshot.docs) {
+    const data = document.data();
+    const owner = ownersById.get(document.id) ?? {};
+    if (typeof owner.providerId === "string" && owner.providerId.trim()) {
+      continue;
+    }
+
+    const categories = stringList(data.serviceCategories);
+    const primaryCategory = getString(data.providerCategory);
+    const serviceCategories = categories.length > 0
+      ? categories
+      : primaryCategory
+        ? [primaryCategory]
+        : [];
+
+    if (
+      filters.serviceCategory !== "all" &&
+      !serviceCategories.includes(filters.serviceCategory)
+    ) {
+      continue;
+    }
+
+    const ownerName =
+      [
+        getString(data.ownerFirstName ?? owner.firstName),
+        getString(data.ownerLastName ?? owner.lastName),
+      ]
+        .filter(Boolean)
+        .join(" ") || "Unnamed owner";
+    const businessName = getString(data.businessName, "Untitled draft");
+    const email = getString(data.businessEmail ?? owner.email, "Not provided");
+
+    if (searchQuery) {
+      const haystack = [
+        businessName,
+        ownerName,
+        email,
+        getString(data.businessPhone),
+        getString(data.ownerPhone ?? owner.phoneNumber),
+        document.id,
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(searchQuery)) {
+        continue;
+      }
+    }
+
+    const sortDate = getDate(data.updatedAt ?? data.createdAt);
+    entries.push({
+      sortMillis: sortDate?.getTime() ?? 0,
+      item: {
+        id: `${ONBOARDING_DRAFT_ID_PREFIX}${document.id}`,
+        providerId: `onboarding-draft-${document.id}`,
+        businessName,
+        ownerName,
+        email,
+        serviceCategories,
+        submittedAt: "Not submitted",
+        status: "draft",
+        taxVerificationStatus: "not_submitted",
+        draftOrigin: "onboarding",
+        draftProgressLabel: onboardingDraftStepLabel(data),
+      },
+    });
+  }
+
+  return entries.sort((left, right) => right.sortMillis - left.sortMillis);
+}
 
 function normalizeSearchToken(value: string): string {
   return value
@@ -715,6 +825,7 @@ export async function getProviderVerificationQueue(
       : primaryCategory
         ? [primaryCategory]
         : [];
+    const rowStatus = queueStatus(data.status);
     return {
       id: document.id,
       providerId,
@@ -728,11 +839,43 @@ export async function getProviderVerificationQueue(
         "Not provided",
       ),
       serviceCategories,
-      submittedAt: formatDate(data.submittedAt ?? data.createdAt),
-      status: queueStatus(data.status),
+      submittedAt:
+        rowStatus === "draft" && !data.submittedAt
+          ? "Not submitted"
+          : formatDate(data.submittedAt ?? data.createdAt),
+      status: rowStatus,
       taxVerificationStatus: taxByProviderId.get(providerId) ?? "not_submitted",
+      ...(rowStatus === "draft"
+        ? {
+            draftOrigin: "verification" as const,
+            draftProgressLabel: "Documents & review",
+          }
+        : {}),
     };
   });
+
+  const onboardingDraftEntries =
+    !filters.cursor && (filters.status === "all" || filters.status === "draft")
+      ? await loadOnboardingDraftQueueItems(filters)
+      : [];
+
+  let combinedItems = items;
+  let combinedTotalCount = totalCount;
+
+  if (onboardingDraftEntries.length > 0) {
+    const verificationWithMillis = items.map((item, index) => {
+      const doc = documents[index];
+      const date = doc ? getDate(doc.data().createdAt) : null;
+      return {item, sortMillis: date?.getTime() ?? 0};
+    });
+    const merged = [...onboardingDraftEntries, ...verificationWithMillis].sort(
+      (left, right) => right.sortMillis - left.sortMillis,
+    );
+    combinedItems = merged.map((entry) => entry.item);
+    if (combinedTotalCount !== null) {
+      combinedTotalCount += onboardingDraftEntries.length;
+    }
+  }
 
   const first = documents[0];
   const last = documents.at(-1);
@@ -752,7 +895,7 @@ export async function getProviderVerificationQueue(
     ? 1
     : cursor?.page ?? (filters.direction === "previous" ? 1 : 2);
   return {
-    items,
+    items: combinedItems,
     previousCursor: hasPrevious && first
       ? encodeQueueCursor(first, Math.max(1, currentPage - 1))
       : null,
@@ -761,8 +904,8 @@ export async function getProviderVerificationQueue(
       : null,
     pageSize: verificationQueuePageSize,
     currentPage,
-    totalCount,
-    totalPages: computeTotalPages(totalCount, verificationQueuePageSize),
+    totalCount: combinedTotalCount,
+    totalPages: computeTotalPages(combinedTotalCount, verificationQueuePageSize),
   };
 }
 
@@ -779,6 +922,7 @@ export async function getProviderVerificationQueueSummary(): Promise<
   const collection = adminDb.collection("providerVerifications");
   const [
     draft,
+    onboardingDrafts,
     submitted,
     underReview,
     resubmissionRequired,
@@ -788,6 +932,7 @@ export async function getProviderVerificationQueueSummary(): Promise<
     suspended,
   ] = await Promise.all([
     collection.where("status", "==", "draft").count().get(),
+    adminDb.collection("providerOnboardingDrafts").count().get(),
     collection.where("status", "==", "submitted").count().get(),
     collection.where("status", "==", "under_review").count().get(),
     collection
@@ -803,8 +948,9 @@ export async function getProviderVerificationQueueSummary(): Promise<
     collection.where("status", "==", "rejected").count().get(),
     collection.where("status", "==", "suspended").count().get(),
   ]);
+  const totalDraftCount = draft.data().count + onboardingDrafts.data().count;
   const statusCounts = {
-    draft: draft.data().count,
+    draft: totalDraftCount,
     submitted: submitted.data().count,
     under_review: underReview.data().count,
     resubmission_required: resubmissionRequired.data().count,
@@ -813,6 +959,7 @@ export async function getProviderVerificationQueueSummary(): Promise<
     suspended: suspended.data().count,
   };
   return {
+    draft: totalDraftCount,
     submitted: statusCounts.submitted,
     underReview: statusCounts.under_review,
     approvedToday: approvedToday.data().count,
@@ -826,6 +973,105 @@ export async function getProviderVerificationReview(
 ): Promise<ProviderVerificationReviewDetail | null> {
   await requireAdmin();
   if (!/^[A-Za-z0-9_-]{1,150}$/u.test(verificationId)) return null;
+
+  if (verificationId.startsWith(ONBOARDING_DRAFT_ID_PREFIX)) {
+    const ownerId = verificationId.slice(ONBOARDING_DRAFT_ID_PREFIX.length);
+    if (!ownerId) return null;
+
+    const [draftSnapshot, ownerSnapshot] = await Promise.all([
+      adminDb.collection("providerOnboardingDrafts").doc(ownerId).get(),
+      adminDb.collection("users").doc(ownerId).get(),
+    ]);
+    if (!draftSnapshot.exists) return null;
+
+    const draftData = draftSnapshot.data() ?? {};
+    const owner = ownerSnapshot.data() ?? {};
+    const ownerName =
+      [
+        getString(draftData.ownerFirstName ?? owner.firstName),
+        getString(draftData.ownerLastName ?? owner.lastName),
+      ]
+        .filter(Boolean)
+        .join(" ") || "Unnamed owner";
+
+    return {
+      id: verificationId,
+      providerId: `onboarding-draft-${ownerId}`,
+      owner: {
+        name: ownerName,
+        email: getString(owner.email, "Not provided"),
+        phone: getString(
+          draftData.ownerPhone ?? owner.phoneNumber,
+          "Not provided",
+        ),
+      },
+      business: {
+        name: getString(draftData.businessName, "Untitled draft"),
+        email: getString(draftData.businessEmail ?? owner.email, "Not provided"),
+        phone: getString(draftData.businessPhone, "Not provided"),
+        description: getString(
+          draftData.description,
+          "No description provided.",
+        ),
+        serviceType: getString(draftData.providerServiceType, "Not configured"),
+        address: getString(draftData.address, "Not provided"),
+        city: getString(draftData.city, "Not provided"),
+        province: getString(draftData.province, "Not provided"),
+      },
+      operations: {
+        serviceCategories: stringList(draftData.serviceCategories),
+        eventTypes: stringList(draftData.eventTypesSupported),
+        serviceAreas: stringList(draftData.serviceAreas),
+        maximumServiceDistance: numericLabel(
+          draftData.maxServiceDistanceKm,
+          "km",
+        ),
+        guestCapacity: rangeLabel(
+          draftData.minGuestsPerEvent,
+          draftData.maxGuestsPerEvent,
+          "guests",
+        ),
+        eventsPerDay: "One event per day",
+        staffCount: numericLabel(draftData.availableStaffCount, "staff"),
+        equipmentCount: numericLabel(
+          draftData.availableEquipmentCount,
+          "equipment units",
+        ),
+        operatingDays: stringList(draftData.operatingDays),
+        bookingLeadTime: numericLabel(draftData.bookingLeadTimeDays, "days"),
+        unavailableDates: stringList(draftData.unavailableDates),
+      },
+      media: {
+        logoUrl: cloudinaryProviderImageUrl(
+          draftData.logoUrl,
+          draftData.logoPublicId,
+          ownerId,
+          "logo",
+        ),
+        coverImageUrl: cloudinaryProviderImageUrl(
+          draftData.coverImageUrl,
+          draftData.coverPublicId,
+          ownerId,
+          "cover",
+        ),
+      },
+      taxProfile: null,
+      status: "draft",
+      draftOrigin: "onboarding",
+      draftProgressLabel: onboardingDraftStepLabel(draftData),
+      submittedAt: "Not submitted",
+      reviewedAt: "Not available",
+      reviewedBy: null,
+      remarks: null,
+      rejectionReason: null,
+      resubmissionReason: null,
+      suspensionReason: null,
+      termsPolicyVersion: getNullableString(owner.termsPolicyVersion),
+      privacyPolicyVersion: getNullableString(owner.privacyPolicyVersion),
+      documents: [],
+      history: [],
+    };
+  }
 
   const verificationSnapshot = await adminDb
     .collection("providerVerifications")
@@ -1011,9 +1257,18 @@ export async function getProviderVerificationReview(
     taxProfile,
 
     status,
-    submittedAt: formatDateTime(
-      verification.submittedAt ?? verification.createdAt,
-    ),
+    ...(status === "draft"
+      ? {
+          draftOrigin: "verification" as const,
+          draftProgressLabel: "Documents & review",
+        }
+      : {}),
+    submittedAt:
+      status === "draft" && !verification.submittedAt
+        ? "Not submitted"
+        : formatDateTime(
+            verification.submittedAt ?? verification.createdAt,
+          ),
     reviewedAt: formatDateTime(verification.reviewedAt),
     reviewedBy: getNullableString(
       verification.reviewedByName ??

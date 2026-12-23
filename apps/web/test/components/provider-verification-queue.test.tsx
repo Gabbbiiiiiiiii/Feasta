@@ -242,7 +242,7 @@ describe("provider verification queue", () => {
       <ProviderVerificationQueue
         page={page}
         filters={filters}
-        summary={{submitted: 2, underReview: 3, approvedToday: 1, needsResubmission: 1, availableStatuses: ["draft", "submitted", "under_review", "approved"]}}
+        summary={{draft: 4, submitted: 2, underReview: 3, approvedToday: 1, needsResubmission: 1, availableStatuses: ["draft", "submitted", "under_review", "approved"]}}
         selected={null}
       serviceCategoryOptions={TEST_SERVICE_CATEGORY_OPTIONS}
       />,
@@ -254,6 +254,7 @@ describe("provider verification queue", () => {
     const queues = screen.getByRole("region", {
       name: "Provider verification queues",
     });
+    expect(within(queues).getByRole("button", {name: "Draft"})).toHaveTextContent("4");
     expect(within(queues).getByRole("button", {name: "Submitted"})).toHaveTextContent("2");
     expect(within(queues).getByRole("button", {name: "Under review"})).toHaveTextContent("3");
     expect(within(queues).queryByText("Approved today")).not.toBeInTheDocument();
@@ -284,21 +285,27 @@ describe("provider verification queue", () => {
     })).toBeInTheDocument();
   });
 
-  it("filters the queue from Submitted and Under review cards", () => {
+  it("filters the queue from Draft, Submitted, and Under review cards", () => {
     render(
       <ProviderVerificationQueue
         page={page}
         filters={filters}
         summary={{
+          draft: 1,
           submitted: 2,
           underReview: 3,
           approvedToday: 1,
           needsResubmission: 1,
-          availableStatuses: defaultAvailableStatuses,
+          availableStatuses: ["draft", ...defaultAvailableStatuses],
         }}
         selected={null}
         serviceCategoryOptions={TEST_SERVICE_CATEGORY_OPTIONS}
       />,
+    );
+
+    fireEvent.click(screen.getByRole("button", {name: "Draft"}));
+    expect(push).toHaveBeenCalledWith(
+      expect.stringContaining("status=draft"),
     );
 
     fireEvent.click(screen.getByRole("button", {name: "Submitted"}));

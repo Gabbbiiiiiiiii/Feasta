@@ -520,8 +520,13 @@ export async function registerProviderBusiness(
 export async function saveProviderOnboardingDraft(
   step: number,
   data: Record<string, unknown>,
+  options?: {saveAsDraft?: boolean},
 ): Promise<{completedSteps: number[]; nextStep: number}> {
-  return call("saveProviderOnboardingDraft", {step, data});
+  return call("saveProviderOnboardingDraft", {
+    step,
+    data,
+    ...(options?.saveAsDraft ? {saveAsDraft: true} : {}),
+  });
 }
 
 export async function uploadVerificationDocument(input: {

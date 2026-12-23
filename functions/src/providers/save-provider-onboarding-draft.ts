@@ -71,16 +71,22 @@ export const saveProviderOnboardingDraft = onCall(
     const authUser = await getAuth().getUser(actor.uid);
 
     const input = requireObject(request.data);
-    rejectUnknownFields(input, ["step", "data"]);
+    rejectUnknownFields(input, ["step", "data", "saveAsDraft"]);
     const step = requireNumber(input.step, "step", {min: 1, max: 6});
     if (!Number.isInteger(step)) {
       throw new HttpsError("invalid-argument", "step must be an integer.");
     }
+    const saveAsDraft =
+      input.saveAsDraft === undefined
+        ? false
+        : requireBoolean(input.saveAsDraft, "saveAsDraft");
     const data = requireObject(input.data, "data");
-    let validated = validateStep(step, data, actor.uid);
+    let validated = saveAsDraft
+      ? sanitizePartialStepDraft(step, data, actor.uid)
+      : validateStep(step, data, actor.uid);
     let onboardingAgreement: ProviderAgreementSource | null = null;
 
-    if (step === 6) {
+    if (!saveAsDraft && step === 6) {
       onboardingAgreement = await loadCurrentProviderOnboardingAgreement();
       if (!onboardingAgreement) {
         throw new HttpsError(
@@ -106,53 +112,90 @@ export const saveProviderOnboardingDraft = onCall(
     }
 
     if (step === 3) {
-      const providerServiceType =
-        validated.providerServiceType;
+      if (!saveAsDraft) {
+        const providerServiceType =
+          validated.providerServiceType;
 
-      if (
-        providerServiceType !== "catering" &&
-        providerServiceType !== "addon" &&
-        providerServiceType !== "both"
-      ) {
-        throw new HttpsError(
-          "invalid-argument",
-          "providerServiceType is invalid.",
+        if (
+          providerServiceType !== "catering" &&
+          providerServiceType !== "addon" &&
+          providerServiceType !== "both"
+        ) {
+          throw new HttpsError(
+            "invalid-argument",
+            "providerServiceType is invalid.",
+          );
+        }
+
+        const serviceCategories =
+          await requireActiveServiceCategories(
+            validated.serviceCategories,
+            providerServiceType,
+            {
+              required: true,
+              field: "serviceCategories",
+            },
+          );
+
+        const providerCategory =
+          validated.providerCategory;
+
+        if (
+          typeof providerCategory !== "string" ||
+          providerCategory !== serviceCategories[0]
+        ) {
+          throw new HttpsError(
+            "invalid-argument",
+            "providerCategory must match the primary service category.",
+          );
+        }
+
+        const eventTypesSupported = await validateSupportedEventTypes(
+          validated.eventTypesSupported,
         );
+
+        validated = {
+          ...validated,
+          providerCategory,
+          serviceCategories,
+          eventTypesSupported,
+        };
+      } else {
+        const providerServiceType = validated.providerServiceType;
+        if (
+          (providerServiceType === "catering" ||
+            providerServiceType === "addon" ||
+            providerServiceType === "both") &&
+          Array.isArray(validated.serviceCategories) &&
+          validated.serviceCategories.length > 0
+        ) {
+          const serviceCategories = await requireActiveServiceCategories(
+            validated.serviceCategories,
+            providerServiceType,
+            {
+              required: false,
+              field: "serviceCategories",
+            },
+          );
+          validated = {
+            ...validated,
+            serviceCategories,
+            providerCategory: serviceCategories[0] ?? "",
+          };
+        }
+        if (
+          Array.isArray(validated.eventTypesSupported) &&
+          validated.eventTypesSupported.length > 0
+        ) {
+          const eventTypesSupported = await validateSupportedEventTypes(
+            validated.eventTypesSupported,
+          );
+          validated = {
+            ...validated,
+            eventTypesSupported,
+          };
+        }
       }
-
-      const serviceCategories =
-        await requireActiveServiceCategories(
-          validated.serviceCategories,
-          providerServiceType,
-          {
-            required: true,
-            field: "serviceCategories",
-          },
-        );
-
-      const providerCategory =
-        validated.providerCategory;
-
-      if (
-        typeof providerCategory !== "string" ||
-        providerCategory !== serviceCategories[0]
-      ) {
-        throw new HttpsError(
-          "invalid-argument",
-          "providerCategory must match the primary service category.",
-        );
-      }
-
-      const eventTypesSupported = await validateSupportedEventTypes(
-        validated.eventTypesSupported,
-      );
-
-      validated = {
-        ...validated,
-        providerCategory,
-        serviceCategories,
-        eventTypesSupported,
-      };
     }
 
     if (step === 2) {
@@ -160,18 +203,26 @@ export const saveProviderOnboardingDraft = onCall(
         verifyProviderMedia({
           ownerId: actor.uid,
           mediaType: "logo",
-          url: validated.logoUrl,
+          url:
+            typeof validated.logoUrl === "string" ? validated.logoUrl : null,
           publicId:
-            validated.logoPublicId,
+            typeof validated.logoPublicId === "string"
+              ? validated.logoPublicId
+              : null,
           maximumBytes:
             5 * 1024 * 1024,
         }),
         verifyProviderMedia({
           ownerId: actor.uid,
           mediaType: "cover",
-          url: validated.coverImageUrl,
+          url:
+            typeof validated.coverImageUrl === "string"
+              ? validated.coverImageUrl
+              : null,
           publicId:
-            validated.coverPublicId,
+            typeof validated.coverPublicId === "string"
+              ? validated.coverPublicId
+              : null,
           maximumBytes:
             10 * 1024 * 1024,
         }),
@@ -207,6 +258,13 @@ export const saveProviderOnboardingDraft = onCall(
           : "";
 
       if (linkedProviderId) {
+        if (saveAsDraft) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Complete all required fields on this step before saving " +
+              "changes to your registered application.",
+          );
+        }
         return saveLinkedProviderApplicationStep({
           transaction,
           step,
@@ -224,7 +282,7 @@ export const saveProviderOnboardingDraft = onCall(
 
       const existing = draftSnapshot.data() ?? {};
 
-      if (step === 3) {
+      if (!saveAsDraft && step === 3) {
         const providerServiceType =
           validated.providerServiceType;
 
@@ -272,7 +330,7 @@ export const saveProviderOnboardingDraft = onCall(
         };
       }
 
-      if (step === 5) {
+      if (!saveAsDraft && step === 5) {
         const serviceCategories =
           Array.isArray(existing.serviceCategories)
             ? existing.serviceCategories.filter(
@@ -334,10 +392,18 @@ export const saveProviderOnboardingDraft = onCall(
           `Complete onboarding step ${expected} first.`,
         );
       }
-      completed.add(step);
+      if (!saveAsDraft) {
+        completed.add(step);
+      } else if (completed.has(step)) {
+        try {
+          validateStep(step, data, actor.uid);
+        } catch {
+          completed.delete(step);
+        }
+      }
       const completedSteps = [...completed].sort((left, right) => left - right);
       const nextStep = firstIncompleteStep(completed);
-      const acceptanceFields = step === 6
+      const acceptanceFields = !saveAsDraft && step === 6
         ? await agreementAcceptanceFields(
             transaction,
             existing,
@@ -371,7 +437,7 @@ export const saveProviderOnboardingDraft = onCall(
         {merge: true},
       );
 
-      if (step === 1) {
+      if (!saveAsDraft && step === 1) {
         if (validated.ownerPhone !== identity.phoneNumber) {
           throw new HttpsError(
             "failed-precondition",
@@ -1154,6 +1220,300 @@ function buildSearchTokens(
     0,
     200,
   );
+}
+
+function optionalDraftString(
+  value: unknown,
+  field: string,
+  maxLength: number,
+): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string") {
+    throw new HttpsError("invalid-argument", `${field} must be text.`);
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > maxLength) {
+    throw new HttpsError(
+      "invalid-argument",
+      `${field} must not exceed ${maxLength} characters.`,
+    );
+  }
+  return trimmed;
+}
+
+function optionalDraftInteger(
+  value: unknown,
+  field: string,
+  minimum: number,
+  maximum: number,
+): number | undefined {
+  if (value === undefined || value === null || value === "") {
+    return undefined;
+  }
+  const numeric = typeof value === "string" ? Number(value.trim()) : value;
+  if (
+    typeof numeric !== "number" ||
+    !Number.isInteger(numeric) ||
+    numeric < minimum ||
+    numeric > maximum
+  ) {
+    throw new HttpsError(
+      "invalid-argument",
+      `${field} must be a whole number between ${minimum} and ${maximum}.`,
+    );
+  }
+  return numeric;
+}
+
+function optionalDraftStringList(
+  value: unknown,
+  field: string,
+): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 50) {
+    throw new HttpsError(
+      "invalid-argument",
+      `${field} must be a list of at most 50 values.`,
+    );
+  }
+  return [
+    ...new Set(
+      value.map((item, index) =>
+        requireString(item, `${field}[${index}]`, {
+          minLength: 1,
+          maxLength: 100,
+        }),
+      ),
+    ),
+  ];
+}
+
+function sanitizePartialStepDraft(
+  step: number,
+  data: Record<string, unknown>,
+  ownerId: string,
+): Record<string, unknown> {
+  switch (step) {
+    case 1: {
+      rejectUnknownFields(data, [
+        "ownerFirstName",
+        "ownerLastName",
+        "ownerPhone",
+      ]);
+      const rawPhone = optionalDraftString(data.ownerPhone, "ownerPhone", 40);
+      let ownerPhone = rawPhone;
+      if (rawPhone) {
+        try {
+          ownerPhone = requirePhilippineMobile(rawPhone);
+        } catch {
+          ownerPhone = rawPhone;
+        }
+      }
+      return {
+        ownerFirstName: optionalDraftString(
+          data.ownerFirstName,
+          "ownerFirstName",
+          80,
+        ),
+        ownerLastName: optionalDraftString(
+          data.ownerLastName,
+          "ownerLastName",
+          80,
+        ),
+        ownerPhone,
+      };
+    }
+    case 2: {
+      rejectUnknownFields(data, [
+        "businessName",
+        "businessRegistrationType",
+        "businessEmail",
+        "businessPhone",
+        "description",
+        "logoUrl",
+        "logoPublicId",
+        "coverImageUrl",
+        "coverPublicId",
+      ]);
+      const rawRegistrationType = data.businessRegistrationType;
+      const businessRegistrationType =
+        rawRegistrationType === "individual" ||
+        rawRegistrationType === "registered_business"
+          ? rawRegistrationType
+          : null;
+      const rawPhone = optionalDraftString(
+        data.businessPhone,
+        "businessPhone",
+        40,
+      );
+      let businessPhone = rawPhone;
+      if (rawPhone) {
+        try {
+          businessPhone = requirePhilippinePhone(rawPhone, "businessPhone");
+        } catch {
+          businessPhone = rawPhone;
+        }
+      }
+      return {
+        businessName: optionalDraftString(
+          data.businessName,
+          "businessName",
+          120,
+        ),
+        ...(businessRegistrationType !== null
+          ? {businessRegistrationType}
+          : {}),
+        businessEmail: optionalDraftString(
+          data.businessEmail,
+          "businessEmail",
+          160,
+        ).toLowerCase(),
+        businessPhone,
+        description: optionalDraftString(
+          data.description,
+          "description",
+          2000,
+        ),
+        ...providerMediaFields(data, ownerId),
+      };
+    }
+    case 3: {
+      rejectUnknownFields(data, [
+        "providerServiceType",
+        "providerCategory",
+        "serviceCategories",
+        "eventTypesSupported",
+      ]);
+      const rawServiceType = data.providerServiceType;
+      const providerServiceType =
+        rawServiceType === "catering" ||
+        rawServiceType === "addon" ||
+        rawServiceType === "both"
+          ? rawServiceType
+          : null;
+      const serviceCategories = optionalDraftStringList(
+        data.serviceCategories,
+        "serviceCategories",
+      );
+      const eventTypesSupported = optionalDraftStringList(
+        data.eventTypesSupported,
+        "eventTypesSupported",
+      );
+      return {
+        ...(providerServiceType !== null ? {providerServiceType} : {}),
+        serviceCategories,
+        providerCategory: serviceCategories[0] ?? "",
+        eventTypesSupported,
+      };
+    }
+    case 4: {
+      rejectUnknownFields(data, [
+        "address",
+        "city",
+        "province",
+        "serviceAreas",
+        "maxServiceDistanceKm",
+        "locationCoordinates",
+      ]);
+      const rawAreas = optionalDraftStringList(
+        data.serviceAreas,
+        "serviceAreas",
+      );
+      const canonicalAreas =
+        rawAreas.length > 0 ? canonicalizeProviderServiceAreas(rawAreas) : null;
+      return {
+        address: optionalDraftString(data.address, "address", 250),
+        city: optionalDraftString(data.city, "city", 100),
+        province: optionalDraftString(data.province, "province", 100),
+        ...(canonicalAreas?.valid
+          ? {
+              serviceAreas: canonicalAreas.serviceAreas,
+              serviceAreaKeys: canonicalAreas.serviceAreaKeys,
+              serviceAreaScope: canonicalAreas.scope,
+            }
+          : {serviceAreas: []}),
+        maxServiceDistanceKm: optionalNumber(
+          data.maxServiceDistanceKm,
+          "maxServiceDistanceKm",
+          1,
+          1000,
+        ),
+        locationCoordinates: optionalCoordinates(data.locationCoordinates),
+      };
+    }
+    case 5: {
+      rejectUnknownFields(data, [
+        "minGuestsPerEvent",
+        "maxGuestsPerEvent",
+        "acceptsMultipleEventsPerDay",
+        "maxEventsPerDay",
+        "availableStaffCount",
+        "availableEquipmentCount",
+        "operatingDays",
+        "bookingLeadTimeDays",
+        "unavailableDates",
+      ]);
+      const operatingDaysRaw = optionalDraftStringList(
+        data.operatingDays,
+        "operatingDays",
+      );
+      const operatingDays = operatingDaysRaw.filter((item) =>
+        (PROVIDER_OPERATING_DAYS as readonly string[]).includes(item),
+      );
+      const minGuests = optionalDraftInteger(
+        data.minGuestsPerEvent,
+        "minGuestsPerEvent",
+        0,
+        100000,
+      );
+      const maxGuests = optionalDraftInteger(
+        data.maxGuestsPerEvent,
+        "maxGuestsPerEvent",
+        0,
+        100000,
+      );
+      const staffCount = optionalDraftInteger(
+        data.availableStaffCount,
+        "availableStaffCount",
+        0,
+        100000,
+      );
+      const equipmentCount = optionalDraftInteger(
+        data.availableEquipmentCount,
+        "availableEquipmentCount",
+        0,
+        100000,
+      );
+      const leadTime = optionalDraftInteger(
+        data.bookingLeadTimeDays,
+        "bookingLeadTimeDays",
+        0,
+        365,
+      );
+      return {
+        ...(minGuests !== undefined ? {minGuestsPerEvent: minGuests} : {}),
+        ...(maxGuests !== undefined ? {maxGuestsPerEvent: maxGuests} : {}),
+        acceptsMultipleEventsPerDay: false,
+        maxEventsPerDay: 1,
+        ...(staffCount !== undefined ? {availableStaffCount: staffCount} : {}),
+        ...(equipmentCount !== undefined
+          ? {availableEquipmentCount: equipmentCount}
+          : {}),
+        operatingDays,
+        ...(leadTime !== undefined ? {bookingLeadTimeDays: leadTime} : {}),
+        unavailableDates: optionalIsoDateList(data.unavailableDates),
+      };
+    }
+    case 6:
+      rejectUnknownFields(data, [
+        "providerAgreementAccepted",
+        "providerAgreementVersion",
+      ]);
+      // Legal agreement acceptance is only recorded on explicit agreement confirmation.
+      return {};
+    default:
+      throw new HttpsError("invalid-argument", "Unknown onboarding step.");
+  }
 }
 
 function validateStep(

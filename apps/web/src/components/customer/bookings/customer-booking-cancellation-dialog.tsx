@@ -64,6 +64,7 @@ function CustomerBookingCancellationDialog({
   const [reason, setReason] = useState("");
   const [reasonTouched, setReasonTouched] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [finalConfirmOpen, setFinalConfirmOpen] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const mountedRef = useRef(true);
@@ -154,6 +155,7 @@ function CustomerBookingCancellationDialog({
     let active = true;
     const refresh = () => {
       if (document.visibilityState === "hidden") return;
+      setFinalConfirmOpen(false);
       setLoading(true); // Invalidate a stale form until the server answers again.
       void fetchCancellationState().then(([nextOptions, nextStatus]) => {
         if (!active) return;
@@ -169,6 +171,19 @@ function CustomerBookingCancellationDialog({
     return () => {active = false; window.clearTimeout(timer); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh);};
   }, [options, submissionComplete, fetchCancellationState]);
 
+  function requestFinalConfirmation() {
+    if (submittingRef.current || submissionComplete) return;
+
+    setReasonTouched(true);
+    setSubmissionError(null);
+    const validationError = cancellationReasonError(normalizedReason);
+    if (validationError || !canSubmit) {
+      return;
+    }
+
+    setFinalConfirmOpen(true);
+  }
+
   async function submitCancellation() {
     if (submittingRef.current || submissionComplete) return;
 
@@ -176,6 +191,7 @@ function CustomerBookingCancellationDialog({
     setSubmissionError(null);
     const validationError = cancellationReasonError(normalizedReason);
     if (validationError || !canSubmit) {
+      setFinalConfirmOpen(false);
       return;
     }
 
@@ -200,6 +216,7 @@ function CustomerBookingCancellationDialog({
         acknowledged,
       });
       if (!mountedRef.current) return;
+      setFinalConfirmOpen(false);
       setSubmissionResult(submitted);
       setStatusResult(null);
 
@@ -229,6 +246,7 @@ function CustomerBookingCancellationDialog({
       }
     } catch (error: unknown) {
       if (!mountedRef.current) return;
+      setFinalConfirmOpen(false);
       setSubmissionError(safeErrorMessage(
         error,
         "Your cancellation request could not be submitted. Please try again or contact FEASTA support.",
@@ -240,10 +258,11 @@ function CustomerBookingCancellationDialog({
   }
 
   return (
+    <>
     <ConfirmationDialog
       open
       onOpenChange={(open) => {
-        if (!open && !submittingRef.current) onClose();
+        if (!open && !submittingRef.current && !finalConfirmOpen) onClose();
       }}
       title={`Cancel ${providerName}'s service?`}
       description={`This request affects only ${providerName}'s ${serviceName.toLowerCase()}. Other Provider services in this event are not automatically cancelled.`}
@@ -253,7 +272,7 @@ function CustomerBookingCancellationDialog({
       destructive
       loading={submitting}
       confirmDisabled={!canSubmit}
-      onConfirm={submitCancellation}
+      onConfirm={requestFinalConfirmation}
       contentClassName="max-w-2xl"
       restoreFocusId={restoreFocusId}
     >
@@ -286,17 +305,18 @@ function CustomerBookingCancellationDialog({
 
         {!loading && options ? (
           <>
+            {submissionResult ? (
+              <SubmissionStatusPanel
+                result={submissionResult}
+                providerName={providerName}
+                serviceName={serviceName}
+              />
+            ) : null}
+
             {currentCancellation ? (
               <CancellationStatusPanel
                 cancellation={currentCancellation}
                 historical={!options.activeCancellation && !submissionComplete}
-              />
-            ) : null}
-
-            {submissionResult ? (
-              <SubmissionStatusPanel
-                result={submissionResult}
-                projection={statusResult?.cancellation ?? null}
               />
             ) : null}
 
@@ -387,6 +407,60 @@ function CustomerBookingCancellationDialog({
         ) : null}
       </div>
     </ConfirmationDialog>
+
+    <ConfirmationDialog
+      open={finalConfirmOpen && canSubmit && !submissionComplete}
+      onOpenChange={(open) => {
+        if (!open && !submittingRef.current) {
+          setFinalConfirmOpen(false);
+        }
+      }}
+      title="Confirm cancellation request?"
+      description={`Are you sure you want to submit a cancellation request for ${providerName}'s ${serviceName.toLowerCase()}? Once submitted, this request cannot be undone.`}
+      cancelLabel="Go back"
+      confirmLabel="Confirm and submit"
+      loadingLabel="Submitting cancellation request"
+      destructive
+      loading={submitting}
+      confirmDisabled={!canSubmit}
+      stopEscapePropagation
+      onConfirm={submitCancellation}
+    >
+      <div className="grid gap-3 rounded-xl border border-border bg-muted/30 p-4 text-sm">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+            Provider service
+          </p>
+          <p className="mt-0.5 font-semibold text-foreground">
+            {providerName} · {serviceName}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+            Cancellation reason
+          </p>
+          <p className="mt-0.5 break-words text-foreground">
+            {normalizedReason}
+          </p>
+        </div>
+        {options?.refundPreview ? (
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+              Estimated refund
+            </p>
+            <p className="mt-0.5 font-bold tabular-nums text-foreground">
+              {formatCentavos(options.refundPreview.refundAmountInCentavos)}
+            </p>
+          </div>
+        ) : null}
+        <p className="text-xs leading-5 text-muted-foreground">
+          {options?.reasonCode === "LEGACY_MANUAL_REVIEW"
+            ? "FEASTA must review this request before determining any refund. Other Provider services in this event will not be cancelled."
+            : "Submitting does not guarantee or complete a refund. Other Provider services in this event will not be cancelled."}
+        </p>
+      </div>
+    </ConfirmationDialog>
+    </>
   );
 }
 
@@ -659,21 +733,25 @@ function CancellationStatusPanel({
 
 function SubmissionStatusPanel({
   result,
-  projection,
+  providerName,
+  serviceName,
 }: {
   result: CustomerCancellationSubmissionResult;
-  projection: CustomerCancellationProjection | null;
+  providerName: string;
+  serviceName: string;
 }) {
-  if (projection) return null;
   const status = cancellationStatusPresentation(result.status);
+  const heading = !result.created
+    ? "Cancellation request already recorded"
+    : status.title;
 
   return (
     <div className="flex items-start gap-3 rounded-xl border border-success/20 bg-success-subtle p-4" role="status" aria-live="polite">
       <CircleCheckBig aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-success" />
       <div>
-        <p className="font-bold text-success">{status.title}</p>
+        <p className="font-bold text-success">{heading}</p>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
-          {status.description} This affects only the selected Provider service.
+          Your cancellation request for {providerName}&apos;s {serviceName.toLowerCase()} has been recorded. {status.description} This affects only the selected Provider service.
         </p>
         {result.manualReviewRequired ? (
           <p className="mt-2 text-sm font-semibold">Manual review is required before any refund decision.</p>

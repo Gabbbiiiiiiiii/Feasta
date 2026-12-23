@@ -22,6 +22,7 @@ import {
 } from "react";
 
 import {AuthStatus} from "@/components/auth/auth-status";
+import {feastaToast} from "@/components/feedback/toast";
 import {FormField} from "@/components/forms/form-field";
 import {PhilippineDateInput} from "@/components/forms/philippine-date-input";
 import {CheckboxField} from "@/components/forms/selection-controls";
@@ -96,6 +97,8 @@ export function ProviderOnboardingStepForm({
   const busy = useRef(false);
   const idempotencyKey = useRef(globalThis.crypto.randomUUID());
   const [loading, setLoading] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftSavedMessage, setDraftSavedMessage] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [hasNoServiceOffering, setHasNoServiceOffering] =
@@ -149,7 +152,10 @@ export function ProviderOnboardingStepForm({
     });
 
     setError(null);
+    setDraftSavedMessage(null);
   };
+
+  const isBusy = loading || savingDraft;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -203,6 +209,7 @@ export function ProviderOnboardingStepForm({
     busy.current = true;
     setLoading(true);
     setError(null);
+    setDraftSavedMessage(null);
     setFieldErrors({});
     try {
       let submissionValues = prepared.values;
@@ -339,6 +346,160 @@ export function ProviderOnboardingStepForm({
     }
   }
 
+  async function saveDraftOnly() {
+    if (busy.current) return;
+
+    const imageErrors = step.number === 2
+      ? Object.fromEntries(
+          (["logo", "cover"] as const).flatMap((mediaType) => {
+            const file = selectedImages[mediaType];
+            const issue = file ? validateImageFile(mediaType, file) : null;
+            const field = providerMediaErrorField(mediaType);
+            return issue ? [[field, issue]] : [];
+          }),
+        )
+      : {};
+
+    if (Object.keys(imageErrors).length > 0) {
+      setFieldErrors(imageErrors);
+      setError("Fix the highlighted image issue before saving your draft.");
+      return;
+    }
+
+    if (editingExistingApplication) {
+      if (step.number === 6 && !agreement) {
+        setError("A provider agreement has not been published.");
+        return;
+      }
+      if (step.number === 3 && hasNoServiceOffering) {
+        setFieldErrors((current) => ({
+          ...current,
+          providerServiceType: "Choose at least one service offering.",
+        }));
+        setError("Review the highlighted service fields.");
+        return;
+      }
+
+      const prepared = prepareStepValues(
+        step.number,
+        values,
+        serviceCategories,
+        occasionOptions,
+      );
+      if (Object.keys(prepared.errors).length > 0) {
+        setFieldErrors(prepared.errors);
+        setError("Complete all required fields on this step before saving changes.");
+        return;
+      }
+
+      busy.current = true;
+      setSavingDraft(true);
+      setError(null);
+      setDraftSavedMessage(null);
+      setFieldErrors({});
+      try {
+        let submissionValues = prepared.values;
+        if (step.number === 2) {
+          const [logo, cover] = await Promise.all([
+            selectedImages.logo
+              ? uploadProviderOnboardingImage("logo", selectedImages.logo)
+              : null,
+            selectedImages.cover
+              ? uploadProviderOnboardingImage("cover", selectedImages.cover)
+              : null,
+          ]);
+          submissionValues = {
+            ...submissionValues,
+            logoUrl: logo?.url ?? submissionValues.logoUrl,
+            logoPublicId: logo?.publicId ?? submissionValues.logoPublicId,
+            coverImageUrl: cover?.url ?? submissionValues.coverImageUrl,
+            coverPublicId: cover?.publicId ?? submissionValues.coverPublicId,
+          };
+        }
+        await saveProviderOnboardingDraft(
+          step.number,
+          stepPayload(step.number, submissionValues, agreement),
+        );
+        if (step.number === 2) {
+          await cleanupRemovedMedia(initialMediaPublicIds.current, submissionValues);
+          initialMediaPublicIds.current = {
+            logo: submissionValues.logoPublicId,
+            cover: submissionValues.coverPublicId,
+          };
+          setSelectedImages({logo: null, cover: null});
+        }
+        setValues(submissionValues);
+        setDirty(false);
+        const message =
+          "Saved as draft. You can safely leave and resume your application anytime.";
+        setDraftSavedMessage(message);
+        feastaToast.success("Saved as draft.");
+        router.refresh();
+      } catch (caught) {
+        setError(providerOnboardingError(caught));
+      } finally {
+        busy.current = false;
+        setSavingDraft(false);
+      }
+      return;
+    }
+
+    busy.current = true;
+    setSavingDraft(true);
+    setError(null);
+    setDraftSavedMessage(null);
+    setFieldErrors({});
+    try {
+      let submissionValues = {...values};
+      if (step.number === 2) {
+        const [logo, cover] = await Promise.all([
+          selectedImages.logo
+            ? uploadProviderOnboardingImage("logo", selectedImages.logo)
+            : null,
+          selectedImages.cover
+            ? uploadProviderOnboardingImage("cover", selectedImages.cover)
+            : null,
+        ]);
+        submissionValues = {
+          ...submissionValues,
+          logoUrl: logo?.url ?? submissionValues.logoUrl,
+          logoPublicId: logo?.publicId ?? submissionValues.logoPublicId,
+          coverImageUrl: cover?.url ?? submissionValues.coverImageUrl,
+          coverPublicId: cover?.publicId ?? submissionValues.coverPublicId,
+        };
+      }
+
+      await saveProviderOnboardingDraft(
+        step.number,
+        stepPayload(step.number, submissionValues, agreement),
+        {saveAsDraft: true},
+      );
+
+      if (step.number === 2) {
+        await cleanupRemovedMedia(initialMediaPublicIds.current, submissionValues);
+        initialMediaPublicIds.current = {
+          logo: submissionValues.logoPublicId,
+          cover: submissionValues.coverPublicId,
+        };
+        setSelectedImages({logo: null, cover: null});
+      }
+      setValues(submissionValues);
+      setDirty(false);
+      const message =
+        step.number === 6
+          ? "Saved as draft. Your earlier registration details are saved; accept the Provider Agreement when you are ready to continue."
+          : "Saved as draft. You can safely leave and resume your registration anytime.";
+      setDraftSavedMessage(message);
+      feastaToast.success("Saved as draft.");
+      router.refresh();
+    } catch (caught) {
+      setError(providerOnboardingError(caught));
+    } finally {
+      busy.current = false;
+      setSavingDraft(false);
+    }
+  }
+
   function navigateBack() {
     const previous =
       PROVIDER_ONBOARDING_STEPS[
@@ -388,7 +549,7 @@ export function ProviderOnboardingStepForm({
         values={values}
         serviceCategories={serviceCategories}
         occasionOptions={occasionOptions}
-        loading={loading}
+        loading={isBusy}
         editingExistingApplication={editingExistingApplication}
         fieldErrors={fieldErrors}
         agreement={agreement}
@@ -446,6 +607,14 @@ export function ProviderOnboardingStepForm({
         update={update}
       />
 
+      {draftSavedMessage ? (
+        <AuthStatus
+          id="provider-onboarding-draft-saved"
+          message={draftSavedMessage}
+          tone="success"
+        />
+      ) : null}
+
       {error ? (
         <AuthStatus
           id="provider-onboarding-error"
@@ -454,34 +623,49 @@ export function ProviderOnboardingStepForm({
         />
       ) : null}
 
-      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
+      <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
         <Button
           type="button"
           variant="secondary"
           onClick={goBack}
-          disabled={loading}
+          disabled={isBusy}
           className="w-full sm:w-auto"
         >
           Back
         </Button>
 
-        <Button
-          type="submit"
-          loading={loading}
-          loadingLabel={
-            step.number === 6 &&
-            !editingExistingApplication
-              ? "Creating profile"
-              : "Saving"
-          }
-          className="w-full sm:w-auto"
-        >
-          {step.number === 6 && !draft.providerAgreementAccepted
-            ? "Accept Agreement & Continue"
-            : step.number === 6
-              ? "Save and continue to documents"
-              : "Save and continue"}
-        </Button>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
+          <Button
+            type="button"
+            variant="secondary"
+            loading={savingDraft}
+            loadingLabel="Saving draft"
+            disabled={isBusy}
+            onClick={() => void saveDraftOnly()}
+            className="w-full sm:w-auto"
+          >
+            Save as draft
+          </Button>
+
+          <Button
+            type="submit"
+            loading={loading}
+            disabled={savingDraft}
+            loadingLabel={
+              step.number === 6 &&
+              !editingExistingApplication
+                ? "Creating profile"
+                : "Saving"
+            }
+            className="w-full sm:w-auto"
+          >
+            {step.number === 6 && !draft.providerAgreementAccepted
+              ? "Accept Agreement & Continue"
+              : step.number === 6
+                ? "Save and continue to documents"
+                : "Save and continue"}
+          </Button>
+        </div>
       </div>
     </form>
     <ConfirmationDialog

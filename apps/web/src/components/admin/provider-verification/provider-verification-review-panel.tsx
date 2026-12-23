@@ -391,6 +391,7 @@ function ProviderVerificationReviewPanel({
           ) : null}
           <DecisionActions
             status={application.status}
+            draftOrigin={application.draftOrigin}
             disabled={submitting}
             hasDocuments={application.documents.length > 0}
             onSelect={selectDecision}
@@ -971,11 +972,13 @@ function TaxProfileReviewSection({
 
 function DecisionActions({
   status,
+  draftOrigin,
   disabled,
   hasDocuments,
   onSelect,
 }: {
   status: ProviderVerificationReviewDetail["status"];
+  draftOrigin?: ProviderVerificationReviewDetail["draftOrigin"];
   disabled: boolean;
   hasDocuments: boolean;
   onSelect: (decision: Exclude<PendingDecision, null>) => void;
@@ -1040,9 +1043,15 @@ function DecisionActions({
           : [];
 
   if (actions.length === 0) {
+    const emptyMessage =
+      status === "draft"
+        ? draftOrigin === "onboarding"
+          ? "This provider saved their registration as a draft and has not finished onboarding yet. Review actions unlock once they submit their application."
+          : "This provider saved their application as a draft and has not submitted it for review yet. Review actions unlock once submitted."
+        : "No review action is available for this application right now.";
     return (
       <p className="mt-3 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-        No review action is available for this application right now.
+        {emptyMessage}
       </p>
     );
   }

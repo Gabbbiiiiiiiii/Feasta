@@ -4,6 +4,7 @@ import {
   Building2,
   ClipboardList,
   Eye,
+  FilePenLine,
 } from "lucide-react";
 import {usePathname, useRouter, useSearchParams} from "next/navigation";
 import {useMemo, useRef, useState, useTransition} from "react";
@@ -101,7 +102,19 @@ function buildColumns(
     {
       id: "status",
       header: "Business status",
-      cell: (item) => <StatusBadge status={item.status} label={providerVerificationLabel(item.status)} />,
+      cell: (item) => (
+        <div className="grid gap-1">
+          <StatusBadge
+            status={item.status}
+            label={providerVerificationLabel(item.status)}
+          />
+          {item.status === "draft" && item.draftProgressLabel ? (
+            <span className="text-xs text-muted-foreground">
+              {item.draftProgressLabel}
+            </span>
+          ) : null}
+        </div>
+      ),
     },
     {
       id: "taxVerificationStatus",
@@ -285,9 +298,19 @@ function ProviderVerificationQueue({
       />
 
       <section
-        className="grid gap-4 sm:grid-cols-2"
+        className="grid gap-4 sm:grid-cols-3"
         aria-label="Provider verification queues"
       >
+        <SummaryCard
+          label="Draft"
+          subtitle="Registrations saved in progress"
+          value={summary.draft ?? 0}
+          icon={<FilePenLine className="size-6" />}
+          loading={isPending}
+          disabled={isPending}
+          onClick={() => navigate({status: "draft"})}
+        />
+
         <SummaryCard
           label="Submitted"
           subtitle="Applications waiting to start review"
@@ -717,7 +740,11 @@ function ProviderVerificationQueue({
                 label={providerVerificationLabel(selected.status)}
               />
               <span className="text-xs text-muted-foreground">
-                Submitted {selected.submittedAt}
+                {selected.status === "draft" && selected.submittedAt === "Not submitted"
+                  ? selected.draftProgressLabel
+                    ? `Draft · ${selected.draftProgressLabel}`
+                    : "Not submitted yet"
+                  : `Submitted ${selected.submittedAt}`}
               </span>
             </>
           ) : undefined
