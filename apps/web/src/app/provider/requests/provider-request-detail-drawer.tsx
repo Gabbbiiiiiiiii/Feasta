@@ -27,7 +27,10 @@ import {Button} from "@/components/ui/button";
 import {PriceDisplay} from "@/components/shared/price-display";
 import {StatusBadge} from "@/components/shared/status-badge";
 import {printBookingSheet, type PrintableBookingSheet} from "@/lib/provider/print-booking-sheet";
-import {describeCancellationCutoff} from "@/lib/provider/cancellation-cutoff-view";
+import {
+  describeCancellationCutoff,
+  describeCancellationPolicyVersion,
+} from "@/lib/provider/cancellation-cutoff-view";
 
 import type {ProviderRequestListItem} from "@/lib/provider/requests/provider-request-types";
 
@@ -208,7 +211,10 @@ export function ProviderRequestDetailDrawer({
         },
         {label: "Venue", value: venue},
         ...(request.cancellationCutoff
-          ? [{label: "Cancel Cutoff", value: describeCancellationCutoff(request.cancellationCutoff)}]
+          ? [{
+              label: "Cancel Cutoff",
+              value: `${describeCancellationCutoff(request.cancellationCutoff)} · ${describeCancellationPolicyVersion(request.cancellationCutoff)}`,
+            }]
           : []),
       ],
       customerDetails: [
@@ -633,7 +639,12 @@ export function ProviderRequestDetailDrawer({
 
               {request.cancellationCutoff ? (
                 <div className="grid gap-1 rounded-xl border border-border/70 bg-muted/25 p-3 text-xs">
-                  <p className="font-semibold text-foreground">Cancellation cutoff</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-foreground">Cancellation cutoff</p>
+                    <span className="font-medium text-muted-foreground">
+                      {describeCancellationPolicyVersion(request.cancellationCutoff)}
+                    </span>
+                  </div>
                   <p className="text-muted-foreground">
                     {describeCancellationCutoff(request.cancellationCutoff)}
                   </p>

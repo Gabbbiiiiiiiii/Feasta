@@ -272,6 +272,25 @@ class CustomerCancellationClient {
       throw invalid();
     }
 
+    final cutoffSource = data['cancellationPolicySourceKind'];
+    if (cutoffSource != null &&
+        cutoffSource != 'admin_default' &&
+        cutoffSource != 'provider_custom') {
+      throw invalid();
+    }
+
+    final adminPolicyVersion = data['cancellationAdminPolicyVersion'];
+    if (adminPolicyVersion != null &&
+        !validInteger(adminPolicyVersion, min: 1)) {
+      throw invalid();
+    }
+
+    final providerPolicyVersion = data['cancellationProviderPolicyVersion'];
+    if (providerPolicyVersion != null &&
+        !validInteger(providerPolicyVersion, min: 1)) {
+      throw invalid();
+    }
+
     final active = data['activeCancellation'];
     if (active != null) {
       validateProjection(active, data['providerRequestId'] as String);

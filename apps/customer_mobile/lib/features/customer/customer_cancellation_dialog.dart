@@ -392,6 +392,19 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
       }
     }
 
+    final cutoffSource = _options?['cancellationPolicySourceKind'];
+    final cutoffVersionLabel = cutoffSource is String &&
+            (cutoffSource == 'admin_default' ||
+                cutoffSource == 'provider_custom')
+        ? (cutoffSource == 'provider_custom'
+              ? (_options?['cancellationProviderPolicyVersion'] is int
+                    ? 'Custom Policy v${_options!['cancellationProviderPolicyVersion']}'
+                    : 'Custom Policy')
+              : (_options?['cancellationAdminPolicyVersion'] is int
+                    ? 'Admin Default v${_options!['cancellationAdminPolicyVersion']}'
+                    : 'Admin Default'))
+        : null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -399,6 +412,10 @@ class _CustomerCancellationDialogState extends State<CustomerCancellationDialog>
           'Recorded refund policy',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
+        if (unified && cutoffVersionLabel != null) ...[
+          const SizedBox(height: 4),
+          Text('Cancellation cutoff policy: $cutoffVersionLabel'),
+        ],
         const SizedBox(height: 6),
         if (unified) ...[
           Padding(

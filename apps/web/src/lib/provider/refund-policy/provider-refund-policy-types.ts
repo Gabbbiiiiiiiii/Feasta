@@ -1,6 +1,7 @@
 import type {
   AdminDefaultCancellationPolicyDto,
   ProviderCancellationPolicyDto,
+  ProviderCancellationPolicyVersionDto,
   RefundEligibilityStage,
 } from "@feasta/shared-types";
 
@@ -30,6 +31,7 @@ export type ProviderRefundPolicyPageDto = {
   packages?: readonly ProviderPackageRefundPolicyDto[];
   adminDefaultCancellationPolicy?: AdminDefaultCancellationPolicyDto;
   providerCancellationPolicy?: ProviderCancellationPolicyDto | null;
+  cancellationPolicyHistory?: readonly ProviderCancellationPolicyVersionDto[];
 };
 
 export type SaveProviderCancellationPolicyResponse = {
@@ -39,4 +41,7 @@ export type SaveProviderCancellationPolicyResponse = {
   cutoffHoursBeforeEvent: number | null;
   effectiveCutoffHoursBeforeEvent: number;
   policyVersion: number;
+  linkedAdminPolicyVersion?: number | null;
+  changeNote?: string | null;
+  changeSummary?: string | null;
 };

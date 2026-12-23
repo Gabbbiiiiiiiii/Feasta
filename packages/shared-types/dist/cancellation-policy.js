@@ -6,6 +6,21 @@ export const DEFAULT_ADMIN_CANCELLATION_CUTOFF_HOURS = 72;
 export const DEFAULT_ADMIN_CANCELLATION_MIN_HOURS = 24;
 export const DEFAULT_ADMIN_CANCELLATION_MAX_HOURS = 720;
 export const CANCELLATION_POLICY_GUIDANCE_MAX_LENGTH = 1_000;
+export const CANCELLATION_POLICY_CHANGE_NOTE_MAX_LENGTH = 300;
+export function formatCancellationPolicyVersionLabel(input) {
+    if (input.sourceKind === "provider_custom") {
+        return typeof input.providerPolicyVersion === "number" &&
+            Number.isSafeInteger(input.providerPolicyVersion) &&
+            input.providerPolicyVersion >= 1
+            ? `Custom Policy v${input.providerPolicyVersion}`
+            : "Custom Policy";
+    }
+    return typeof input.adminPolicyVersion === "number" &&
+        Number.isSafeInteger(input.adminPolicyVersion) &&
+        input.adminPolicyVersion >= 1
+        ? `Admin Default v${input.adminPolicyVersion}`
+        : "Admin Default";
+}
 export function hoursToDaysAndHours(totalHours) {
     const safe = Number.isFinite(totalHours) && totalHours > 0
         ? Math.trunc(totalHours)

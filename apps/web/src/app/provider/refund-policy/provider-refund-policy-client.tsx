@@ -93,6 +93,7 @@ export function ProviderRefundPolicyClient({data}: {
       <ProviderCancellationCutoffSection
         adminDefault={data.adminDefaultCancellationPolicy}
         providerPolicy={data.providerCancellationPolicy}
+        history={data.cancellationPolicyHistory}
         onSaved={(message) => {
           setFeedback({tone: "success", message});
           router.refresh();

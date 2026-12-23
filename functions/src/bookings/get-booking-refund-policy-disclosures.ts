@@ -273,6 +273,8 @@ export const getBookingRefundPolicyDisclosures = onCall(
                   sourceKind: effective.sourceKind,
                   cutoffHoursBeforeEvent: effective.cutoffHoursBeforeEvent,
                   guidanceNote: effective.guidanceNote,
+                  adminPolicyVersion: effective.adminPolicyVersion,
+                  providerPolicyVersion: effective.providerPolicyVersion,
                 },
               };
             }),

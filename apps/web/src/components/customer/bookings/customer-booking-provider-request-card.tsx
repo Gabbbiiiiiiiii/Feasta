@@ -30,7 +30,10 @@ import type {
 } from "@/lib/customer/bookings/customer-booking-types";
 import {customerBookingPaymentPresentation, formatCustomerBalanceDeadline} from "@/lib/customer/bookings/customer-booking-payment-presentation";
 import {isFlexibleArrangedPayment} from "@/lib/payments/arranged-payment-view";
-import {describeCancellationCutoff} from "@/lib/provider/cancellation-cutoff-view";
+import {
+  describeCancellationCutoff,
+  describeCancellationPolicyVersion,
+} from "@/lib/provider/cancellation-cutoff-view";
 import {cn} from "@/lib/utils";
 
 type CustomerBookingProviderRequestCardProps = {
@@ -337,7 +340,12 @@ function CustomerBookingProviderRequestCard({
 
       {request.cancellationCutoff ? (
         <div className="rounded-xl border border-border bg-muted/20 p-3 text-xs leading-5">
-          <p className="font-semibold text-foreground">Cancellation cutoff</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold text-foreground">Cancellation cutoff</p>
+            <span className="font-medium text-muted-foreground">
+              {describeCancellationPolicyVersion(request.cancellationCutoff)}
+            </span>
+          </div>
           <p className="mt-0.5 text-muted-foreground">
             {describeCancellationCutoff(request.cancellationCutoff)}
           </p>

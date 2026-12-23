@@ -1,18 +1,30 @@
 "use client";
 
-import {AlertTriangle, CalendarClock, CheckCircle2, SlidersHorizontal, Sparkles} from "lucide-react";
+import {
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  History,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react";
 import {useMemo, useState, type FormEvent} from "react";
 
 import {
+  CANCELLATION_POLICY_CHANGE_NOTE_MAX_LENGTH,
   computeCancellationCutoffDate,
   daysAndHoursToTotalHours,
   DEFAULT_ADMIN_CANCELLATION_CUTOFF_HOURS,
   DEFAULT_ADMIN_CANCELLATION_MAX_HOURS,
   DEFAULT_ADMIN_CANCELLATION_MIN_HOURS,
   formatCancellationCutoffDuration,
+  formatCancellationPolicyVersionLabel,
   hoursToDaysAndHours,
   type AdminDefaultCancellationPolicyDto,
   type ProviderCancellationPolicyDto,
+  type ProviderCancellationPolicyVersionDto,
 } from "@feasta/shared-types";
 
 import {FormField} from "@/components/forms/form-field";
@@ -24,6 +36,7 @@ import {
   saveProviderCancellationPolicy,
   type ProviderCancellationPolicyPayload,
 } from "@/lib/provider/refund-policy/provider-refund-policy-client";
+import {validateMasterRecordText} from "@/lib/validation/master-record-validation";
 
 const FALLBACK_ADMIN_DEFAULT: AdminDefaultCancellationPolicyDto = {
   policyVersion: 1,
@@ -31,7 +44,10 @@ const FALLBACK_ADMIN_DEFAULT: AdminDefaultCancellationPolicyDto = {
   minCutoffHoursBeforeEvent: DEFAULT_ADMIN_CANCELLATION_MIN_HOURS,
   maxCutoffHoursBeforeEvent: DEFAULT_ADMIN_CANCELLATION_MAX_HOURS,
   guidanceNote: null,
+  changeNote: null,
+  changeSummary: null,
   updatedAt: null,
+  updatedByLabel: null,
   isSeededFallback: true,
 };
 
@@ -45,13 +61,26 @@ function formatManilaDateTime(date: Date): string {
   }).format(date);
 }
 
+type ProviderVersionHistoryRow = {
+  key: string;
+  versionLabel: string;
+  status: "current" | "superseded";
+  statusLabel: string;
+  cutoffDuration: string;
+  changeSummary: string;
+  changeNote: string | null;
+  effectiveAt: string | null;
+};
+
 export function ProviderCancellationCutoffSection({
   adminDefault = FALLBACK_ADMIN_DEFAULT,
   providerPolicy = null,
+  history = [],
   onSaved,
 }: {
   adminDefault?: AdminDefaultCancellationPolicyDto;
   providerPolicy?: ProviderCancellationPolicyDto | null;
+  history?: readonly ProviderCancellationPolicyVersionDto[];
   onSaved: (message: string) => void;
 }) {
   const initialCustomHours = providerPolicy?.mode === "provider_custom" && providerPolicy.cutoffHoursBeforeEvent
@@ -63,9 +92,14 @@ export function ProviderCancellationCutoffSection({
     providerPolicy === null || providerPolicy.mode === "provider_custom",
   );
   const [editing, setEditing] = useState(providerPolicy === null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [days, setDays] = useState(String(initialParts.days));
   const [hours, setHours] = useState(String(initialParts.hours));
+  const [customChangeNote, setCustomChangeNote] = useState("");
+  const [adminDefaultChangeNote, setAdminDefaultChangeNote] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [customChangeNoteError, setCustomChangeNoteError] = useState<string | null>(null);
+  const [adminChangeNoteError, setAdminChangeNoteError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingPayload, setPendingPayload] =
     useState<ProviderCancellationPolicyPayload | null>(null);
@@ -80,6 +114,18 @@ export function ProviderCancellationCutoffSection({
   const effectiveHours = providerPolicy?.mode === "provider_custom" && providerPolicy.cutoffHoursBeforeEvent
     ? providerPolicy.cutoffHoursBeforeEvent
     : adminDefault.defaultCutoffHoursBeforeEvent;
+
+  const activeVersionLabel = formatCancellationPolicyVersionLabel({
+    sourceKind: providerPolicy?.mode === "provider_custom" ? "provider_custom" : "admin_default",
+    adminPolicyVersion: adminDefault.policyVersion,
+    providerPolicyVersion: providerPolicy?.policyVersion ?? null,
+  });
+
+  const activeUpdatedAt = providerPolicy?.mode === "provider_custom"
+    ? providerPolicy.effectiveAt
+    : adminDefault.updatedAt ?? providerPolicy?.effectiveAt ?? null;
+
+  const alreadyUsingAdminDefault = providerPolicy?.mode === "admin_default";
 
   const customOutOfRange =
     providerPolicy?.mode === "provider_custom" &&
@@ -96,6 +142,86 @@ export function ProviderCancellationCutoffSection({
     const total = daysAndHoursToTotalHours(d, h);
     return Number.isInteger(total) && total > 0 ? total : null;
   }, [days, hours]);
+
+  const customUnchanged =
+    providerPolicy?.mode === "provider_custom" &&
+    parsedCustomHours !== null &&
+    parsedCustomHours === providerPolicy.cutoffHoursBeforeEvent;
+
+  const historyRows = useMemo<ProviderVersionHistoryRow[]>(() => {
+    const rows: ProviderVersionHistoryRow[] = [];
+    const linkedToAdmin = !providerPolicy || providerPolicy.mode === "admin_default";
+    const latestLinkedAdminVersion =
+      providerPolicy?.mode === "admin_default"
+        ? (providerPolicy.linkedAdminPolicyVersion ?? null)
+        : null;
+    const showLiveSyncedAdminRow =
+      linkedToAdmin &&
+      !adminDefault.isSeededFallback &&
+      (latestLinkedAdminVersion === null ||
+        adminDefault.policyVersion > latestLinkedAdminVersion);
+
+    if (showLiveSyncedAdminRow) {
+      rows.push({
+        key: `admin-sync-v${adminDefault.policyVersion}`,
+        versionLabel: `Admin Default v${adminDefault.policyVersion}`,
+        status: "current",
+        statusLabel: "Current · Auto-synced",
+        cutoffDuration: adminDefaultDuration,
+        changeSummary:
+          adminDefault.changeSummary ??
+          `Automatically synced with FEASTA Admin Default v${adminDefault.policyVersion} (${adminDefaultDuration} before event).`,
+        changeNote: adminDefault.changeNote ?? null,
+        effectiveAt: adminDefault.updatedAt,
+      });
+    }
+
+    for (const entry of history) {
+      const isCurrentProviderRow = entry.status === "current" && !showLiveSyncedAdminRow;
+      const versionLabel =
+        entry.mode === "provider_custom"
+          ? `Custom Policy v${entry.policyVersion}`
+          : entry.linkedAdminPolicyVersion
+            ? `Admin Default v${entry.linkedAdminPolicyVersion}`
+            : "Admin Default";
+      rows.push({
+        key: `provider-rev-${entry.policyVersion}`,
+        versionLabel,
+        status: isCurrentProviderRow ? "current" : "superseded",
+        statusLabel: isCurrentProviderRow
+          ? entry.mode === "admin_default"
+            ? "Current · Auto-synced"
+            : "Current"
+          : entry.status === "current" && showLiveSyncedAdminRow
+            ? "Linked"
+            : "Archived",
+        cutoffDuration: formatCancellationCutoffDuration(entry.effectiveCutoffHoursBeforeEvent),
+        changeSummary: entry.changeSummary,
+        changeNote: entry.changeNote,
+        effectiveAt: entry.effectiveAt,
+      });
+    }
+
+    return rows;
+  }, [adminDefault, adminDefaultDuration, history, providerPolicy]);
+
+  function handleApplyAdminDefaultClick() {
+    setSaveError(null);
+    setValidationError(null);
+    if (alreadyUsingAdminDefault) return;
+    const noteError = validateMasterRecordText(
+      adminDefaultChangeNote,
+      "Change note",
+      CANCELLATION_POLICY_CHANGE_NOTE_MAX_LENGTH,
+    );
+    setAdminChangeNoteError(noteError);
+    if (noteError) return;
+    const trimmedNote = adminDefaultChangeNote.trim() || null;
+    setPendingPayload({
+      mode: "admin_default",
+      ...(trimmedNote ? {changeNote: trimmedNote} : {}),
+    });
+  }
 
   function handleCustomSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -127,8 +253,28 @@ export function ProviderCancellationCutoffSection({
       );
       return;
     }
+    if (
+      providerPolicy?.mode === "provider_custom" &&
+      totalHours === providerPolicy.cutoffHoursBeforeEvent
+    ) {
+      setValidationError("Update the cutoff duration before saving a new custom version.");
+      return;
+    }
+    const noteError = validateMasterRecordText(
+      customChangeNote,
+      "Change note",
+      CANCELLATION_POLICY_CHANGE_NOTE_MAX_LENGTH,
+    );
+    setCustomChangeNoteError(noteError);
+    if (noteError) return;
+
     setValidationError(null);
-    setPendingPayload({mode: "provider_custom", cutoffHoursBeforeEvent: totalHours});
+    const trimmedNote = customChangeNote.trim() || null;
+    setPendingPayload({
+      mode: "provider_custom",
+      cutoffHoursBeforeEvent: totalHours,
+      ...(trimmedNote ? {changeNote: trimmedNote} : {}),
+    });
   }
 
   async function confirmSave() {
@@ -136,11 +282,13 @@ export function ProviderCancellationCutoffSection({
     setSaving(true);
     setSaveError(null);
     try {
-      await saveProviderCancellationPolicy(pendingPayload);
+      const saved = await saveProviderCancellationPolicy(pendingPayload);
       const message = pendingPayload.mode === "admin_default"
-        ? `Admin default cancellation cutoff (${adminDefaultDuration} before event) applied.`
-        : `Custom cancellation cutoff (${formatCancellationCutoffDuration(pendingPayload.cutoffHoursBeforeEvent)} before event) saved.`;
+        ? `Admin Default v${saved.linkedAdminPolicyVersion ?? adminDefault.policyVersion} (${adminDefaultDuration} before event) applied.`
+        : `Custom Policy v${saved.policyVersion} (${formatCancellationCutoffDuration(pendingPayload.cutoffHoursBeforeEvent)} before event) saved.`;
       setPendingPayload(null);
+      setCustomChangeNote("");
+      setAdminDefaultChangeNote("");
       setEditing(false);
       onSaved(message);
     } catch (caught) {
@@ -173,6 +321,8 @@ export function ProviderCancellationCutoffSection({
             onClick={() => {
               setSaveError(null);
               setValidationError(null);
+              setCustomChangeNoteError(null);
+              setAdminChangeNoteError(null);
               setEditing(true);
               setShowCustomForm(providerPolicy.mode === "provider_custom");
             }}
@@ -196,11 +346,16 @@ export function ProviderCancellationCutoffSection({
             <div className="flex flex-wrap items-center gap-2.5">
               <StatusBadge
                 status="published"
-                label={providerPolicy.mode === "admin_default" ? "Using Admin Default" : "Custom Cutoff"}
+                label={providerPolicy.mode === "admin_default" ? "Using Admin Default" : "Custom Policy"}
               />
-              <span className="text-sm font-semibold text-muted-foreground">
-                Version {providerPolicy.policyVersion}
+              <span className="text-sm font-semibold text-foreground">
+                {activeVersionLabel}
               </span>
+              {activeUpdatedAt ? (
+                <span className="text-xs text-muted-foreground">
+                  Updated {formatManilaDateTime(new Date(activeUpdatedAt))}
+                </span>
+              ) : null}
             </div>
             <span className="inline-flex items-center gap-1.5 text-sm font-bold text-primary-strong">
               <CalendarClock aria-hidden="true" className="size-4" />
@@ -210,8 +365,8 @@ export function ProviderCancellationCutoffSection({
 
           <p className="text-sm text-muted-foreground">
             {providerPolicy.mode === "admin_default"
-              ? `Linked to FEASTA's Admin default (${adminDefaultDuration} before event). If Admin updates the default later, your future bookings will automatically use the updated cutoff.`
-              : `Customers must cancel at least ${formatCancellationCutoffDuration(effectiveHours)} (${effectiveHours} ${effectiveHours === 1 ? "hour" : "hours"}) before the scheduled event start.`}
+              ? `Synced with FEASTA's Admin Default v${adminDefault.policyVersion} (${adminDefaultDuration} before event). If Admin publishes a newer version, your future bookings will automatically sync to it.`
+              : `Customers must cancel at least ${formatCancellationCutoffDuration(effectiveHours)} (${effectiveHours} ${effectiveHours === 1 ? "hour" : "hours"}) before the scheduled event start. Your custom policy stays independent of Admin Default updates.`}
           </p>
 
           <div className="rounded-lg bg-muted/60 p-3.5 text-sm">
@@ -224,7 +379,7 @@ export function ProviderCancellationCutoffSection({
 
           {customOutOfRange ? (
             <div role="status" className="rounded-lg border border-warning bg-warning-subtle p-3 text-sm">
-              Your saved custom cutoff is outside the current platform range ({minDuration}–{maxDuration}). It remains active until you edit it.
+              Your saved custom cutoff is outside the current platform range ({minDuration}–{maxDuration} under Admin Default v{adminDefault.policyVersion}). It remains active until you edit it.
             </div>
           ) : null}
 
@@ -242,7 +397,7 @@ export function ProviderCancellationCutoffSection({
                 Choose your cancellation cutoff policy
               </p>
               <p className="mt-1 text-muted-foreground">
-                FEASTA recommends the Admin default of <strong>{adminDefaultDuration} before the event</strong>. Apply it with one click, or configure your own cutoff below. Until you choose, new bookings automatically use the Admin default.
+                FEASTA recommends <strong>Admin Default v{adminDefault.policyVersion} ({adminDefaultDuration} before the event)</strong>. Apply it with one click, or configure your own cutoff below. Until you choose, new bookings automatically use Admin Default v{adminDefault.policyVersion}.
               </p>
             </div>
           ) : null}
@@ -254,9 +409,9 @@ export function ProviderCancellationCutoffSection({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-bold text-primary-strong">
                     <Sparkles aria-hidden="true" className="size-3.5" />
-                    Recommended by Admin
+                    Recommended · Admin Default v{adminDefault.policyVersion}
                   </span>
-                  {providerPolicy?.mode === "admin_default" ? (
+                  {alreadyUsingAdminDefault ? (
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-success">
                       <CheckCircle2 aria-hidden="true" className="size-3.5" />
                       Active
@@ -269,7 +424,7 @@ export function ProviderCancellationCutoffSection({
                     {adminDefaultDuration} before event
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Stays automatically synced if Admin updates the platform default. Existing bookings always keep their frozen cutoff date.
+                    Stays automatically synced to the latest Admin Default version. Existing bookings always keep their frozen cutoff date and version.
                   </p>
                 </div>
                 <div className="rounded-lg bg-muted/60 p-3 text-xs leading-5 text-foreground">
@@ -288,18 +443,32 @@ export function ProviderCancellationCutoffSection({
                     {adminDefault.guidanceNote}
                   </p>
                 ) : null}
+                {providerPolicy?.mode === "provider_custom" ? (
+                  <FormField
+                    id="provider-admin-default-change-note"
+                    label="Reason for switching (optional)"
+                    error={adminChangeNoteError ?? undefined}
+                  >
+                    <Input
+                      type="text"
+                      value={adminDefaultChangeNote}
+                      maxLength={CANCELLATION_POLICY_CHANGE_NOTE_MAX_LENGTH}
+                      placeholder="Example: Standardizing with platform default."
+                      onChange={(event) => {
+                        setAdminDefaultChangeNote(event.target.value);
+                        setAdminChangeNoteError(null);
+                      }}
+                    />
+                  </FormField>
+                ) : null}
               </div>
 
               <Button
                 type="button"
-                disabled={saving}
-                onClick={() => {
-                  setSaveError(null);
-                  setValidationError(null);
-                  setPendingPayload({mode: "admin_default"});
-                }}
+                disabled={saving || alreadyUsingAdminDefault}
+                onClick={handleApplyAdminDefaultClick}
               >
-                Apply Admin Default
+                {alreadyUsingAdminDefault ? "Currently Active" : "Apply Admin Default"}
               </Button>
             </article>
 
@@ -311,7 +480,7 @@ export function ProviderCancellationCutoffSection({
                   {providerPolicy?.mode === "provider_custom" ? (
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-success">
                       <CheckCircle2 aria-hidden="true" className="size-3.5" />
-                      Active
+                      Active · Custom Policy v{providerPolicy.policyVersion}
                     </span>
                   ) : null}
                 </div>
@@ -352,6 +521,24 @@ export function ProviderCancellationCutoffSection({
                       </FormField>
                     </div>
 
+                    <FormField
+                      id="provider-custom-change-note"
+                      label="Reason for change (optional)"
+                      description="Saved in your policy version history."
+                      error={customChangeNoteError ?? undefined}
+                    >
+                      <Input
+                        type="text"
+                        value={customChangeNote}
+                        maxLength={CANCELLATION_POLICY_CHANGE_NOTE_MAX_LENGTH}
+                        placeholder="Example: Ingredient sourcing requires 7 days notice."
+                        onChange={(event) => {
+                          setCustomChangeNote(event.target.value);
+                          setCustomChangeNoteError(null);
+                        }}
+                      />
+                    </FormField>
+
                     {validationError ? (
                       <p role="alert" className="text-xs font-medium text-destructive">
                         {validationError}
@@ -382,7 +569,11 @@ export function ProviderCancellationCutoffSection({
                           Cancel
                         </Button>
                       ) : null}
-                      <Button type="submit" variant="secondary" disabled={saving}>
+                      <Button
+                        type="submit"
+                        variant="secondary"
+                        disabled={saving || customUnchanged}
+                      >
                         Save Custom Cutoff
                       </Button>
                     </div>
@@ -414,6 +605,77 @@ export function ProviderCancellationCutoffSection({
         </div>
       )}
 
+      {historyRows.length > 0 ? (
+        <div className="rounded-xl border border-border bg-card">
+          <button
+            type="button"
+            aria-expanded={historyOpen}
+            aria-controls="provider-cancellation-version-history"
+            onClick={() => setHistoryOpen((current) => !current)}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-3.5 text-left text-sm font-bold text-foreground hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <span className="inline-flex items-center gap-2">
+              <History aria-hidden="true" className="size-4 text-primary" />
+              Cancellation Policy Version History ({historyRows.length})
+            </span>
+            {historyOpen ? (
+              <ChevronUp aria-hidden="true" className="size-4 text-muted-foreground" />
+            ) : (
+              <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground" />
+            )}
+          </button>
+
+          {historyOpen ? (
+            <div
+              id="provider-cancellation-version-history"
+              className="overflow-x-auto border-t border-border"
+            >
+              <table className="w-full border-collapse text-left text-sm">
+                <thead className="border-b border-border bg-muted/35 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="px-4 py-2.5">Policy Version</th>
+                    <th scope="col" className="px-4 py-2.5">Cutoff</th>
+                    <th scope="col" className="px-4 py-2.5">Summary &amp; Note</th>
+                    <th scope="col" className="px-4 py-2.5">Effective Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {historyRows.map((row) => (
+                    <tr key={row.key} className="align-top">
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-foreground">{row.versionLabel}</span>
+                          <StatusBadge
+                            status={row.status === "current" ? "published" : "archived"}
+                            label={row.statusLabel}
+                          />
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 font-semibold text-foreground">
+                        {row.cutoffDuration}
+                      </td>
+                      <td className="min-w-[14rem] px-4 py-3">
+                        <p className="text-foreground">{row.changeSummary}</p>
+                        {row.changeNote ? (
+                          <p className="mt-1 text-xs text-primary-strong">
+                            <span className="font-semibold">Note:</span> {row.changeNote}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
+                        {row.effectiveAt
+                          ? formatManilaDateTime(new Date(row.effectiveAt))
+                          : "Date unavailable"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       <ConfirmationDialog
         open={pendingPayload !== null}
         onOpenChange={(open) => {
@@ -426,7 +688,7 @@ export function ProviderCancellationCutoffSection({
         }
         description={
           pendingPayload?.mode === "admin_default"
-            ? `Future bookings will allow customer cancellations until ${adminDefaultDuration} before event start (staying synced with Admin default updates). Existing bookings keep their frozen cutoff date.`
+            ? `Future bookings will allow customer cancellations until ${adminDefaultDuration} before event start under Admin Default v${adminDefault.policyVersion} (staying automatically synced with future Admin updates). Existing bookings keep their frozen cutoff date.`
             : pendingPayload?.mode === "provider_custom"
               ? `Future bookings will allow customer cancellations until ${formatCancellationCutoffDuration(pendingPayload.cutoffHoursBeforeEvent)} before event start. Existing bookings keep their frozen cutoff date.`
               : ""

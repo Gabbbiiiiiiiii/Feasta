@@ -9,6 +9,7 @@ export type AdminDefaultCancellationPolicyPayload = {
   minCutoffHoursBeforeEvent: number;
   maxCutoffHoursBeforeEvent: number;
   guidanceNote: string | null;
+  changeNote?: string | null;
 };
 
 export type AdminDefaultCancellationPolicyResult = {
@@ -18,6 +19,10 @@ export type AdminDefaultCancellationPolicyResult = {
   minCutoffHoursBeforeEvent: number;
   maxCutoffHoursBeforeEvent: number;
   guidanceNote: string | null;
+  changeNote?: string | null;
+  changeSummary?: string | null;
+  updatedByLabel?: string | null;
+  updatedAt?: string | null;
 };
 
 export async function updateAdminDefaultCancellationPolicy(
@@ -34,6 +39,8 @@ export async function updateAdminDefaultCancellationPolicy(
     AdminDefaultCancellationPolicyResult
   >(functions, "updateAdminDefaultCancellationPolicy", {timeout: 30_000});
 
+  const normalizedChangeNote = policy.changeNote?.trim() || null;
+
   try {
     const response = await callable({
       policy: {
@@ -41,6 +48,7 @@ export async function updateAdminDefaultCancellationPolicy(
         minCutoffHoursBeforeEvent: policy.minCutoffHoursBeforeEvent,
         maxCutoffHoursBeforeEvent: policy.maxCutoffHoursBeforeEvent,
         guidanceNote: policy.guidanceNote?.trim() || null,
+        ...(normalizedChangeNote ? {changeNote: normalizedChangeNote} : {}),
       },
       idempotencyKey: crypto.randomUUID(),
     });

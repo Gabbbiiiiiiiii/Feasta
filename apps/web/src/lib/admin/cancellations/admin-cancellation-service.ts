@@ -13,6 +13,7 @@ import {
 
 import {requireAdmin} from "@/lib/auth/session";
 import {adminDb} from "@/lib/firebase/admin";
+import {parseBookingCancellationCutoffView} from "@/lib/provider/cancellation-cutoff-view";
 import type {
   AdminCancellationCalculationStatus,
   AdminCancellationQueue,
@@ -218,6 +219,7 @@ function mapCancellation(input: {
     cancellationStatus: status,
     policyEvidenceStatus: evidence,
     frozenStage,
+    cancellationCutoff: parseBookingCancellationCutoffView(request.cancellationPolicySnapshot),
     customerReason: boundedText(cancellation.reason, 1_000) ?? "No reason supplied.",
     decisionReason: boundedText(decision?.reason, 500),
     calculationStatus,

@@ -24,6 +24,7 @@ import {
   DEFAULT_ADMIN_CANCELLATION_MAX_HOURS,
   DEFAULT_ADMIN_CANCELLATION_MIN_HOURS,
   defaultProviderSubscriptionCatalog,
+  type AdminCancellationPolicyVersionDto,
   type AdminDefaultCancellationPolicyDto,
 } from "@feasta/shared-types";
 import type {
@@ -65,6 +66,7 @@ export function FileMaintenanceClient({
   initialAgreementTypes = [],
   initialBusinessDocuments,
   initialCancellationPolicy = FALLBACK_CANCELLATION_POLICY,
+  initialCancellationPolicyHistory = [],
   initialSubscriptionCatalog = defaultProviderSubscriptionCatalog(),
   initialSubscriptionPlanUsage = {},
   initialTab = "service-categories",
@@ -74,6 +76,7 @@ export function FileMaintenanceClient({
   initialAgreementTypes?: AgreementTypeRecord[];
   initialBusinessDocuments: AdminBusinessDocumentType[];
   initialCancellationPolicy?: AdminDefaultCancellationPolicyDto;
+  initialCancellationPolicyHistory?: AdminCancellationPolicyVersionDto[];
   initialSubscriptionCatalog?: AdminProviderSubscriptionCatalog;
   initialSubscriptionPlanUsage?: Record<string, AdminSubscriptionPlanUsage>;
   initialTab?: FileMaintenanceSectionId;
@@ -227,6 +230,7 @@ export function FileMaintenanceClient({
           {section === "cancellation-policy" ? (
             <CancellationPolicyManagementClient
               initialPolicy={initialCancellationPolicy}
+              initialHistory={initialCancellationPolicyHistory}
               embedded
             />
           ) : null}

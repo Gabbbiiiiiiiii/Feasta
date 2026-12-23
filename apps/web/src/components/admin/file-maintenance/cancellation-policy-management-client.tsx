@@ -1,16 +1,19 @@
 "use client";
 
-import {AlertTriangle, CalendarClock, CheckCircle2, Info} from "lucide-react";
+import {AlertTriangle, CalendarClock, CheckCircle2, History, Info} from "lucide-react";
+import {useRouter} from "next/navigation";
 import {useMemo, useState, type FormEvent} from "react";
 
 import {
   CANCELLATION_CUTOFF_HOURS_MAX_HARD,
   CANCELLATION_CUTOFF_HOURS_MIN_HARD,
+  CANCELLATION_POLICY_CHANGE_NOTE_MAX_LENGTH,
   CANCELLATION_POLICY_GUIDANCE_MAX_LENGTH,
   computeCancellationCutoffDate,
   daysAndHoursToTotalHours,
   formatCancellationCutoffDuration,
   hoursToDaysAndHours,
+  type AdminCancellationPolicyVersionDto,
   type AdminDefaultCancellationPolicyDto,
 } from "@feasta/shared-types";
 
@@ -37,6 +40,7 @@ type ValidationErrors = {
   minCutoff?: string;
   maxCutoff?: string;
   guidanceNote?: string;
+  changeNote?: string;
 };
 
 function toDurationFields(totalHours: number): DurationFields {
@@ -87,12 +91,16 @@ function formatManilaDateTime(date: Date): string {
 
 export function CancellationPolicyManagementClient({
   initialPolicy,
+  initialHistory = [],
   embedded = false,
 }: {
   initialPolicy: AdminDefaultCancellationPolicyDto;
+  initialHistory?: AdminCancellationPolicyVersionDto[];
   embedded?: boolean;
 }) {
+  const router = useRouter();
   const [policy, setPolicy] = useState(initialPolicy);
+  const [history, setHistory] = useState<AdminCancellationPolicyVersionDto[]>(initialHistory);
   const [defaultFields, setDefaultFields] = useState<DurationFields>(() =>
     toDurationFields(initialPolicy.defaultCutoffHoursBeforeEvent),
   );
@@ -103,6 +111,7 @@ export function CancellationPolicyManagementClient({
     toDurationFields(initialPolicy.maxCutoffHoursBeforeEvent),
   );
   const [guidanceNote, setGuidanceNote] = useState(initialPolicy.guidanceNote ?? "");
+  const [changeNote, setChangeNote] = useState("");
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [pendingPayload, setPendingPayload] =
     useState<AdminDefaultCancellationPolicyPayload | null>(null);
@@ -118,9 +127,31 @@ export function CancellationPolicyManagementClient({
     return parsed.totalHours;
   }, [defaultFields]);
 
+  const hasPolicyChanges = useMemo(() => {
+    if (policy.isSeededFallback) return true;
+    const parsedDefault = parseDurationFields(defaultFields, "Suggested default cutoff").totalHours;
+    const parsedMin = parseDurationFields(minFields, "Minimum allowed cutoff").totalHours;
+    const parsedMax = parseDurationFields(maxFields, "Maximum allowed cutoff").totalHours;
+    const normalizedGuidance = guidanceNote.trim() || null;
+    return (
+      parsedDefault !== policy.defaultCutoffHoursBeforeEvent ||
+      parsedMin !== policy.minCutoffHoursBeforeEvent ||
+      parsedMax !== policy.maxCutoffHoursBeforeEvent ||
+      normalizedGuidance !== (policy.guidanceNote ?? null)
+    );
+  }, [defaultFields, guidanceNote, maxFields, minFields, policy]);
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFeedback(null);
+
+    if (!hasPolicyChanges) {
+      setFeedback({
+        tone: "error",
+        message: "No changes detected. Update a cutoff duration or guidance note before saving a new version.",
+      });
+      return;
+    }
 
     const parsedMin = parseDurationFields(minFields, "Minimum allowed cutoff");
     const parsedMax = parseDurationFields(maxFields, "Maximum allowed cutoff");
@@ -159,6 +190,15 @@ export function CancellationPolicyManagementClient({
       nextErrors.guidanceNote = guidanceError;
     }
 
+    const changeNoteError = validateMasterRecordText(
+      changeNote,
+      "Change note",
+      CANCELLATION_POLICY_CHANGE_NOTE_MAX_LENGTH,
+    );
+    if (changeNoteError) {
+      nextErrors.changeNote = changeNoteError;
+    }
+
     setErrors(nextErrors);
     if (
       Object.keys(nextErrors).length > 0 ||
@@ -169,11 +209,13 @@ export function CancellationPolicyManagementClient({
       return;
     }
 
+    const trimmedChangeNote = changeNote.trim() || null;
     setPendingPayload({
       defaultCutoffHoursBeforeEvent: parsedDefault.totalHours,
       minCutoffHoursBeforeEvent: parsedMin.totalHours,
       maxCutoffHoursBeforeEvent: parsedMax.totalHours,
       guidanceNote: guidanceNote.trim() || null,
+      ...(trimmedChangeNote ? {changeNote: trimmedChangeNote} : {}),
     });
     setConfirmOpen(true);
   }
@@ -184,21 +226,58 @@ export function CancellationPolicyManagementClient({
     setFeedback(null);
     try {
       const saved = await updateAdminDefaultCancellationPolicy(pendingPayload);
+      const effectiveAt = saved.updatedAt ?? new Date().toISOString();
+      const savedChangeNote = saved.changeNote ?? pendingPayload.changeNote ?? null;
+      const savedSummary =
+        saved.changeSummary ??
+        `Default cutoff set to ${formatCancellationCutoffDuration(saved.defaultCutoffHoursBeforeEvent)}.`;
+
       setPolicy({
         policyVersion: saved.policyVersion,
         defaultCutoffHoursBeforeEvent: saved.defaultCutoffHoursBeforeEvent,
         minCutoffHoursBeforeEvent: saved.minCutoffHoursBeforeEvent,
         maxCutoffHoursBeforeEvent: saved.maxCutoffHoursBeforeEvent,
         guidanceNote: saved.guidanceNote,
-        updatedAt: new Date().toISOString(),
+        changeNote: savedChangeNote,
+        changeSummary: savedSummary,
+        updatedAt: effectiveAt,
+        updatedByLabel: saved.updatedByLabel ?? null,
         isSeededFallback: false,
       });
+
+      setHistory((current) => {
+        const nextEntry: AdminCancellationPolicyVersionDto = {
+          policyVersion: saved.policyVersion,
+          defaultCutoffHoursBeforeEvent: saved.defaultCutoffHoursBeforeEvent,
+          minCutoffHoursBeforeEvent: saved.minCutoffHoursBeforeEvent,
+          maxCutoffHoursBeforeEvent: saved.maxCutoffHoursBeforeEvent,
+          guidanceNote: saved.guidanceNote,
+          changeNote: savedChangeNote,
+          changeSummary: savedSummary,
+          status: "current",
+          effectiveAt,
+          supersededAt: null,
+          updatedBy: null,
+          updatedByLabel: saved.updatedByLabel ?? null,
+        };
+        const prior = current
+          .filter((entry) => entry.policyVersion !== saved.policyVersion)
+          .map((entry) =>
+            entry.status === "current"
+              ? {...entry, status: "superseded" as const, supersededAt: effectiveAt}
+              : entry,
+          );
+        return [nextEntry, ...prior];
+      });
+
+      setChangeNote("");
       setConfirmOpen(false);
       setPendingPayload(null);
       setFeedback({
         tone: "success",
         message: `Default cancellation policy updated (Version ${saved.policyVersion}).`,
       });
+      router.refresh();
     } catch (caught) {
       setConfirmOpen(false);
       setFeedback({
@@ -218,7 +297,7 @@ export function CancellationPolicyManagementClient({
       className={cn(
         "min-w-0",
         embedded
-          ? "grid gap-5"
+          ? "grid gap-6"
           : "grid gap-6 rounded-card border border-border bg-card p-5 shadow-card sm:p-6",
       )}
     >
@@ -321,6 +400,27 @@ export function CancellationPolicyManagementClient({
           </p>
         </FormField>
 
+        <FormField
+          id="admin-cancellation-change-note"
+          label="Reason for change (optional)"
+          description="Recorded in version history alongside the automatic diff summary. Not shown to customers."
+          error={errors.changeNote}
+        >
+          <Input
+            type="text"
+            value={changeNote}
+            maxLength={CANCELLATION_POLICY_CHANGE_NOTE_MAX_LENGTH}
+            placeholder="Example: Adjusted default lead time for peak holiday catering schedules."
+            onChange={(event) => {
+              setChangeNote(event.target.value);
+              setErrors((current) => ({...current, changeNote: undefined}));
+            }}
+          />
+          <p className="text-right text-xs text-muted-foreground">
+            {changeNote.length.toLocaleString()} / {CANCELLATION_POLICY_CHANGE_NOTE_MAX_LENGTH.toLocaleString()} characters
+          </p>
+        </FormField>
+
         <div className="grid gap-3 rounded-xl border border-border bg-secondary/45 p-4 text-sm">
           <div className="flex items-center gap-2 font-bold text-primary-strong">
             <CalendarClock aria-hidden="true" className="size-4 shrink-0" />
@@ -350,24 +450,109 @@ export function CancellationPolicyManagementClient({
         <div className="flex items-start gap-3 rounded-xl border border-info bg-info-subtle p-4 text-sm">
           <Info aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-info" />
           <p className="leading-6">
-            Providers who select <strong>Apply Admin Default</strong> automatically use the updated
-            default for future bookings. Providers with custom cutoffs and all existing bookings
-            keep their saved terms.
+            Providers who select <strong>Apply Admin Default</strong> automatically sync to the
+            latest version for future bookings. Providers with custom cutoffs and all existing
+            bookings keep their saved policy version and cutoff date.
           </p>
         </div>
 
-        <div className="flex justify-end">
-          <Button type="submit" disabled={saving}>
+        <div className="flex flex-col items-end gap-2">
+          <Button type="submit" disabled={saving || !hasPolicyChanges}>
             Save Default Cancellation Policy
           </Button>
+          {!hasPolicyChanges ? (
+            <p className="text-xs text-muted-foreground">
+              Edit a cutoff duration or guidance note above to publish a new version.
+            </p>
+          ) : null}
         </div>
       </form>
+
+      <div className="grid gap-3 border-t border-border pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <History aria-hidden="true" className="size-4 text-primary" />
+            <h3 className="text-base font-bold text-foreground">Version History</h3>
+          </div>
+          <span className="text-xs text-muted-foreground">
+            {history.length === 1 ? "1 recorded version" : `${history.length} recorded versions`}
+          </span>
+        </div>
+
+        {history.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+            No custom platform default versions have been published yet. Save the policy above to
+            record Version 1.
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="border-b border-border bg-muted/35 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th scope="col" className="px-4 py-3">Version</th>
+                  <th scope="col" className="px-4 py-3">Default Cutoff</th>
+                  <th scope="col" className="px-4 py-3">Allowed Range</th>
+                  <th scope="col" className="px-4 py-3">Changes &amp; Note</th>
+                  <th scope="col" className="px-4 py-3">Effective Date</th>
+                  <th scope="col" className="px-4 py-3">Updated By</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border bg-card">
+                {history.map((entry) => (
+                  <tr key={entry.policyVersion} className="align-top">
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-foreground">
+                          v{entry.policyVersion}
+                        </span>
+                        <StatusBadge
+                          status={entry.status === "current" ? "published" : "archived"}
+                          label={entry.status === "current" ? "Current" : "Archived"}
+                        />
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 font-semibold text-foreground">
+                      {formatCancellationCutoffDuration(entry.defaultCutoffHoursBeforeEvent)}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
+                      {formatCancellationCutoffDuration(entry.minCutoffHoursBeforeEvent)} –{" "}
+                      {formatCancellationCutoffDuration(entry.maxCutoffHoursBeforeEvent)}
+                    </td>
+                    <td className="min-w-[16rem] px-4 py-3">
+                      <p className="text-foreground">{entry.changeSummary}</p>
+                      {entry.changeNote ? (
+                        <p className="mt-1 text-xs text-primary-strong">
+                          <span className="font-semibold">Note:</span> {entry.changeNote}
+                        </p>
+                      ) : null}
+                      {entry.guidanceNote ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          <span className="font-semibold text-foreground">Guidance:</span>{" "}
+                          {entry.guidanceNote}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
+                      {entry.effectiveAt
+                        ? formatManilaDateTime(new Date(entry.effectiveAt))
+                        : "Date unavailable"}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
+                      {entry.updatedByLabel ?? "Administrator"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       <ConfirmationDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="Save default cancellation policy?"
-        description="This updates the suggested cancellation cutoff and Provider bounds for future bookings. Existing bookings keep their frozen cutoff date."
+        description="This publishes a new version of the platform default cutoff and Provider bounds for future bookings. Providers using Admin Default will automatically sync to this version, while existing bookings keep their frozen cutoff date."
         cancelLabel="Cancel"
         confirmLabel="Save Policy"
         loadingLabel="Saving policy"

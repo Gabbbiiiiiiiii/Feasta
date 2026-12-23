@@ -3,6 +3,7 @@ import type {
   ProviderRequestCancellationStatus,
   RefundEligibilityStage,
 } from "@feasta/shared-types";
+import type {BookingCancellationCutoffView} from "@/lib/provider/cancellation-cutoff-view";
 
 export type AdminCancellationCalculationStatus =
   | "pending_backend_calculation"
@@ -21,6 +22,7 @@ export type AdminCancellationQueueItem = {
   cancellationStatus: ProviderRequestCancellationStatus;
   policyEvidenceStatus: "policy_backed" | "legacy";
   frozenStage: RefundEligibilityStage | null;
+  cancellationCutoff?: BookingCancellationCutoffView | null;
   customerReason: string;
   decisionReason: string | null;
   calculationStatus: AdminCancellationCalculationStatus;

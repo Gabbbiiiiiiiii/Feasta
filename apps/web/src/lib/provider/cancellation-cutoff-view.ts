@@ -1,10 +1,15 @@
-import {formatCancellationCutoffDuration} from "@feasta/shared-types";
+import {
+  formatCancellationCutoffDuration,
+  formatCancellationPolicyVersionLabel,
+} from "@feasta/shared-types";
 
 export type BookingCancellationCutoffView = {
   sourceKind: "admin_default" | "provider_custom";
   cutoffHoursBeforeEvent: number;
   cancellationCutoffAt: string;
   submittedPastCutoff: boolean;
+  adminPolicyVersion: number | null;
+  providerPolicyVersion: number | null;
 };
 
 function toIsoString(value: unknown): string | null {
@@ -20,6 +25,12 @@ function toIsoString(value: unknown): string | null {
     return Number.isNaN(date.getTime()) ? null : date.toISOString();
   }
   return null;
+}
+
+function optionalVersion(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1
+    ? value
+    : null;
 }
 
 export function parseBookingCancellationCutoffView(
@@ -43,6 +54,8 @@ export function parseBookingCancellationCutoffView(
     cutoffHoursBeforeEvent: cutoffHours,
     cancellationCutoffAt,
     submittedPastCutoff: record.submittedPastCutoff === true,
+    adminPolicyVersion: optionalVersion(record.adminPolicyVersion),
+    providerPolicyVersion: optionalVersion(record.providerPolicyVersion),
   };
 }
 
@@ -54,6 +67,19 @@ export function formatCancellationCutoffDateTime(iso: string): string {
     timeStyle: "short",
     timeZone: "Asia/Manila",
   }).format(date);
+}
+
+export function describeCancellationPolicyVersion(
+  view: Pick<
+    BookingCancellationCutoffView,
+    "sourceKind" | "adminPolicyVersion" | "providerPolicyVersion"
+  >,
+): string {
+  return formatCancellationPolicyVersionLabel({
+    sourceKind: view.sourceKind,
+    adminPolicyVersion: view.adminPolicyVersion,
+    providerPolicyVersion: view.providerPolicyVersion,
+  });
 }
 
 export function describeCancellationCutoff(view: BookingCancellationCutoffView): string {

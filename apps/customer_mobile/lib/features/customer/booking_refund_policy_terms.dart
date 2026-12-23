@@ -50,7 +50,7 @@ class BookingRefundPolicyTerms extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'New cancellation requests close ${formatCancellationCutoffDuration(p.cancellationCutoff!.cutoffHoursBeforeEvent)} before the scheduled event start (${p.cancellationCutoff!.sourceKind == 'admin_default' ? 'FEASTA default policy' : 'Provider custom policy'}).',
+                    'New cancellation requests close ${formatCancellationCutoffDuration(p.cancellationCutoff!.cutoffHoursBeforeEvent)} before the scheduled event start (${p.cancellationCutoff!.versionLabel}).',
                   ),
                   if (p.cancellationCutoff!.guidanceNote != null) ...[
                     const SizedBox(height: 4),

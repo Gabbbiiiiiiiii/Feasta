@@ -43,6 +43,10 @@ import {
   printAdminSheet,
   type PrintableAdminSection,
 } from "@/lib/admin/print-admin-sheet";
+import {
+  describeCancellationCutoff,
+  describeCancellationPolicyVersion,
+} from "@/lib/provider/cancellation-cutoff-view";
 
 type DecisionAction = "approve" | "reject" | "process" | "retry" | null;
 type CancellationQueueFilter = "pending" | "resolved" | "all";
@@ -584,6 +588,18 @@ function CancellationDrawer({
               label: "Service status when cancelled",
               value: serviceStageLabel(item.frozenStage),
             },
+            ...(item.cancellationCutoff
+              ? [
+                  {
+                    label: "Cancellation policy version",
+                    value: describeCancellationPolicyVersion(item.cancellationCutoff),
+                  },
+                  {
+                    label: "Cancellation cutoff",
+                    value: describeCancellationCutoff(item.cancellationCutoff),
+                  },
+                ]
+              : []),
             {label: "Payment status", value: paymentLabel},
           ],
         },
@@ -746,6 +762,18 @@ function CancellationDrawer({
                   value={serviceStageLabel(item.frozenStage)}
                   wide
                 />
+                {item.cancellationCutoff ? (
+                  <>
+                    <DetailField
+                      label="Cancellation policy version"
+                      value={describeCancellationPolicyVersion(item.cancellationCutoff)}
+                    />
+                    <DetailField
+                      label="Cancellation cutoff"
+                      value={describeCancellationCutoff(item.cancellationCutoff)}
+                    />
+                  </>
+                ) : null}
                 <DetailField
                   label="Reason for cancellation"
                   value={item.customerReason}

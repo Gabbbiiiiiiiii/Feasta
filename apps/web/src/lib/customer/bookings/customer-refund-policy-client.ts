@@ -199,12 +199,36 @@ function parseOptionalCancellationCutoff(
   ) {
     throw invalidDisclosureResponse();
   }
+  const adminPolicyVersion = record.adminPolicyVersion;
+  if (
+    adminPolicyVersion !== undefined &&
+    adminPolicyVersion !== null &&
+    (typeof adminPolicyVersion !== "number" ||
+      !Number.isSafeInteger(adminPolicyVersion) ||
+      adminPolicyVersion < 1)
+  ) {
+    throw invalidDisclosureResponse();
+  }
+  const providerPolicyVersion = record.providerPolicyVersion;
+  if (
+    providerPolicyVersion !== undefined &&
+    providerPolicyVersion !== null &&
+    (typeof providerPolicyVersion !== "number" ||
+      !Number.isSafeInteger(providerPolicyVersion) ||
+      providerPolicyVersion < 1)
+  ) {
+    throw invalidDisclosureResponse();
+  }
   return {
     sourceKind,
     cutoffHoursBeforeEvent,
     guidanceNote: typeof guidanceNote === "string" && guidanceNote.trim()
       ? guidanceNote.trim()
       : null,
+    ...(typeof adminPolicyVersion === "number" ? {adminPolicyVersion} : {}),
+    ...(providerPolicyVersion !== undefined
+      ? {providerPolicyVersion: typeof providerPolicyVersion === "number" ? providerPolicyVersion : null}
+      : {}),
   };
 }
 

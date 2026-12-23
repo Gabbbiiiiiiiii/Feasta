@@ -18,8 +18,13 @@ import {
   parseStoredRefundPolicy,
 } from "../refund-policies/refund-policy-domain.js";
 import {
+  buildAdminCancellationPolicyChangeSummary,
+  buildProviderCancellationPolicyChangeSummary,
   CANCELLATION_POLICY_SCHEMA_VERSION,
   CANCELLATION_POLICY_SETTINGS_DOC_ID,
+  formatCutoffDurationSummary,
+  hasAdminCancellationPolicyChanged,
+  hasProviderCancellationPolicyChanged,
   parseAdminCancellationPolicyDraft,
   parseProviderCancellationPolicyDraft,
   parseStoredAdminCancellationPolicy,
@@ -161,6 +166,22 @@ export const saveProviderCancellationPolicy = onCall(
   },
 );
 
+function actorDisplayLabel(
+  userData: DocumentData | undefined,
+  fallbackLabel?: string | null,
+): string | null {
+  const fullName = typeof userData?.fullName === "string" ? userData.fullName.trim() : "";
+  if (fullName) return fullName.slice(0, 160);
+  const first = typeof userData?.firstName === "string" ? userData.firstName.trim() : "";
+  const last = typeof userData?.lastName === "string" ? userData.lastName.trim() : "";
+  const combined = [first, last].filter(Boolean).join(" ").trim();
+  if (combined) return combined.slice(0, 160);
+  const email = typeof userData?.email === "string" ? userData.email.trim() : "";
+  if (email) return email.slice(0, 160);
+  const fallback = typeof fallbackLabel === "string" ? fallbackLabel.trim() : "";
+  return fallback ? fallback.slice(0, 160) : null;
+}
+
 async function saveAdminDefaultPolicy(input: {
   actorUid: string;
   draft: AdminDefaultCancellationPolicyDraft;
@@ -168,15 +189,39 @@ async function saveAdminDefaultPolicy(input: {
   const settingsRef = db
     .collection("appSettings")
     .doc(CANCELLATION_POLICY_SETTINGS_DOC_ID);
+  const actorRef = db.collection("users").doc(input.actorUid);
 
   return db.runTransaction(async (transaction) => {
-    const existingSnap = await transaction.get(settingsRef);
+    const [existingSnap, actorSnap] = await transaction.getAll(
+      settingsRef,
+      actorRef,
+    );
     const current = existingSnap.exists
       ? parseStoredAdminCancellationPolicy(existingSnap.data())
       : null;
 
+    if (current && !hasAdminCancellationPolicyChanged(current, input.draft)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "No changes detected. Update the cutoff hours, allowed range, or guidance note before saving a new version.",
+      );
+    }
+
+    const currentVersionRef = current
+      ? settingsRef.collection("versions").doc(String(current.policyVersion))
+      : null;
+    const currentVersionSnap = currentVersionRef
+      ? await transaction.get(currentVersionRef)
+      : null;
+
     const nextVersion = current ? current.policyVersion + 1 : 1;
     const timestamp = serverTimestamp();
+    const updatedByLabel = actorDisplayLabel(actorSnap.data());
+    const changeNote = input.draft.changeNote ?? null;
+    const changeSummary = buildAdminCancellationPolicyChangeSummary(
+      current,
+      input.draft,
+    );
 
     const nextDoc = {
       schemaVersion: CANCELLATION_POLICY_SCHEMA_VERSION,
@@ -185,12 +230,61 @@ async function saveAdminDefaultPolicy(input: {
       minCutoffHoursBeforeEvent: input.draft.minCutoffHoursBeforeEvent,
       maxCutoffHoursBeforeEvent: input.draft.maxCutoffHoursBeforeEvent,
       guidanceNote: input.draft.guidanceNote,
+      changeNote,
+      changeSummary,
       isPublic: false,
       updatedAt: timestamp,
       updatedBy: input.actorUid,
+      updatedByLabel,
     };
 
+    const nextVersionRef = settingsRef
+      .collection("versions")
+      .doc(String(nextVersion));
+
+    if (current && currentVersionRef) {
+      if (currentVersionSnap?.exists) {
+        transaction.update(currentVersionRef, {
+          status: "superseded",
+          supersededAt: timestamp,
+        });
+      } else {
+        transaction.set(currentVersionRef, {
+          schemaVersion: CANCELLATION_POLICY_SCHEMA_VERSION,
+          policyVersion: current.policyVersion,
+          defaultCutoffHoursBeforeEvent: current.defaultCutoffHoursBeforeEvent,
+          minCutoffHoursBeforeEvent: current.minCutoffHoursBeforeEvent,
+          maxCutoffHoursBeforeEvent: current.maxCutoffHoursBeforeEvent,
+          guidanceNote: current.guidanceNote,
+          changeNote: current.changeNote ?? null,
+          changeSummary:
+            current.changeSummary ??
+            `Recorded policy snapshot (${formatCutoffDurationSummary(current.defaultCutoffHoursBeforeEvent)}; allowed range ${formatCutoffDurationSummary(current.minCutoffHoursBeforeEvent)}–${formatCutoffDurationSummary(current.maxCutoffHoursBeforeEvent)}).`,
+          status: "superseded",
+          effectiveAt: current.updatedAt ?? timestamp,
+          supersededAt: timestamp,
+          updatedBy: current.updatedBy,
+          updatedByLabel: current.updatedByLabel ?? null,
+        });
+      }
+    }
+
     transaction.set(settingsRef, nextDoc);
+    transaction.set(nextVersionRef, {
+      schemaVersion: CANCELLATION_POLICY_SCHEMA_VERSION,
+      policyVersion: nextVersion,
+      defaultCutoffHoursBeforeEvent: input.draft.defaultCutoffHoursBeforeEvent,
+      minCutoffHoursBeforeEvent: input.draft.minCutoffHoursBeforeEvent,
+      maxCutoffHoursBeforeEvent: input.draft.maxCutoffHoursBeforeEvent,
+      guidanceNote: input.draft.guidanceNote,
+      changeNote,
+      changeSummary,
+      status: "current",
+      effectiveAt: timestamp,
+      supersededAt: null,
+      updatedBy: input.actorUid,
+      updatedByLabel,
+    });
 
     writeAuditLogInTransaction(transaction, {
       actorId: input.actorUid,
@@ -213,6 +307,11 @@ async function saveAdminDefaultPolicy(input: {
         minCutoffHoursBeforeEvent: input.draft.minCutoffHoursBeforeEvent,
         maxCutoffHoursBeforeEvent: input.draft.maxCutoffHoursBeforeEvent,
         guidanceNote: input.draft.guidanceNote,
+        changeNote,
+        changeSummary,
+      },
+      metadata: {
+        updatedByLabel,
       },
     });
 
@@ -223,6 +322,10 @@ async function saveAdminDefaultPolicy(input: {
       minCutoffHoursBeforeEvent: input.draft.minCutoffHoursBeforeEvent,
       maxCutoffHoursBeforeEvent: input.draft.maxCutoffHoursBeforeEvent,
       guidanceNote: input.draft.guidanceNote,
+      changeNote,
+      changeSummary,
+      updatedByLabel,
+      updatedAt: new Date().toISOString(),
     };
   });
 }
@@ -260,14 +363,47 @@ async function persistProviderCancellationPolicy(input: {
       provider.providerData.cancellationPolicy,
     );
 
+    if (current && !hasProviderCancellationPolicyChanged(current, draft)) {
+      throw new HttpsError(
+        "invalid-argument",
+        draft.mode === "admin_default"
+          ? "Your account is already using the Admin Default cancellation policy."
+          : "No changes detected. Update your custom cancellation cutoff before saving a new version.",
+      );
+    }
+
+    const currentVersionRef = current
+      ? providerRef
+          .collection("cancellationPolicyVersions")
+          .doc(String(current.policyVersion))
+      : null;
+    const currentVersionSnap = currentVersionRef
+      ? await transaction.get(currentVersionRef)
+      : null;
+
     const nextVersion = current ? current.policyVersion + 1 : 1;
     const timestamp = serverTimestamp();
+    const updatedByLabel = actorDisplayLabel(
+      userSnap.data(),
+      typeof provider.providerData.businessName === "string"
+        ? provider.providerData.businessName
+        : null,
+    );
+    const changeNote = draft.changeNote ?? null;
+    const changeSummary = buildProviderCancellationPolicyChangeSummary(
+      current,
+      draft,
+      adminPolicy,
+    );
 
     const nextPolicy = draft.mode === "admin_default"
       ? {
           schemaVersion: CANCELLATION_POLICY_SCHEMA_VERSION,
           mode: "admin_default" as const,
           policyVersion: nextVersion,
+          linkedAdminPolicyVersion: adminPolicy.policyVersion,
+          changeNote,
+          changeSummary,
           effectiveAt: timestamp,
         }
       : {
@@ -275,6 +411,9 @@ async function persistProviderCancellationPolicy(input: {
           mode: "provider_custom" as const,
           cutoffHoursBeforeEvent: draft.cutoffHoursBeforeEvent,
           policyVersion: nextVersion,
+          linkedAdminPolicyVersion: adminPolicy.policyVersion,
+          changeNote,
+          changeSummary,
           effectiveAt: timestamp,
         };
 
@@ -316,7 +455,64 @@ async function persistProviderCancellationPolicy(input: {
       }
     }
 
+    const nextVersionRef = providerRef
+      .collection("cancellationPolicyVersions")
+      .doc(String(nextVersion));
+
+    if (current && currentVersionRef) {
+      if (currentVersionSnap?.exists) {
+        transaction.update(currentVersionRef, {
+          status: "superseded",
+          supersededAt: timestamp,
+        });
+      } else {
+        const priorEffectiveHours = current.mode === "provider_custom"
+          ? current.cutoffHoursBeforeEvent
+          : adminPolicy.defaultCutoffHoursBeforeEvent;
+        transaction.set(currentVersionRef, {
+          schemaVersion: CANCELLATION_POLICY_SCHEMA_VERSION,
+          policyVersion: current.policyVersion,
+          mode: current.mode,
+          cutoffHoursBeforeEvent:
+            current.mode === "provider_custom"
+              ? current.cutoffHoursBeforeEvent
+              : null,
+          effectiveCutoffHoursBeforeEvent: priorEffectiveHours,
+          linkedAdminPolicyVersion: current.linkedAdminPolicyVersion ?? null,
+          changeNote: current.changeNote ?? null,
+          changeSummary:
+            current.changeSummary ??
+            (current.mode === "provider_custom"
+              ? `Recorded custom cutoff (${formatCutoffDurationSummary(current.cutoffHoursBeforeEvent)} before event).`
+              : "Linked to Admin Default cancellation policy."),
+          status: "superseded",
+          effectiveAt: current.effectiveAt,
+          supersededAt: timestamp,
+          updatedBy: input.actorUid,
+          updatedByLabel,
+        });
+      }
+    }
+
     transaction.update(providerRef, providerUpdates);
+    transaction.set(nextVersionRef, {
+      schemaVersion: CANCELLATION_POLICY_SCHEMA_VERSION,
+      policyVersion: nextVersion,
+      mode: nextPolicy.mode,
+      cutoffHoursBeforeEvent:
+        nextPolicy.mode === "provider_custom"
+          ? nextPolicy.cutoffHoursBeforeEvent
+          : null,
+      effectiveCutoffHoursBeforeEvent,
+      linkedAdminPolicyVersion: adminPolicy.policyVersion,
+      changeNote,
+      changeSummary,
+      status: "current",
+      effectiveAt: timestamp,
+      supersededAt: null,
+      updatedBy: input.actorUid,
+      updatedByLabel,
+    });
 
     writeAuditLogInTransaction(transaction, {
       actorId: input.actorUid,
@@ -341,10 +537,14 @@ async function persistProviderCancellationPolicy(input: {
             ? nextPolicy.cutoffHoursBeforeEvent
             : null,
         policyVersion: nextVersion,
+        linkedAdminPolicyVersion: adminPolicy.policyVersion,
+        changeNote,
+        changeSummary,
       },
       metadata: {
         providerId: provider.providerId,
         adminPolicyVersion: adminPolicy.policyVersion,
+        updatedByLabel,
       },
     });
 
@@ -356,11 +556,11 @@ async function persistProviderCancellationPolicy(input: {
         nextPolicy.mode === "provider_custom"
           ? nextPolicy.cutoffHoursBeforeEvent
           : null,
-      effectiveCutoffHoursBeforeEvent:
-        nextPolicy.mode === "provider_custom"
-          ? nextPolicy.cutoffHoursBeforeEvent
-          : adminPolicy.defaultCutoffHoursBeforeEvent,
+      effectiveCutoffHoursBeforeEvent,
       policyVersion: nextVersion,
+      linkedAdminPolicyVersion: adminPolicy.policyVersion,
+      changeNote,
+      changeSummary,
     };
   });
 }

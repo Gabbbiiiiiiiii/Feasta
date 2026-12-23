@@ -29,7 +29,10 @@ import type {
   ProviderBookingTimeline,
 } from "@/lib/provider/bookings/provider-booking-types";
 import {printBookingSheet, type PrintableBookingSheet} from "@/lib/provider/print-booking-sheet";
-import {describeCancellationCutoff} from "@/lib/provider/cancellation-cutoff-view";
+import {
+  describeCancellationCutoff,
+  describeCancellationPolicyVersion,
+} from "@/lib/provider/cancellation-cutoff-view";
 
 type ProviderBookingDetailDrawerProps = {
   booking: ProviderBooking | null;
@@ -221,7 +224,10 @@ export function ProviderBookingDetailDrawer({
         },
         {label: "Venue", value: venue},
         ...(booking.cancellationCutoff
-          ? [{label: "Cancel Cutoff", value: describeCancellationCutoff(booking.cancellationCutoff)}]
+          ? [{
+              label: "Cancel Cutoff",
+              value: `${describeCancellationCutoff(booking.cancellationCutoff)} · ${describeCancellationPolicyVersion(booking.cancellationCutoff)}`,
+            }]
           : []),
       ],
       customerDetails: [
@@ -645,7 +651,12 @@ export function ProviderBookingDetailDrawer({
                 ) : null}
                 {booking.cancellationCutoff ? (
                   <div className="mt-1 grid gap-1 rounded-xl border border-border/70 bg-muted/25 p-3 text-xs">
-                    <p className="font-semibold text-foreground">Cancellation cutoff</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-foreground">Cancellation cutoff</p>
+                      <span className="font-medium text-muted-foreground">
+                        {describeCancellationPolicyVersion(booking.cancellationCutoff)}
+                      </span>
+                    </div>
                     <p className="text-muted-foreground">
                       {describeCancellationCutoff(booking.cancellationCutoff)}
                     </p>

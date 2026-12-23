@@ -12,6 +12,7 @@ import {
   PROVIDER_REQUEST_STATUSES,
   type ProviderRequestStatus,
   type CustomerCancellationReasonCode,
+  type EffectiveCancellationPolicySourceKind,
   type ParticipantRefundProgressStatus,
   type ProviderRequestCancellationStatus,
   type RefundEligibilityStage,
@@ -95,6 +96,9 @@ export type CustomerCancellationOptions = {
   eligibilityExpiresInMs?: number | null;
   cancellationCutoffAt?: string | null;
   cancellationCutoffHours?: number | null;
+  cancellationPolicySourceKind?: EffectiveCancellationPolicySourceKind | null;
+  cancellationAdminPolicyVersion?: number | null;
+  cancellationProviderPolicyVersion?: number | null;
   providerRequestId: string;
   providerRequestStatus?: ProviderRequestStatus;
   cancellationAllowed: boolean;
@@ -287,6 +291,47 @@ function parseOptions(value: unknown, expectedId: string): CustomerCancellationO
       throw invalidResponse();
     }
   }
+  let cancellationPolicySourceKind: EffectiveCancellationPolicySourceKind | null | undefined = undefined;
+  if (record.cancellationPolicySourceKind !== undefined) {
+    if (record.cancellationPolicySourceKind === null) {
+      cancellationPolicySourceKind = null;
+    } else if (
+      record.cancellationPolicySourceKind === "admin_default" ||
+      record.cancellationPolicySourceKind === "provider_custom"
+    ) {
+      cancellationPolicySourceKind = record.cancellationPolicySourceKind;
+    } else {
+      throw invalidResponse();
+    }
+  }
+  let cancellationAdminPolicyVersion: number | null | undefined = undefined;
+  if (record.cancellationAdminPolicyVersion !== undefined) {
+    if (record.cancellationAdminPolicyVersion === null) {
+      cancellationAdminPolicyVersion = null;
+    } else if (
+      typeof record.cancellationAdminPolicyVersion === "number" &&
+      Number.isSafeInteger(record.cancellationAdminPolicyVersion) &&
+      record.cancellationAdminPolicyVersion >= 1
+    ) {
+      cancellationAdminPolicyVersion = record.cancellationAdminPolicyVersion;
+    } else {
+      throw invalidResponse();
+    }
+  }
+  let cancellationProviderPolicyVersion: number | null | undefined = undefined;
+  if (record.cancellationProviderPolicyVersion !== undefined) {
+    if (record.cancellationProviderPolicyVersion === null) {
+      cancellationProviderPolicyVersion = null;
+    } else if (
+      typeof record.cancellationProviderPolicyVersion === "number" &&
+      Number.isSafeInteger(record.cancellationProviderPolicyVersion) &&
+      record.cancellationProviderPolicyVersion >= 1
+    ) {
+      cancellationProviderPolicyVersion = record.cancellationProviderPolicyVersion;
+    } else {
+      throw invalidResponse();
+    }
+  }
   const shouldAllow = reasonCode === "ALLOWED" ||
     reasonCode === "PAYMENT_RECONCILIATION_REQUIRED" ||
     reasonCode === "LEGACY_MANUAL_REVIEW";
@@ -307,6 +352,9 @@ function parseOptions(value: unknown, expectedId: string): CustomerCancellationO
     eligibilityExpiresInMs: record.eligibilityExpiresInMs as number | null | undefined,
     ...(cancellationCutoffAt !== undefined ? {cancellationCutoffAt} : {}),
     ...(cancellationCutoffHours !== undefined ? {cancellationCutoffHours} : {}),
+    ...(cancellationPolicySourceKind !== undefined ? {cancellationPolicySourceKind} : {}),
+    ...(cancellationAdminPolicyVersion !== undefined ? {cancellationAdminPolicyVersion} : {}),
+    ...(cancellationProviderPolicyVersion !== undefined ? {cancellationProviderPolicyVersion} : {}),
     providerRequestStatus: record.providerRequestStatus as ProviderRequestStatus | undefined,
     reasonCode,
     activeCancellation,

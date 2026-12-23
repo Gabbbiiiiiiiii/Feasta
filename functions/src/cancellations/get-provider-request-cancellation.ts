@@ -262,6 +262,13 @@ async function cancellationOptions(
         ? {
             cancellationCutoffAt: deadline.cancellationCutoffAt,
             cancellationCutoffHours: deadline.cancellationCutoffHours,
+            ...(deadline.cancellationPolicySourceKind !== null
+              ? {
+                  cancellationPolicySourceKind: deadline.cancellationPolicySourceKind,
+                  cancellationAdminPolicyVersion: deadline.cancellationAdminPolicyVersion,
+                  cancellationProviderPolicyVersion: deadline.cancellationProviderPolicyVersion,
+                }
+              : {}),
           }
         : {}),
     });

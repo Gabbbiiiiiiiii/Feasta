@@ -8,6 +8,10 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import {useCallback, useEffect, useRef, useState} from "react";
+import {
+  formatCancellationPolicyVersionLabel,
+  type EffectiveCancellationPolicySourceKind,
+} from "@feasta/shared-types";
 
 import {
   boundedText,
@@ -301,6 +305,9 @@ function CustomerBookingCancellationDialog({
                 policy={options.policy}
                 preview={options.refundPreview}
                 cancellationCutoffAt={options.cancellationCutoffAt}
+                cancellationPolicySourceKind={options.cancellationPolicySourceKind}
+                cancellationAdminPolicyVersion={options.cancellationAdminPolicyVersion}
+                cancellationProviderPolicyVersion={options.cancellationProviderPolicyVersion}
               />
             ) : null}
 
@@ -411,10 +418,16 @@ function CancellationPolicyPanel({
   policy,
   preview,
   cancellationCutoffAt,
+  cancellationPolicySourceKind,
+  cancellationAdminPolicyVersion,
+  cancellationProviderPolicyVersion,
 }: {
   policy: NonNullable<CustomerCancellationOptions["policy"]>;
   preview: CustomerCancellationOptions["refundPreview"];
   cancellationCutoffAt?: string | null;
+  cancellationPolicySourceKind?: EffectiveCancellationPolicySourceKind | null;
+  cancellationAdminPolicyVersion?: number | null;
+  cancellationProviderPolicyVersion?: number | null;
 }) {
   const unified = isUnifiedCutoffPolicy(policy.rules, cancellationCutoffAt);
   const beforeBps =
@@ -425,6 +438,13 @@ function CancellationPolicyPanel({
         timeStyle: "short",
         timeZone: "Asia/Manila",
       }).format(new Date(cancellationCutoffAt))
+    : null;
+  const cutoffVersionLabel = cancellationPolicySourceKind
+    ? formatCancellationPolicyVersionLabel({
+        sourceKind: cancellationPolicySourceKind,
+        adminPolicyVersion: cancellationAdminPolicyVersion ?? null,
+        providerPolicyVersion: cancellationProviderPolicyVersion ?? null,
+      })
     : null;
 
   return (
@@ -443,6 +463,7 @@ function CancellationPolicyPanel({
             {unified && cutoffFormatted ? (
               <p className="mt-1 text-xs font-semibold text-primary-strong">
                 Cancellation cutoff: {cutoffFormatted}
+                {cutoffVersionLabel ? ` · ${cutoffVersionLabel}` : ""}
               </p>
             ) : null}
           </div>

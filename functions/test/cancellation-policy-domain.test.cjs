@@ -7,8 +7,13 @@ const {
   DEFAULT_ADMIN_CANCELLATION_CUTOFF_HOURS,
   DEFAULT_ADMIN_CANCELLATION_MAX_HOURS,
   DEFAULT_ADMIN_CANCELLATION_MIN_HOURS,
+  buildAdminCancellationPolicyChangeSummary,
   buildCancellationPolicySnapshot,
+  buildProviderCancellationPolicyChangeSummary,
+  hasAdminCancellationPolicyChanged,
+  hasProviderCancellationPolicyChanged,
   parseAdminCancellationPolicyDraft,
+  parseOptionalChangeNote,
   parseProviderCancellationPolicyDraft,
   parseStoredAdminCancellationPolicy,
   parseStoredCancellationPolicySnapshot,
@@ -211,5 +216,120 @@ test("buildCancellationPolicySnapshot freezes cutoff and enforces hard cutoff in
       shortNoticeSchedule,
     ),
     (error) => error?.details?.reason === "CANCELLATION_CUTOFF_PASSED",
+  );
+  assert.equal(beforeCutoff.cancellationPolicySourceKind, "admin_default");
+  assert.equal(beforeCutoff.cancellationAdminPolicyVersion, 1);
+  assert.equal(beforeCutoff.cancellationProviderPolicyVersion, null);
+});
+
+test("change note parsing, no-op guards, and auto-generated change summaries", () => {
+  assert.equal(parseOptionalChangeNote(null), null);
+  assert.equal(parseOptionalChangeNote("   "), null);
+  assert.equal(
+    parseOptionalChangeNote("  Holiday peak season adjustment  "),
+    "Holiday peak season adjustment",
+  );
+  assert.throws(() => parseOptionalChangeNote("<script>alert(1)</script>"));
+  assert.throws(() => parseOptionalChangeNote("a".repeat(301)));
+
+  const adminV1 = {
+    ...seededAdminCancellationPolicy(),
+    policyVersion: 1,
+    defaultCutoffHoursBeforeEvent: 72,
+    minCutoffHoursBeforeEvent: 24,
+    maxCutoffHoursBeforeEvent: 720,
+    guidanceNote: null,
+  };
+  assert.equal(
+    hasAdminCancellationPolicyChanged(adminV1, {
+      defaultCutoffHoursBeforeEvent: 72,
+      minCutoffHoursBeforeEvent: 24,
+      maxCutoffHoursBeforeEvent: 720,
+      guidanceNote: null,
+      changeNote: "Ignored for change check",
+    }),
+    false,
+  );
+  assert.equal(
+    hasAdminCancellationPolicyChanged(adminV1, {
+      defaultCutoffHoursBeforeEvent: 120,
+      minCutoffHoursBeforeEvent: 24,
+      maxCutoffHoursBeforeEvent: 720,
+      guidanceNote: "Cancel 5 days ahead.",
+    }),
+    true,
+  );
+
+  assert.match(
+    buildAdminCancellationPolicyChangeSummary(null, {
+      defaultCutoffHoursBeforeEvent: 72,
+      minCutoffHoursBeforeEvent: 24,
+      maxCutoffHoursBeforeEvent: 720,
+      guidanceNote: null,
+    }),
+    /Initial default policy published/u,
+  );
+  assert.equal(
+    buildAdminCancellationPolicyChangeSummary(adminV1, {
+      defaultCutoffHoursBeforeEvent: 120,
+      minCutoffHoursBeforeEvent: 24,
+      maxCutoffHoursBeforeEvent: 720,
+      guidanceNote: "Cancel 5 days ahead.",
+    }),
+    "Default cutoff changed from 3 days to 5 days; Guidance note added.",
+  );
+
+  const adminV4 = {
+    ...adminV1,
+    policyVersion: 4,
+    defaultCutoffHoursBeforeEvent: 120,
+  };
+  const linkedProvider = {
+    schemaVersion: 1,
+    mode: "admin_default",
+    policyVersion: 2,
+    effectiveAt: Timestamp.now(),
+  };
+  assert.equal(
+    hasProviderCancellationPolicyChanged(linkedProvider, {mode: "admin_default"}),
+    false,
+  );
+  assert.equal(
+    hasProviderCancellationPolicyChanged(linkedProvider, {
+      mode: "provider_custom",
+      cutoffHoursBeforeEvent: 168,
+    }),
+    true,
+  );
+  assert.equal(
+    buildProviderCancellationPolicyChangeSummary(
+      linkedProvider,
+      {mode: "provider_custom", cutoffHoursBeforeEvent: 168},
+      adminV4,
+    ),
+    "Switched from Admin Default to custom cutoff (7 days before event).",
+  );
+
+  const customProvider = {
+    schemaVersion: 1,
+    mode: "provider_custom",
+    cutoffHoursBeforeEvent: 168,
+    policyVersion: 3,
+    effectiveAt: Timestamp.now(),
+  };
+  assert.equal(
+    hasProviderCancellationPolicyChanged(customProvider, {
+      mode: "provider_custom",
+      cutoffHoursBeforeEvent: 168,
+    }),
+    false,
+  );
+  assert.equal(
+    buildProviderCancellationPolicyChangeSummary(
+      customProvider,
+      {mode: "admin_default"},
+      adminV4,
+    ),
+    "Switched from custom cutoff (7 days) to Admin Default v4 (5 days before event).",
   );
 });

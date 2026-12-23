@@ -6,6 +6,7 @@ import {useState} from "react";
 import {
   computeCancellationCutoffDate,
   formatCancellationCutoffDuration,
+  formatCancellationPolicyVersionLabel,
   type CancellationCutoffDisclosure,
 } from "@feasta/shared-types";
 
@@ -47,6 +48,11 @@ export function PreBookingCancellationCutoffNotice({
 }) {
   const [nowMs] = useState(() => Date.now());
   const duration = formatCancellationCutoffDuration(cutoff.cutoffHoursBeforeEvent);
+  const versionLabel = formatCancellationPolicyVersionLabel({
+    sourceKind: cutoff.sourceKind,
+    adminPolicyVersion: cutoff.adminPolicyVersion ?? null,
+    providerPolicyVersion: cutoff.providerPolicyVersion ?? null,
+  });
   const eventStart = parseManilaEventStart(eventDate, eventTime);
   const cutoffDate = eventStart
     ? computeCancellationCutoffDate(eventStart, cutoff.cutoffHoursBeforeEvent)
@@ -66,7 +72,7 @@ export function PreBookingCancellationCutoffNotice({
           </p>
           <p className="mt-0.5 text-foreground">
             This Provider requires cancellation at least <strong>{duration}</strong> before event start
-            (cutoff: <strong>{formatManilaDateTime(cutoffDate)}</strong>). Because your selected event is within this window, you will not be able to submit a cancellation once booked. Report an Issue remains available for emergencies.
+            (cutoff: <strong>{formatManilaDateTime(cutoffDate)}</strong> · {versionLabel}). Because your selected event is within this window, you will not be able to submit a cancellation once booked. Report an Issue remains available for emergencies.
           </p>
           {cutoff.guidanceNote ? (
             <p className="mt-1 text-muted-foreground">{cutoff.guidanceNote}</p>
@@ -87,8 +93,8 @@ export function PreBookingCancellationCutoffNotice({
         </p>
         <p className="mt-0.5 text-muted-foreground">
           {cutoffDate
-            ? `Cancel at least ${duration} before event start (${cutoff.sourceKind === "admin_default" ? "FEASTA default policy" : "Provider custom policy"}). New cancellation requests close after this cutoff date.`
-            : `New cancellation requests close ${duration} before the scheduled event start.`}
+            ? `Cancel at least ${duration} before event start (${versionLabel}). New cancellation requests close after this cutoff date.`
+            : `New cancellation requests close ${duration} before the scheduled event start (${versionLabel}).`}
         </p>
         {cutoff.guidanceNote ? (
           <p className="mt-1 text-muted-foreground">{cutoff.guidanceNote}</p>

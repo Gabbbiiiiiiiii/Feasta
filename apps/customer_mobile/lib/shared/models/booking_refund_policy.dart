@@ -165,29 +165,65 @@ String formatCancellationCutoffDuration(int totalHours) {
   return parts.join(' ');
 }
 
+String formatCancellationPolicyVersionLabel({
+  required String sourceKind,
+  int? adminPolicyVersion,
+  int? providerPolicyVersion,
+}) {
+  if (sourceKind == 'provider_custom') {
+    return providerPolicyVersion != null && providerPolicyVersion >= 1
+        ? 'Custom Policy v$providerPolicyVersion'
+        : 'Custom Policy';
+  }
+  return adminPolicyVersion != null && adminPolicyVersion >= 1
+      ? 'Admin Default v$adminPolicyVersion'
+      : 'Admin Default';
+}
+
 class CancellationCutoffDisclosure {
   const CancellationCutoffDisclosure({
     required this.sourceKind,
     required this.cutoffHoursBeforeEvent,
     this.guidanceNote,
+    this.adminPolicyVersion,
+    this.providerPolicyVersion,
   });
 
   final String sourceKind;
   final int cutoffHoursBeforeEvent;
   final String? guidanceNote;
+  final int? adminPolicyVersion;
+  final int? providerPolicyVersion;
+
+  String get versionLabel => formatCancellationPolicyVersionLabel(
+    sourceKind: sourceKind,
+    adminPolicyVersion: adminPolicyVersion,
+    providerPolicyVersion: providerPolicyVersion,
+  );
 
   factory CancellationCutoffDisclosure.fromJson(Object? value) {
     if (value is! Map) _invalid();
-    final allowed = {'sourceKind', 'cutoffHoursBeforeEvent', 'guidanceNote'};
+    final allowed = {
+      'sourceKind',
+      'cutoffHoursBeforeEvent',
+      'guidanceNote',
+      'adminPolicyVersion',
+      'providerPolicyVersion',
+    };
     if (value.keys.any((k) => !allowed.contains(k))) _invalid();
     final source = value['sourceKind'];
     final hours = value['cutoffHoursBeforeEvent'];
     final note = value['guidanceNote'];
+    final adminVersion = value['adminPolicyVersion'];
+    final providerVersion = value['providerPolicyVersion'];
     if (!['admin_default', 'provider_custom'].contains(source) ||
         hours is! int ||
         hours < 1 ||
         hours > 24 * 365 ||
-        (note != null && (note is! String || note.length > 1000))) {
+        (note != null && (note is! String || note.length > 1000)) ||
+        (adminVersion != null && (adminVersion is! int || adminVersion < 1)) ||
+        (providerVersion != null &&
+            (providerVersion is! int || providerVersion < 1))) {
       _invalid();
     }
     final trimmed = note is String && note.trim().isNotEmpty
@@ -197,6 +233,8 @@ class CancellationCutoffDisclosure {
       sourceKind: source as String,
       cutoffHoursBeforeEvent: hours,
       guidanceNote: trimmed,
+      adminPolicyVersion: adminVersion as int?,
+      providerPolicyVersion: providerVersion as int?,
     );
   }
 }

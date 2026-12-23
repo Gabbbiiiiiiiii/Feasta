@@ -708,6 +708,11 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      match /cancellationPolicyVersions/{versionId} {
+        allow read: if ownsProvider(providerId) || isAdmin();
+        allow create, update, delete: if false;
+      }
     }
 
     // ============================================================
@@ -1634,6 +1639,11 @@ service cloud.firestore {
           settingId != 'customerBookingSearch' &&
           settingId != 'reportRetentionPolicy';
       allow delete: if false;
+
+      match /versions/{versionId} {
+        allow read: if settingId == 'cancellationPolicy' && isAdmin();
+        allow create, update, delete: if false;
+      }
     }
 
     // ============================================================

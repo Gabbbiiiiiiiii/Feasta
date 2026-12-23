@@ -21,8 +21,8 @@ export type RefundPolicyDraftPayload = {
 };
 
 export type ProviderCancellationPolicyPayload =
-  | {mode: "admin_default"}
-  | {mode: "provider_custom"; cutoffHoursBeforeEvent: number};
+  | {mode: "admin_default"; changeNote?: string | null}
+  | {mode: "provider_custom"; cutoffHoursBeforeEvent: number; changeNote?: string | null};
 
 type MutationResponse = {
   success: boolean;
@@ -37,8 +37,19 @@ export async function saveProviderCancellationPolicy(
     {policy: ProviderCancellationPolicyPayload; idempotencyKey: string},
     SaveProviderCancellationPolicyResponse
   >(functions, "saveProviderCancellationPolicy", {timeout: 30_000});
+  const normalizedChangeNote = policy.changeNote?.trim() || null;
+  const payload: ProviderCancellationPolicyPayload = policy.mode === "admin_default"
+    ? {
+        mode: "admin_default",
+        ...(normalizedChangeNote ? {changeNote: normalizedChangeNote} : {}),
+      }
+    : {
+        mode: "provider_custom",
+        cutoffHoursBeforeEvent: policy.cutoffHoursBeforeEvent,
+        ...(normalizedChangeNote ? {changeNote: normalizedChangeNote} : {}),
+      };
   return (await callable({
-    policy,
+    policy: payload,
     idempotencyKey: crypto.randomUUID(),
   })).data;
 }

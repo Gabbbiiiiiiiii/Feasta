@@ -52,6 +52,10 @@ import {ProviderRefundPolicyClient} from "@/app/provider/refund-policy/provider-
 import {PreBookingCancellationCutoffNotice} from "@/components/customer/bookings/cancellation-cutoff-notice";
 import {CustomerBookingCancellationDialog} from "@/components/customer/bookings/customer-booking-cancellation-dialog";
 import type {CustomerBookingProviderRequest} from "@/lib/customer/bookings/customer-booking-types";
+import {
+  describeCancellationPolicyVersion,
+  parseBookingCancellationCutoffView,
+} from "@/lib/provider/cancellation-cutoff-view";
 
 const sampleCustomerRequest: CustomerBookingProviderRequest = {
   id: "req_cutoff_1234",
@@ -102,6 +106,10 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
       minCutoffHoursBeforeEvent: 12,
       maxCutoffHoursBeforeEvent: 168,
       guidanceNote: "Cancel 36 hours ahead.",
+      changeNote: "Peak season adjustment",
+      changeSummary: "Default cutoff changed from 3 days to 1 day 12 hours.",
+      updatedByLabel: "Admin User",
+      updatedAt: "2026-12-23T04:00:00.000Z",
     });
     providerMocks.saveProviderCancellation.mockReset().mockResolvedValue({
       success: true,
@@ -110,6 +118,9 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
       cutoffHoursBeforeEvent: null,
       effectiveCutoffHoursBeforeEvent: 72,
       policyVersion: 1,
+      linkedAdminPolicyVersion: 2,
+      changeNote: null,
+      changeSummary: "Linked to Admin Default v2 (3 days before event).",
     });
     providerMocks.refresh.mockReset();
     customerMocks.getOptions.mockReset();
@@ -120,7 +131,7 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
     customerMocks.submit.mockReset();
   });
 
-  it("lets Admin manage the default cancellation policy with Days + Hours inside File Maintenance", async () => {
+  it("lets Admin manage the default cancellation policy with Days + Hours, change note, and version history inside File Maintenance", async () => {
     const user = userEvent.setup();
     render(
       <FileMaintenanceClient
@@ -133,14 +144,33 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
           minCutoffHoursBeforeEvent: 24,
           maxCutoffHoursBeforeEvent: 720,
           guidanceNote: null,
-          updatedAt: null,
-          isSeededFallback: true,
+          updatedAt: "2026-12-20T04:00:00.000Z",
+          isSeededFallback: false,
         }}
+        initialCancellationPolicyHistory={[
+          {
+            policyVersion: 1,
+            defaultCutoffHoursBeforeEvent: 72,
+            minCutoffHoursBeforeEvent: 24,
+            maxCutoffHoursBeforeEvent: 720,
+            guidanceNote: null,
+            changeNote: null,
+            changeSummary: "Initial default policy published.",
+            status: "current",
+            effectiveAt: "2026-12-20T04:00:00.000Z",
+            supersededAt: null,
+            updatedBy: "admin_1",
+            updatedByLabel: "Admin User",
+          },
+        ]}
       />,
     );
 
     await user.click(screen.getByRole("tab", {name: "Cancellation Policy"}));
     expect(screen.getByRole("heading", {name: "Default Cancellation Policy"})).toBeVisible();
+
+    // Save is disabled until at least one policy field changes
+    expect(screen.getByRole("button", {name: "Save Default Cancellation Policy"})).toBeDisabled();
 
     const defaultGroup = screen.getByRole("group", {name: "Suggested Default Cutoff"});
     const minGroup = screen.getByRole("group", {name: "Minimum Allowed Cutoff"});
@@ -155,6 +185,9 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
     fireEvent.change(screen.getByLabelText(/Default guidance note/), {
       target: {value: "Cancel 36 hours ahead."},
     });
+    fireEvent.change(screen.getByLabelText(/Reason for change/), {
+      target: {value: "Peak season adjustment"},
+    });
 
     await user.click(screen.getByRole("button", {name: "Save Default Cancellation Policy"}));
     const dialog = screen.getByRole("dialog", {name: "Save default cancellation policy?"});
@@ -166,12 +199,79 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
         minCutoffHoursBeforeEvent: 12,
         maxCutoffHoursBeforeEvent: 168,
         guidanceNote: "Cancel 36 hours ahead.",
+        changeNote: "Peak season adjustment",
       }),
     );
     expect(screen.getByRole("status")).toHaveTextContent("Version 2");
+    expect(screen.getByText("v2")).toBeVisible();
+    expect(screen.getByText("Peak season adjustment")).toBeVisible();
+    expect(screen.getByText("v1")).toBeVisible();
   });
 
-  it("lets Provider either apply Admin default or set up a custom bounded cutoff", async () => {
+  it("syncs Provider active version to Admin Default v4 instead of Provider save counter v2 and shows version history", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProviderRefundPolicyClient
+        data={{
+          providerPolicy: null,
+          packages: [],
+          adminDefaultCancellationPolicy: {
+            policyVersion: 4,
+            defaultCutoffHoursBeforeEvent: 120,
+            minCutoffHoursBeforeEvent: 24,
+            maxCutoffHoursBeforeEvent: 720,
+            guidanceNote: "Updated platform guidance.",
+            changeNote: "Holiday prep update",
+            changeSummary: "Default cutoff changed from 3 days to 5 days.",
+            updatedAt: "2026-12-23T03:46:00.000Z",
+            isSeededFallback: false,
+          },
+          providerCancellationPolicy: {
+            mode: "admin_default",
+            cutoffHoursBeforeEvent: null,
+            policyVersion: 2,
+            linkedAdminPolicyVersion: 2,
+            effectiveAt: "2026-12-20T03:00:00.000Z",
+          },
+          cancellationPolicyHistory: [
+            {
+              policyVersion: 2,
+              mode: "admin_default",
+              cutoffHoursBeforeEvent: null,
+              effectiveCutoffHoursBeforeEvent: 72,
+              linkedAdminPolicyVersion: 2,
+              changeNote: null,
+              changeSummary: "Linked to Admin Default v2 (3 days before event).",
+              status: "current",
+              effectiveAt: "2026-12-20T03:00:00.000Z",
+              supersededAt: null,
+              updatedBy: "prov_owner",
+              updatedByLabel: "Provider Owner",
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Using Admin Default")).toBeVisible();
+    expect(screen.getByText("Admin Default v4")).toBeVisible();
+    expect(screen.queryByText("Version 2")).toBeNull();
+    expect(screen.getByText("5 days before event")).toBeVisible();
+
+    // Expand collapsible version history and confirm live synced Admin v4 row appears
+    await user.click(
+      screen.getByRole("button", {name: /Cancellation Policy Version History \(2\)/u}),
+    );
+    expect(screen.getByText("Current · Auto-synced")).toBeVisible();
+    expect(screen.getByText("Holiday prep update")).toBeVisible();
+    expect(screen.getByText("Admin Default v2")).toBeVisible();
+
+    // Opening editor disables re-applying Admin Default since already active
+    await user.click(screen.getByRole("button", {name: "Change Cutoff"}));
+    expect(screen.getByRole("button", {name: "Currently Active"})).toBeDisabled();
+  });
+
+  it("lets Provider either apply Admin default or set up a custom bounded cutoff with change note", async () => {
     const user = userEvent.setup();
     render(
       <ProviderRefundPolicyClient
@@ -215,13 +315,15 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
     expect(providerMocks.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("displays computed cutoff date and short-notice warning before booking", () => {
+  it("displays computed cutoff date, policy version label, and short-notice warning before booking", () => {
     const {rerender} = render(
       <PreBookingCancellationCutoffNotice
         cutoff={{
           sourceKind: "provider_custom",
           cutoffHoursBeforeEvent: 72,
           guidanceNote: "Custom caterer cutoff.",
+          adminPolicyVersion: 4,
+          providerPolicyVersion: 3,
         }}
         eventDate="2027-12-10"
         eventTime="14:00"
@@ -229,6 +331,7 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
     );
     expect(screen.getByText(/Cancellation cutoff:/u)).toBeVisible();
     expect(screen.getByText(/3 days before event start/u)).toBeVisible();
+    expect(screen.getByText(/Custom Policy v3/u)).toBeVisible();
 
     // Event already inside cutoff window (short-notice booking)
     rerender(
@@ -237,15 +340,30 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
           sourceKind: "admin_default",
           cutoffHoursBeforeEvent: 72,
           guidanceNote: null,
+          adminPolicyVersion: 4,
+          providerPolicyVersion: null,
         }}
         eventDate="2020-01-01"
         eventTime="14:00"
       />,
     );
     expect(screen.getByText(/Past cancellation cutoff — non-cancellable once confirmed/u)).toBeVisible();
+    expect(screen.getByText(/Admin Default v4/u)).toBeVisible();
+
+    // Snapshot parser preserves frozen adminPolicyVersion & providerPolicyVersion
+    const parsedAdmin = parseBookingCancellationCutoffView({
+      sourceKind: "admin_default",
+      cutoffHoursBeforeEvent: 120,
+      cancellationCutoffAt: "2026-12-05T06:00:00.000Z",
+      submittedPastCutoff: false,
+      adminPolicyVersion: 4,
+      providerPolicyVersion: 2,
+    });
+    expect(parsedAdmin?.adminPolicyVersion).toBe(4);
+    expect(parsedAdmin && describeCancellationPolicyVersion(parsedAdmin)).toBe("Admin Default v4");
   });
 
-  it("blocks customer cancellation cleanly when CANCELLATION_CUTOFF_PASSED is returned", async () => {
+  it("blocks customer cancellation cleanly when CANCELLATION_CUTOFF_PASSED is returned and displays frozen cutoff version", async () => {
     customerMocks.getOptions.mockResolvedValue({
       providerRequestId: "req_cutoff_1234",
       providerRequestStatus: "confirmed",
@@ -253,9 +371,21 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
       reasonCode: "CANCELLATION_CUTOFF_PASSED",
       cancellationCutoffAt: "2026-12-07T06:00:00.000Z",
       cancellationCutoffHours: 72,
+      cancellationPolicySourceKind: "admin_default",
+      cancellationAdminPolicyVersion: 4,
+      cancellationProviderPolicyVersion: null,
       eligibilityExpiresInMs: 0,
       activeCancellation: null,
-      policy: null,
+      policy: {
+        sourceKind: "provider_default",
+        policyVersion: 1,
+        rules: [
+          {stage: "preparation_not_started", refundBasisPoints: 10_000},
+          {stage: "preparation_started", refundBasisPoints: 0},
+          {stage: "service_started", refundBasisPoints: 0},
+        ],
+        terms: null,
+      },
       refundPreview: null,
     });
 
@@ -267,6 +397,7 @@ describe("Admin & Provider cancellation cutoff policy workflow", () => {
     );
 
     expect(await screen.findByText("Cancellation closed — cutoff passed")).toBeVisible();
+    expect(screen.getByText(/Admin Default v4/u)).toBeVisible();
     expect(screen.getByText(/Report an Issue remains available/u)).toBeVisible();
     expect(screen.getByRole("button", {name: "Submit cancellation request"})).toBeDisabled();
   });

@@ -1,5 +1,8 @@
 import {trustedScheduledEventEnd} from "../bookings/booking-completion-policy.js";
-import {parseStoredCancellationPolicySnapshot} from "./cancellation-policy-domain.js";
+import {
+  parseStoredCancellationPolicySnapshot,
+  type EffectiveCancellationPolicySourceKind,
+} from "./cancellation-policy-domain.js";
 import {cancellationError, REFUND_CANCELLATION_ERROR_REASONS} from
   "./refund-cancellation-domain.js";
 
@@ -8,6 +11,9 @@ export type CancellationDeadlineResult = {
   eligibilityExpiresInMs: number | null;
   cancellationCutoffAt: string | null;
   cancellationCutoffHours: number | null;
+  cancellationPolicySourceKind: EffectiveCancellationPolicySourceKind | null;
+  cancellationAdminPolicyVersion: number | null;
+  cancellationProviderPolicyVersion: number | null;
 };
 
 /** Gates new customer requests only; existing cancellation/refund processing is unchanged. */
@@ -30,6 +36,11 @@ export function cancellationDeadline(
     const cutoffMs = snapshot ? snapshot.cancellationCutoffAt.toMillis() : null;
     const cutoffIso = snapshot ? snapshot.cancellationCutoffAt.toDate().toISOString() : null;
     const cutoffHours = snapshot ? snapshot.cutoffHoursBeforeEvent : null;
+    const policyMeta = {
+      cancellationPolicySourceKind: snapshot ? snapshot.sourceKind : null,
+      cancellationAdminPolicyVersion: snapshot ? snapshot.adminPolicyVersion : null,
+      cancellationProviderPolicyVersion: snapshot ? snapshot.providerPolicyVersion : null,
+    };
 
     if (now >= end) {
       return {
@@ -37,6 +48,7 @@ export function cancellationDeadline(
         eligibilityExpiresInMs: 0,
         cancellationCutoffAt: cutoffIso,
         cancellationCutoffHours: cutoffHours,
+        ...policyMeta,
       };
     }
 
@@ -46,6 +58,7 @@ export function cancellationDeadline(
         eligibilityExpiresInMs: 0,
         cancellationCutoffAt: cutoffIso,
         cancellationCutoffHours: cutoffHours,
+        ...policyMeta,
       };
     }
 
@@ -58,6 +71,7 @@ export function cancellationDeadline(
       eligibilityExpiresInMs: Math.max(0, effectiveDeadlineMs - now.getTime()),
       cancellationCutoffAt: cutoffIso,
       cancellationCutoffHours: cutoffHours,
+      ...policyMeta,
     };
   } catch {
     return {
@@ -65,6 +79,9 @@ export function cancellationDeadline(
       eligibilityExpiresInMs: null,
       cancellationCutoffAt: null,
       cancellationCutoffHours: null,
+      cancellationPolicySourceKind: null,
+      cancellationAdminPolicyVersion: null,
+      cancellationProviderPolicyVersion: null,
     };
   }
 }

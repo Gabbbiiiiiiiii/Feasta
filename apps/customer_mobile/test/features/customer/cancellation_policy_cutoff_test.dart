@@ -18,7 +18,7 @@ class _EmptyAttemptStore implements CancellationAttemptStore {
 }
 
 void main() {
-  test('BookingRefundPolicy parses optional cancellationCutoff disclosure', () {
+  test('BookingRefundPolicy parses optional cancellationCutoff disclosure with version metadata', () {
     final policy = BookingRefundPolicy.fromJson({
       'providerId': 'prov_1',
       'providerName': 'Emerald Catering',
@@ -35,6 +35,8 @@ void main() {
         'sourceKind': 'provider_custom',
         'cutoffHoursBeforeEvent': 36,
         'guidanceNote': '36-hour notice required.',
+        'adminPolicyVersion': 4,
+        'providerPolicyVersion': 2,
       },
     });
 
@@ -42,8 +44,37 @@ void main() {
     expect(policy.cancellationCutoff!.sourceKind, 'provider_custom');
     expect(policy.cancellationCutoff!.cutoffHoursBeforeEvent, 36);
     expect(policy.cancellationCutoff!.guidanceNote, '36-hour notice required.');
+    expect(policy.cancellationCutoff!.adminPolicyVersion, 4);
+    expect(policy.cancellationCutoff!.providerPolicyVersion, 2);
+    expect(policy.cancellationCutoff!.versionLabel, 'Custom Policy v2');
     expect(formatCancellationCutoffDuration(36), '1 day 12 hours');
     expect(formatCancellationCutoffDuration(72), '3 days');
+
+    final adminSynced = CancellationCutoffDisclosure.fromJson(const {
+      'sourceKind': 'admin_default',
+      'cutoffHoursBeforeEvent': 120,
+      'guidanceNote': null,
+      'adminPolicyVersion': 4,
+      'providerPolicyVersion': 2,
+    });
+    expect(adminSynced.versionLabel, 'Admin Default v4');
+
+    final legacyPayload = CancellationCutoffDisclosure.fromJson(const {
+      'sourceKind': 'admin_default',
+      'cutoffHoursBeforeEvent': 72,
+      'guidanceNote': null,
+    });
+    expect(legacyPayload.versionLabel, 'Admin Default');
+
+    expect(
+      () => CancellationCutoffDisclosure.fromJson(const {
+        'sourceKind': 'admin_default',
+        'cutoffHoursBeforeEvent': 72,
+        'guidanceNote': null,
+        'adminPolicyVersion': 0,
+      }),
+      throwsA(isA<RefundReviewFailure>()),
+    );
   });
 
   test('CustomerCancellationClient recognizes CANCELLATION_CUTOFF_PASSED', () {
@@ -115,6 +146,8 @@ void main() {
           'sourceKind': 'provider_custom',
           'cutoffHoursBeforeEvent': 72,
           'guidanceNote': null,
+          'adminPolicyVersion': 4,
+          'providerPolicyVersion': 3,
         },
       });
 
@@ -133,6 +166,7 @@ void main() {
       );
 
       expect(find.text('Provider refund policy'), findsOneWidget);
+      expect(find.textContaining('Custom Policy v3'), findsOneWidget);
       expect(
         find.text('Before cancellation cutoff: 80% refund'),
         findsOneWidget,
@@ -164,6 +198,9 @@ void main() {
                 'reasonCode': 'ALLOWED',
                 'cancellationCutoffAt': '2026-12-07T06:00:00.000Z',
                 'cancellationCutoffHours': 72,
+                'cancellationPolicySourceKind': 'admin_default',
+                'cancellationAdminPolicyVersion': 4,
+                'cancellationProviderPolicyVersion': null,
                 'eligibilityExpiresInMs': null,
                 'activeCancellation': null,
                 'policy': {
@@ -193,6 +230,10 @@ void main() {
 
       await tester.pumpAndSettle();
 
+      expect(
+        find.text('Cancellation cutoff policy: Admin Default v4'),
+        findsOneWidget,
+      );
       expect(
         find.text('Before cancellation cutoff: 80% refundable'),
         findsOneWidget,
